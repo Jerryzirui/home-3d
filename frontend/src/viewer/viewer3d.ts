@@ -7924,7 +7924,7 @@ export class FloorplanViewer {
     this.disposeRetired();
     // labels are placed only when the view or something on it moved (style writes cost layout)
     const turned = this.viewChanged();
-    if (turned || floorsMoving || this.labelsDirty) {
+    if (turned || floorsMoving || (robotsMoving && !this.houseView) || this.labelsDirty) {
       this.labelsDirty = false;
       this.updateLabels();
     }
@@ -8348,7 +8348,10 @@ export class FloorplanViewer {
         this.place(pin, null);
         continue;
       }
-      v.set(d.x, fv.floor.elevation + fv.y + d.y, d.z).project(this.camera);
+      // a robot's word goes where it drives (#882)
+      const bot = this.robots.get(d.furnitureId!);
+      const [x0, z0] = bot && bot.info.floorId === d.floorId ? bot.motion.pos : [d.x, d.z];
+      v.set(x0, fv.floor.elevation + fv.y + d.y, z0).project(this.camera);
       const off = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05;
       if (off) {
         this.place(pin, null);

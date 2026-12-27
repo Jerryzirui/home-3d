@@ -426,15 +426,18 @@ export function energySummary(hass: HomeAssistant, building: Building, consumers
   const day = hass.states["sun.sun"]?.state !== "below_horizon";
   const items = (role: string) => building.floors.some((f) => f.furniture.some((x) => (energyRole(x.type) ?? x.type) === role));
   const tell = (source: Source, of: readonly { id: string; power: string | null }[], known: boolean, there: boolean) => {
-    const ids = of.filter((x) => x.power && readPower(hass.states[x.power]) === null).map((x) => x.id);
-    if (known && ids.length && ids.length < of.length) unread.push({ source, dead: true, some: { ids, all: of.length } });
-    else if (ids.length || (!known && there)) unread.push({ source, dead: ids.length > 0 });
+    const mute = of.filter((x) => !x.power || readPower(hass.states[x.power]) === null);
+    const [ids, dead] = [mute.map((x) => x.id), mute.some((x) => x.power)];
+    if (known && ids.length && ids.length < of.length) unread.push({ source, dead, some: { ids, all: of.length } });
+    else if (ids.length || (!known && there)) unread.push({ source, dead });
   };
   // (what is not needed may be silent: the inverter where the strings or fields tell, the fields where it does)
   const roofs = fields.map((f) => ({ id: f.id, power: f.entity }));
   const plants = e.solar ? [{ id: e.solar, power: e.solar }] : devices.suns;
   if (day && strings === null) tell("solar", roof.length && solar !== plant ? roofs : plants.length ? plants : roofs, solar !== null, !!building.settings.roof.solar?.length || items("solar"));
-  tell("battery", e.battery ? [{ id: e.battery, power: e.battery }] : devices.batteries.map((x) => ({ id: x.id, power: x.power ?? x.charge })), battery !== null, items("home_battery"));
+  // (a battery without a sensor beside one that has its own is silent too, unless a further setup tells the watts of its batteries)
+  const bare = (e.systems ?? []).some((x) => x.battery) ? [] : building.floors.flatMap((f) => f.furniture.filter((x) => energyRole(x.type) === "home_battery" && !devices.batteries.some((y) => y.id === x.id)));
+  tell("battery", e.battery ? [{ id: e.battery, power: e.battery }] : [...devices.batteries.map((x) => ({ id: x.id, power: x.power ?? x.charge })), ...bare.map((x) => ({ id: x.id, power: null }))], battery !== null, items("home_battery"));
   if (grid === null || gridUnknown) unread.push({ source: "grid", dead: gridUnknown });
   return {
     grid,

@@ -1,6 +1,7 @@
 // A light's dimmer as one large bar (#805): the finger takes it anywhere along its length, a drag up or down still
 // scrolls the sheet it stands in. A slider to a keyboard and a screen reader. It says "dim" ({ value }) when the finger
-// lets go, so a room of twenty lamps gets one order, not one a pixel.
+// lets go, so a room of twenty lamps gets one order, not one a pixel. As a tile (a lamp of its own) a tap switches the lamp
+// ("flip") and only a drag along it dims.
 
 import { css, html, LitElement, nothing } from "lit";
 import { defineElement } from "../define.ts";
@@ -18,6 +19,7 @@ export class Fp3dDimBar extends LitElement {
     about: {},
     text: {},
     disabled: { type: Boolean, reflect: true },
+    tile: { type: Boolean, reflect: true },
     _held: { state: true },
   };
 
@@ -29,6 +31,8 @@ export class Fp3dDimBar extends LitElement {
   /** What stands at its end instead of the number ("Off"). */
   declare text: string | null;
   declare disabled: boolean;
+  /** A lamp's tile: its name over its state; a tap is a switch. */
+  declare tile: boolean;
   /** The value under the finger. */
   private declare _held: number | null;
   private grip: { x: number; y: number; on: boolean } | null = null;
@@ -40,6 +44,7 @@ export class Fp3dDimBar extends LitElement {
     this.about = "";
     this.text = null;
     this.disabled = false;
+    this.tile = false;
     this._held = null;
   }
 
@@ -51,6 +56,10 @@ export class Fp3dDimBar extends LitElement {
 
   private send(value: number): void {
     this.dispatchEvent(new CustomEvent("dim", { detail: { value }, bubbles: true, composed: true }));
+  }
+
+  private flip(): void {
+    this.dispatchEvent(new CustomEvent("flip", { bubbles: true, composed: true }));
   }
 
   private readonly down = (e: PointerEvent): void => {
@@ -73,8 +82,10 @@ export class Fp3dDimBar extends LitElement {
     const g = this.grip;
     this.grip = null;
     if (!g) return;
-    const to = g.on ? this._held : Math.hypot(e.clientX - g.x, e.clientY - g.y) < SLOP ? this.at(e.clientX) : null;
+    const tap = !g.on && Math.hypot(e.clientX - g.x, e.clientY - g.y) < SLOP;
+    const to = g.on ? this._held : tap && !this.tile ? this.at(e.clientX) : null;
     this._held = null;
+    if (tap && this.tile) this.flip();
     if (to !== null) this.send(to);
   };
 
@@ -84,6 +95,11 @@ export class Fp3dDimBar extends LitElement {
   };
 
   private readonly key = (e: KeyboardEvent): void => {
+    if (this.tile && !this.disabled && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      if (!e.repeat) this.flip();
+      return;
+    }
     const step = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5, PageUp: 20, PageDown: -20 }[e.key];
     const to = step ? this.value + step : e.key === "Home" ? 1 : e.key === "End" ? 100 : null;
     if (to === null || this.disabled) return;
@@ -137,6 +153,34 @@ export class Fp3dDimBar extends LitElement {
         user-select: none;
         -webkit-user-select: none;
         -webkit-tap-highlight-color: transparent;
+      }
+      :host([tile]) .bar {
+        min-height: inherit;
+        border-radius: inherit;
+        cursor: pointer;
+      }
+      :host([tile]) .words {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 2px;
+        padding: 10px 16px;
+        font-size: inherit;
+      }
+      :host([tile]) .words > * {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      :host([tile]) .words b {
+        flex: 0 1 auto;
+        margin: 0;
+        font-weight: 400;
+      }
+      /* below this the handle would stand in the words */
+      :host([tile]) .bar:not(.in) .fill i {
+        display: none;
       }
       :host([disabled]) .bar {
         opacity: 0.5;

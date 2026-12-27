@@ -2,6 +2,20 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.1.1 (27 December 2026)
+
+The plan format is still 10. Small repairs after 2.1.0.
+
+- **Dim each lamp from the room's card:** on a wide screen, slide along a lamp's tile to change its brightness. A tap still switches it on and off. The tile fills to the level, as the bar for all lights does. Before, these tiles could only switch.
+- **An X closes time travel:** the box with the time has a button that brings you back to the present. **Live** does the same, as before. The bar also goes at once now, when a device changes in the same moment.
+- **The floor colour tile tells the truth (#882):** while the power flow hides the floor colours, the tile says **Off**. Tap it to end the power flow and see the colours.
+- **Tiles for a floor or a style show which one is on (#882):** the current one has the same tinted face as other tiles that are on.
+- **A tile alone on the next page keeps its size (#882):** on a phone, a fifth tile no longer fills the whole page. After you add a tile, the phone shows the page it is on.
+- **The robot vacuum's label drives with it (#882):** it stayed at the dock before. The robot also drives as one round piece.
+- **A battery without a sensor is named (#882):** when one battery has a sensor and another has none, the power flow says that only one is measured.
+- **A running machine shows its watts in an open room (#882):** a washing machine or hob that only has a power sensor comes before items with nothing to say, so it is no longer behind the "+" button.
+- **No greeting under the clock (#882):** the holiday greeting stays away during time travel.
+
 ## Home 3D 2.1.0 (27 December 2026)
 
 The plan format is still 10, and your plan opens as it is.

@@ -15,9 +15,9 @@ export class TimeTravel {
   session: TimeTravelSession | null = null;
   /** The bundle is on its way. */
   starting = false;
-  private readonly host: { requestUpdate(): void };
+  private readonly host: { requestUpdate(name?: PropertyKey): void };
 
-  constructor(host: { requestUpdate(): void }) {
+  constructor(host: { requestUpdate(name?: PropertyKey): void }) {
     this.host = host;
   }
 
@@ -49,7 +49,8 @@ export class TimeTravel {
     this.starting = false;
     this.session?.dispose();
     this.session = null;
-    this.host.requestUpdate();
+    // named: a change of Home Assistant's states alone, in the same moment, would not draw it (panel.ts shouldUpdate)
+    this.host.requestUpdate("tt");
   }
 
   /** Home Assistant to show: the replayed one while travelling, else the live one. */

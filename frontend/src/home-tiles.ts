@@ -262,6 +262,8 @@ export interface TileView {
   sign?: ViewPart["sign"];
   /** A tap switches a part of the view: whether that is on. */
   pressed?: boolean;
+  /** The floor or the style one is at now. */
+  here?: boolean;
 }
 
 /** What has a sheet of its own in Home 3D; everything else opens Home Assistant's details. */
@@ -361,7 +363,7 @@ function plainView(hass: HomeAssistant, b: Building, tile: HomeTile, f: TileFact
   const part = parts.get(viewIds(tile)[0] ?? "");
   if (part && (!tile.ref || tile.ref.startsWith(VIEW))) {
     const says = [part.on === null ? null : t(part.on ? "home_on" : "home_off"), part.says].filter(Boolean).join(" · ");
-    return { ...base, icon: "scene", sign: part.sign, name: part.name, title: part.name, value: says, detail: says, lit: !!(part.on ?? part.here), ...taps(part) } as TileView;
+    return { ...base, icon: "scene", sign: part.sign, name: part.name, title: part.name, value: says, detail: says, lit: !!(part.on ?? part.here), here: !!part.here, ...taps(part) } as TileView;
   }
   if (!tile.ref) {
     const name = nameless(hass, b, tile.spec ?? {});

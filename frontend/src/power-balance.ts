@@ -272,8 +272,8 @@ export function powerBalance({ building, consumers, summary, battery, fieldPower
   const car = consumers.reduce((n, c, i) => n + (isCar(c) ? loads[i]! : 0), 0) + cars.reduce((n, x) => n + x.watts, 0);
   const seen = sum() + things.reduce((n, x) => n + (x.kind === "rest" && !x.source && !cars.includes(x) ? x.watts : 0), 0);
   const { use, open } = houseNow(tree, boards, summary, building.energy.consumption ? summary.consumption : null, { measured: seen, car, told: consumers.length > 0 });
-  // (a battery without a sensor of its own whose watts the others tell is known)
-  const unread = unreadOf(summary).filter((u) => u.dead || u.source !== "battery" || batteryNow(summary, !!building.energy.consumption) === null);
+  // (a battery without a sensor of its own whose watts the house's figures tell is known)
+  const unread = unreadOf(summary).filter((u) => u.dead || u.some || u.source !== "battery" || batteryNow(summary, !!building.energy.consumption) === null);
   const unreadAt = new Map<string, Unread[]>();
   const boardOf = new Map([...[...batteries, ...inverters, ...panels].map((x) => [x.id, placed(onInverter.get(x.id) ?? x).board] as const), ...rays.filter((r) => r.field).map((r) => [r.id, r.to ? placed(r.to).board : r.board] as const)]);
   for (const u of unread) {

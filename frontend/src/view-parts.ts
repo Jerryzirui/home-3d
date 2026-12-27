@@ -110,7 +110,10 @@ export function viewParts(e: ViewEnv): ViewPart[] {
       if (id === "heat") {
         // each colour is a part: "on" says which one
         const now = info?.heat ?? s.read(env);
-        return owned.heat.map((m) => ({ id: `heat:${m}`, name: t(HEAT_NAME[m]), sign: "heat", group, on: now === m, steps: [{ do: "layer-off", value: "heat" }, { set: "heat", to: now === m ? "none" : m }] }));
+        // the power flow has the floors to itself (#871): none of them is on while it shows, and a tap ends it
+        const flow = info?.flows === true;
+        const end: ViewStep[] = flow ? [{ do: "flows", value: "0" }] : [];
+        return owned.heat.map((m) => ({ id: `heat:${m}`, name: t(HEAT_NAME[m]), sign: "heat", group, on: now === m && !flow, steps: flow && now === m ? end : [...end, { do: "layer-off", value: "heat" }, { set: "heat", to: now === m ? "none" : m }] }));
       }
       if (id === "explode") {
         const on = s.read(env) === "1";

@@ -91,6 +91,8 @@ export interface RoomThing {
   /** Its icon rule's answer now; null: it has none. */
   rule: boolean | null;
   watts?: number | null;
+  /** An item of the plan (a washing machine) that is linked to a sensor alone, and runs by what that says (#882). */
+  runs?: boolean;
   /** A camera that sees something. */
   seen?: boolean;
   /** Its floating card shows (or no device has a sticker): none beside it. */
@@ -132,7 +134,7 @@ export function roomLineup(things: readonly RoomThing[], all = false, together: 
     if (t.carded || t.show === "never" || t.rule === false) return undefined;
     // one that cannot be reached has nothing to say here: the room's list names it
     if (t.st && isUnavailable(t.st) && t.show !== "always") return undefined;
-    const now = matters(t.st, t.watts, t.seen);
+    const now = matters(t.st, t.watts, t.seen) || (t.runs ? 1 : 0);
     return all || t.show === "always" || t.rule === true ? Math.max(1, now) : now;
   });
   if (all) return out;

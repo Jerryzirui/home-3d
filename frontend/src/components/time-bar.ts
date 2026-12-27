@@ -24,6 +24,7 @@ const ICONS = {
   pause: "M7 5h4v14H7zM13 5h4v14h-4z",
   next: "M16 6h2v12h-2zM4 6v12l10-6z",
   list: "M4 6h16v2H4zM4 11h16v2H4zM4 16h16v2H4z",
+  close: "M6.4 5 5 6.4l5.6 5.6L5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z",
 };
 const icon = (d: string) => svg`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d=${d} /></svg>`;
 
@@ -663,6 +664,7 @@ export class Fp3dTimeBar extends LitElement {
           ? // filled by onTick (written directly, many times a second while playing – no binding inside)
             html`<b class="clock-time"></b><span class="clock-ago"></span>${this._label ? html`<span class="happened">${this._label.lines.map((l) => html`<span>${l}</span>`)}</span>` : nothing}`
           : html`<span class="clock-msg">${error ?? `${t("tt_loading")} ${Math.round(s.progress * 100)} %`}</span>`}
+        <button class="out" title=${t("tt_live_hint")} aria-label="${t("tt_close")}: ${t("tt_live_hint")}" @click=${() => s.exit()}>${icon(ICONS.close)}</button>
       </div>
       ${this._toast ? html`<div class="toast" role="alert">${t("tt_readonly")}</div>` : nothing}
       ${ready && this._sheet ? this.renderSheet() : nothing}
@@ -729,13 +731,35 @@ export class Fp3dTimeBar extends LitElement {
       display: grid;
       justify-items: center;
       gap: 1px;
-      padding: 6px 16px 7px;
+      padding: 6px 48px 7px;
       border-radius: 14px;
       background: var(--fp3d-chrome-solid, #0f1729);
       border: 1px solid rgba(255, 176, 32, 0.55);
       box-shadow: var(--fp3d-shadow, none);
       white-space: nowrap;
       max-width: min(calc(100% - 260px), var(--fp3d-tt-w, 100%));
+    }
+    /* the way out, where a window has it */
+    .clock .out {
+      position: absolute;
+      inset-block-start: 2px;
+      inset-inline-end: 2px;
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border: 0;
+      border-radius: 12px;
+      background: transparent;
+      pointer-events: auto;
+    }
+    .clock .out:hover {
+      background: rgba(255, 255, 255, 0.07);
+    }
+    .clock .out:focus-visible {
+      outline: 2px solid var(--fp3d-accent, #37e0ff);
+      outline-offset: -2px;
     }
     /* the menu lies on it (view-places.ts) */
     .clock[data-away] {
@@ -1269,7 +1293,7 @@ export class Fp3dTimeBar extends LitElement {
       }
       .clock {
         top: calc(8px + var(--fp3d-safe-t, 0px));
-        padding: 4px 12px 5px;
+        padding: 4px 48px 5px;
         max-width: min(calc(100% - 120px), var(--fp3d-tt-w, 100%));
       }
       .clock-time {
@@ -1289,6 +1313,7 @@ export class Fp3dTimeBar extends LitElement {
     }
     @media (pointer: coarse) {
       .btn,
+      .clock .out,
       .x {
         min-width: 44px;
         min-height: 44px;

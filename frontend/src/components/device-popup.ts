@@ -1,5 +1,5 @@
 // A camera's live picture beside the mouse (#284): it opens while the pointer rests on a camera, takes no pointer events
-// and has nothing to press. A tap on the camera opens its sheet (device-sheet.ts). A chunk of its own.
+// and has nothing to press; one that stays by itself (`kept`) has a button that closes it. A tap on the camera opens its sheet (device-sheet.ts). A chunk of its own.
 
 import { css, html, LitElement, nothing } from "lit";
 import { defineElement } from "../define.ts";
@@ -15,12 +15,14 @@ import type { HomeAssistant } from "../types.ts";
 const STILL_MS = 3000;
 
 export class Fp3dDevicePopup extends LitElement {
-  static properties = { hass: { attribute: false }, entity: { attribute: false }, low: { type: Boolean, reflect: true }, _tick: { state: true }, _live: { state: true } };
+  static properties = { hass: { attribute: false }, entity: { attribute: false }, low: { type: Boolean, reflect: true }, kept: { type: Boolean, reflect: true }, _tick: { state: true }, _live: { state: true } };
 
   declare hass: HomeAssistant;
   declare entity: string;
   /** Tablet level: no blur. */
   declare low: boolean;
+  /** It does not go with the mouse: it has its own button to close it. */
+  declare kept: boolean;
   private declare _tick: number;
   private declare _live: LiveCamera | null;
   private liveOf = "";
@@ -29,6 +31,7 @@ export class Fp3dDevicePopup extends LitElement {
   constructor() {
     super();
     this._tick = 0;
+    this.kept = false;
     this._live = null;
   }
 
@@ -62,7 +65,10 @@ export class Fp3dDevicePopup extends LitElement {
     if (!st) return nothing;
     const still = stillUrl(st, this._tick);
     return html`${whole({ src: still, cls: "cam", live: this._live, inner: this._live ? html`<small>${translate(this.hass, "dp_cam_live")}</small>` : nothing })}
-      <b>${entityName(this.hass, this.entity)}</b>`;
+      <b>${entityName(this.hass, this.entity)}</b>
+      ${this.kept
+        ? html`<button title=${translate(this.hass, "close")} aria-label=${translate(this.hass, "close")} @click=${() => this.dispatchEvent(new CustomEvent("close"))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>`
+        : nothing}`;
   }
 
   static styles = [
@@ -105,6 +111,37 @@ export class Fp3dDevicePopup extends LitElement {
         background: rgba(0, 0, 0, 0.6);
         color: #fff;
         font-size: 12px;
+      }
+      button {
+        position: absolute;
+        inset-block-start: 14px;
+        inset-inline-end: 14px;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(8, 12, 22, 0.72);
+        color: #fff;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+      button:hover {
+        background: rgba(8, 12, 22, 0.9);
+      }
+      button:focus-visible {
+        outline: 2px solid var(--fp3d-accent);
+        outline-offset: 2px;
+      }
+      svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.2;
+        stroke-linecap: round;
       }
       b {
         display: block;

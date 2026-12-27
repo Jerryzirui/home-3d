@@ -9,7 +9,7 @@ import { goneLinks, replaceEntity } from "./plan-faults.ts";
 import { roomTiles } from "./room-tiles.ts";
 import { signOf, stateWords, tone } from "./state-words.ts";
 import { attributesOf, findIn, pageIndex, refName, serviceIndex, tileIndex } from "./tile-choices.ts";
-import { about, changed, isFirstList, keysOf, moved, pagesOf, specOf, without, written, type TileEntry } from "./tile-list.ts";
+import { about, added, changed, isFirstList, keysOf, moved, pagesOf, specOf, without, written, type TileEntry } from "./tile-list.ts";
 import { withoutEntities } from "./transfer.ts";
 import type { HomeAssistant } from "./types.ts";
 
@@ -83,14 +83,22 @@ test("moving, deleting, changing; another device takes the old one's choices awa
   assert.deepEqual(keysOf(["a", "b", "a", undefined]), ["a", "b", "a~2", "~1"]);
 });
 
-test("pages: four places each, a wide tile takes two, one alone in its row fills it", () => {
+test("the tile that was added, for the page to go to: not one that changed, moved or left (#882)", () => {
+  assert.equal(added(["a", "b"], ["a", "b", "c"]), "c");
+  assert.equal(added(["a", "b"], ["a", "c", "b"]), "c");
+  for (const now of [["b", "a"], ["a", "c"], ["a"], ["a", "b", "c", "d"]]) assert.equal(added(["a", "b"], now), null, now.join());
+});
+
+test("pages: four places each, a wide tile takes two, one alone in its row fills it on the first page only", () => {
   const pages = (s: string) => pagesOf([...s], (c) => c === "W").map((p) => p.map((x) => `${x.item}${x.row}${x.col}${x.full ? "f" : ""}`).join(" "));
   assert.deepEqual(pages("a"), ["a00f"]);
   assert.deepEqual(pages("ab"), ["a00 b01"]);
   assert.deepEqual(pages("abc"), ["a00 b01 c10f"]);
-  assert.deepEqual(pages("abcde"), ["a00 b01 c10 d11", "e00f"]);
+  assert.deepEqual(pages("abcde"), ["a00 b01 c10 d11", "e00"]);
+  assert.deepEqual(pages("abcdefg"), ["a00 b01 c10 d11", "e00 f01 g10"]);
+  assert.deepEqual(pages("abcdW"), ["a00 b01 c10 d11", "W00f"]);
   assert.deepEqual(pages("Wab"), ["W00f a10 b11"]);
-  assert.deepEqual(pages("aWb"), ["a00f W10f", "b00f"]);
+  assert.deepEqual(pages("aWb"), ["a00f W10f", "b00"]);
   assert.equal(pagesOf(Array.from({ length: 24 }, (_, i) => i), () => false).length, 6);
   assert.deepEqual(pages(""), []);
 });

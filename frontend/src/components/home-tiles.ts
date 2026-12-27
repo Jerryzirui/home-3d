@@ -21,7 +21,7 @@ import { openMoreInfo, toggleEntity } from "../markers.ts";
 import { usedRooms } from "../room-rows.ts";
 import type { RoomTile } from "../room-tiles.ts";
 import { tokens } from "../styles.ts";
-import { pagesOf, type Placed } from "../tile-list.ts";
+import { added, pagesOf, type Placed } from "../tile-list.ts";
 import { switchUndo } from "../undo-bar.ts";
 import type { HomeAssistant } from "../types.ts";
 import type { ViewParts } from "../view-parts.ts";
@@ -72,6 +72,9 @@ export class Fp3dHomeTiles extends LitElement {
   declare ctx: BarContext | null;
   declare info: BarInfo | null;
   private parts: ViewParts = new Map();
+  /** The tiles by their keys: now, and as they were drawn before. */
+  private keys: string[] = [];
+  private drawn: string[] = [];
   /** One low row, for a larger screen (#863). */
   declare row: boolean;
   /** The row goes on: to its start, to its end; null: all of it shows. */
@@ -173,12 +176,27 @@ export class Fp3dHomeTiles extends LitElement {
     this.renderRoot.querySelector<HTMLElement>(`[data-tile="${CSS.escape(key)}"]`)?.animate?.([{ boxShadow: "inset 0 0 0 3px var(--fp3d-accent)" }, { boxShadow: "inset 0 0 0 3px transparent" }], 900);
   }
 
-  /** Another floor starts at its first tiles. */
+  /** Another floor starts at its first tiles; a tile that was just added is in sight (#882). */
   protected updated(changed: Map<string, unknown>): void {
     if (this.row) this.ends();
+    else if (changed.has("building") && !this.floorId) {
+      const was = changed.get("building") as Building | null | undefined;
+      const more = was && was.settings.home_tiles !== this.building?.settings.home_tiles ? added(this.drawn, this.keys) : null;
+      if (more !== null) this.showTile(more);
+    }
+    this.drawn = this.keys;
     if (!changed.has("floorId") || !this._page) return;
     this.renderRoot.querySelector(".pages")?.scrollTo?.({ left: 0 });
     this._page = 0;
+  }
+
+  /** Goes to the page of a tile. */
+  private showTile(key: string): void {
+    const el = this.renderRoot.querySelector<HTMLElement>(".pages");
+    const page = el ? [...el.children].findIndex((p) => p.querySelector(`[data-tile="${CSS.escape(key)}"]`)) : -1;
+    if (page < 0) return;
+    el!.scrollTo?.({ left: page * (this.matches(":dir(rtl)") ? -1 : 1) * el!.clientWidth });
+    this._page = page;
   }
 
   private readonly swiped = (e: Event) => {
@@ -274,7 +292,7 @@ export class Fp3dHomeTiles extends LitElement {
       ${picture ? facePicture(picture, () => (this._dead = picture)) : nothing}
       ${v.open.what === "none"
         ? html`<div class="main" @pointerdown=${this.press(v.slot)} @contextmenu=${this.menu(v.slot)}>${body}</div>`
-        : html`<button class="main" aria-haspopup=${starts(v.open) || v.open.what === "path" || v.open.what === "view" ? nothing : "dialog"} aria-pressed=${v.pressed === undefined ? nothing : `${v.pressed}`} @pointerdown=${this.press(v.slot)} @contextmenu=${this.menu(v.slot)} @click=${() => this.tap(v)}>${body}</button>`}
+        : html`<button class="main" aria-haspopup=${starts(v.open) || v.open.what === "path" || v.open.what === "view" ? nothing : "dialog"} aria-pressed=${v.pressed === undefined ? nothing : `${v.pressed}`} aria-current=${v.here ? "true" : nothing} @pointerdown=${this.press(v.slot)} @contextmenu=${this.menu(v.slot)} @click=${() => this.tap(v)}>${body}</button>`}
       ${act}
     </div>`;
   }
@@ -317,6 +335,7 @@ export class Fp3dHomeTiles extends LitElement {
     const wide = new Set(tiles.filter((x) => x.spec?.wide).map((x) => x.slot));
     const views = tiles.map((x) => tileView(hass, b, x, facts, this.rooms, this.lit, this.guarded, this.chips, this.parts));
     this.count(views);
+    this.keys = views.map((v) => v.key);
     if (this.row) {
       if (!views.length) return nothing;
       const full = (v: TileView) => wide.has(v.slot);
@@ -369,6 +388,10 @@ export class Fp3dHomeTiles extends LitElement {
         box-sizing: border-box;
         scroll-snap-align: start;
         scroll-snap-stop: always;
+      }
+      /* a page that is not full keeps the size of the tiles (#882) */
+      .pages > .tiles:nth-child(n + 2) {
+        grid-template-rows: 1fr 1fr;
       }
       .dots {
         display: flex;

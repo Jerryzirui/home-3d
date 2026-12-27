@@ -347,6 +347,25 @@ test("the dimmer moves the lamps that are on, not the others (#805)", async () =
   el.forget();
 });
 
+test("a lamp's own tile: a tap switches the lamp, a drag along it dims only that lamp", async () => {
+  const { el, sent } = live();
+  const tile = () => (el as unknown as { lampTile(l: { id: string; bulbs: string[] }): Tpl }).lampTile({ id: "light.sample_b", bulbs: [] });
+  assert.ok(tile().strings.some((x) => x.includes("<fp3d-dim-bar")));
+  const [flip, dim] = tile().values.filter((x) => typeof x === "function") as ((e?: unknown) => void)[];
+  dim!({ detail: { value: 40 } });
+  await settle();
+  assert.deepEqual(sent.at(-1), ["light.turn_on", { entity_id: ["light.sample_b"], brightness_pct: 40 }]);
+  assert.ok(flat(tile()).includes("40 %"), "it shows the new level at once");
+  el.forget();
+  flip!();
+  await settle();
+  assert.deepEqual(sent.at(-1), ["light.turn_on", { entity_id: ["light.sample_b"] }]);
+  // a lamp that is only on or off stays a plain switch
+  el.hass.states["light.sample_b"]!.attributes.supported_color_modes = ["onoff"];
+  assert.ok(tile().strings.some((x) => x.includes('role="switch"')));
+  el.forget();
+});
+
 test("the bedroom to 20 degrees: the heating's button, then the number; a heating that is off comes on (#805)", async () => {
   const { el, sent } = live();
   el.hass.states["climate.sample_v"] = { entity_id: "climate.sample_v", state: "off", attributes: { friendly_name: "Valve", temperature: 17, current_temperature: 18.5, min_temp: 5, max_temp: 30, hvac_modes: ["off", "heat"] } };

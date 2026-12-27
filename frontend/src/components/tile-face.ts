@@ -20,7 +20,7 @@ export interface FaceState {
 
 /** The classes of a tile. */
 export const faceClass = (v: TileView, s: FaceState): string =>
-  ["tile", v.lit && "lit", v.pressed && "is-on", v.warn && "warn", s.picture && "picture", s.button && "two", v.says && "says", s.again && "armed", s.place?.full ? "full" : s.place && !s.place.col && "start", s.place?.row && "under"].filter(Boolean).join(" ");
+  ["tile", v.lit && "lit", (v.pressed || v.here) && "is-on", v.warn && "warn", s.picture && "picture", s.button && "two", v.says && "says", s.again && "armed", s.place?.full ? "full" : s.place && !s.place.col && "start", s.place?.row && "under"].filter(Boolean).join(" ");
 
 /** What stands in a tile: the sign, its place, the main line and the small one. */
 export const faceBody = (v: TileView, again?: string | null) =>
@@ -58,7 +58,7 @@ export const faceCss = css`
   .tile.under {
     border-top: 1px solid var(--line);
   }
-  /* what it switches in the view is on: as strong as the button of the lights */
+  /* what it switches in the view is on, or one is there now: as strong as the button of the lights */
   .tile.is-on {
     background: var(--tint);
   }

@@ -1881,7 +1881,7 @@ export class Fp3dView3d extends LitElement {
       this.viewer.setFurnishMode(this.furnish);
       this.viewer.setSurfaceGrab(this.surfaceGrab ?? null);
       this.viewer.setFurnishTypes(this.furnishTypes ?? null);
-      this.viewer.roomPlacer = (pins, had) => this.cards?.placer.icons(pins.map((p) => (lampsRoom(p.key) ? { ...p, whole: true } : this._phoneStage && !this._roomAll ? { ...p, w: p.h } : p)), had) ?? new Map();
+      this.viewer.roomPlacer = (pins, had) => this.cards?.placer.icons(pins.map((p) => (lampsRoom(p.key) ? { ...p, whole: true } : this._phoneStage && !this._roomAll && !p.key.startsWith("sensor.") /* its number is all it has to say (#882) */ ? { ...p, w: p.h } : p)), had) ?? new Map();
       this.viewer.setAnchorCallback((i, x, y, on, scale) => (i < this.holoCount ? this.cards?.placer.anchor(i, this.holoCount, x, y, on, scale) : this.flowLayer?.place(i - this.holoCount, x, y, on)));
       this.viewer.setFloorStack(this.floorStack);
       this.viewer.setStats(this.showStats);
@@ -2787,7 +2787,7 @@ export class Fp3dView3d extends LitElement {
         // a phone shows no cards (#799): there the icon stands for the device
         const up = asked || ((!this._phoneStage || this.keptCard(m.furnitureId, m.id)) && (tvPin ? this.cardsOn() && tvPin.card && this.cardShown(tvPin.rule) : carded));
         const pin = !!health || (calm ? !up && calmMark({ st: hass.states[m.id], show: m.show, rule }, armed) > 0 : (this.plan2d ? pinIn2d(marker, this.markerMode, in3d, rule !== null) : in3d) && !up);
-        things.push({ st, room: this.zoneOf(m), show: m.show, rule, watts: power, seen: !!m.motion, carded: up || this.markerMode === "none", badge: !!health });
+        things.push({ st, room: this.zoneOf(m), show: m.show, rule, watts: power, runs: "fromFurniture" in m && m.active && !("energyDevice" in m && m.energyDevice) && m.id.startsWith("sensor."), seen: !!m.motion, carded: up || this.markerMode === "none", badge: !!health });
         return { ...marker, ...busy, pin, full: m.show === "always" || m.full === true, caption, sense, danger, ...health };
       }),
       // Kamera-Cockpit: what a camera detects right now stands in front of it as a pin
@@ -8739,11 +8739,11 @@ export class Fp3dView3d extends LitElement {
     else openMoreInfo(this, entity);
   }
 
-  /** A camera's picture beside the mouse. */
-  private openPopup(entity: string, x: number, y: number): void {
+  /** A camera's picture beside the mouse; `kept`: it stays until its own button closes it. */
+  private openPopup(entity: string, x: number, y: number, kept = false): void {
     clearTimeout(this.popupTimer);
     need(loadDevicePopup);
-    this._popup = { entity, x, y, hover: true };
+    this._popup = { entity, x, y, hover: !kept };
   }
 
   /** A mouse over a camera's pin (#284): after a short moment its live picture floats beside it; leaving closes it (and the stream). */
@@ -8795,7 +8795,7 @@ export class Fp3dView3d extends LitElement {
     if (!p || !this.hass || this.ro) return nothing;
     const stage = this.renderRoot.querySelector(".fp3d-stage") as HTMLElement | null;
     const pos = popupPosition(p.x, p.y, 320, 230, stage?.clientWidth ?? 800, stage?.clientHeight ?? 600);
-    return html`<fp3d-device-popup style="left:${pos.left}px;top:${pos.top}px" ?low=${this._low} .hass=${this.rawHass} .entity=${p.entity}></fp3d-device-popup>`;
+    return html`<fp3d-device-popup style="left:${pos.left}px;top:${pos.top}px" ?low=${this._low} ?kept=${!p.hover} .hass=${this.rawHass} .entity=${p.entity} @close=${() => (this._popup = null)}></fp3d-device-popup>`;
   }
 
   whereIs(id: string): Where | null {
@@ -11781,8 +11781,8 @@ export class Fp3dView3d extends LitElement {
         -webkit-backdrop-filter: none;
         background: rgba(12, 26, 50, 0.9);
       }
-      /* the holiday greeting stays out of an open room, where the cards and icons are */
-      .fp3d-in-room .fp3d-season > :last-child {
+      /* the holiday greeting stays out of an open room, where the cards and icons are, and of time travel, whose clock is there (#882) */
+      :is(.fp3d-in-room, .fp3d-replay) .fp3d-season > :last-child {
         display: none;
       }
       .fp3d-in-room .fp3d-holo-scan,

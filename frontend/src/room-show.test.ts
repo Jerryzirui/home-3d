@@ -42,6 +42,13 @@ test("a plug that is on but draws next to nothing is quiet; a socket without a m
   assert.deepEqual(["4", "80"].map((v) => matters(st("sensor.p", v, { device_class: "power", unit_of_measurement: "W" }), null)), [0, 0], "a number is no device that is on");
 });
 
+test("a machine that runs shows its watts, also when only its power sensor is known; a number in the room stays quiet (#882)", () => {
+  const power = (more: Partial<RoomThing> = {}) => thing("sensor.washer_power", "480", { device_class: "power", unit_of_measurement: "W" }, more);
+  assert.deepEqual(roomLineup([power({ runs: true }), power({ runs: false }), power(), power({ runs: true, show: "never" })]), [1, 0, 0, undefined]);
+  const lights = Array.from({ length: 6 }, (_, i) => thing(`light.l${i}`, "on"));
+  assert.equal(roomLineup([...lights, power({ runs: true })]).at(-1), 1, "before the lights");
+});
+
 test("a device's own setting wins; Never and one with a card are not counted", () => {
   const things = [
     thing("light.on", "on"),

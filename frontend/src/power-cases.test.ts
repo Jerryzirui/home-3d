@@ -180,6 +180,22 @@ test("one of two batteries is silent: the key, the sheet and the board it hangs 
   assert.deepEqual(on.from.filter((p) => p.kind === "unread").map((p) => unreadName(h.hass, p.of!)), ["Battery: 1 of 2 measured"]);
 });
 
+test("a battery without a sensor beside one that has its own is named too (#882)", () => {
+  const h = home(2, "board", {});
+  h.b.floors[0]!.furniture.push({ id: "bat2", type: "home_battery", x: 9, z: 1, rotation: 0, w: 0.5, d: 0.3, h: 0.6, variant: null, board: "b0" } as Furniture);
+  const input = homeInput(h.hass, h.b, LINKS);
+  assert.deepEqual(input.summary.unread, [{ source: "battery", dead: false, some: { ids: ["bat2"], all: 2 } }]);
+  const plan = powerBalance(input)!;
+  assert.deepEqual([plan.store.get("bat"), plan.store.has("bat2")], [1500, false]);
+  const row = flowScene({ ...input, b: h.b, hass: h.hass, battery: null, named: null, roomId: null, floorId: null }).rows.find((r) => r.source === "battery")!;
+  assert.deepEqual([row.watts, row.note], [1500, "Battery: 1 of 2 measured"]);
+  const at = boardSums(plan, h.b, input.summary).boards.get("b0")!;
+  assert.deepEqual([...at.from, ...at.to].filter((p) => p.kind === "unread").map((p) => unreadName(h.hass, p.of!)), ["Battery: not measured"]);
+  // the plan's own battery sensor tells the watts of all of them
+  h.b.energy.battery = "sensor.battery";
+  assert.equal(homeInput(h.hass, h.b, LINKS).summary.unread, undefined);
+});
+
 test("panels that are silent at night only rest", () => {
   const h = home(1, "inverter", { solar: "silent" });
   (h.hass.states["sun.sun"] as { state: string }).state = "below_horizon";

@@ -85,6 +85,24 @@ test("a switch is written where the menu writes it, on this screen only", () => 
   assert.equal(JSON.stringify(e.building), before);
 });
 
+test("a floor colour is not on while the power flow hides it; a tap then ends the flow (#882)", () => {
+  const hass = homeOf([["sensor.warm", "21", { device_class: "temperature", unit_of_measurement: "°C" }], ["sensor.damp", "50", { device_class: "humidity", unit_of_measurement: "%" }]]);
+  const e = (flows: boolean | null) => env({ hass, building: plan(["sensor.warm", "sensor.damp"]), info: info({ flows, heat: "temperature" }) });
+  const on = (flows: boolean | null) => partsById(viewParts(e(flows))).get("heat:temperature")!.on;
+  assert.deepEqual([on(null), on(false), on(true)], [true, true, false]);
+  assert.deepEqual(tap(e(true), "heat:temperature"), [["bar-do", { what: "flows", value: "0" }]], "the colour is chosen already");
+  assert.deepEqual(tap(e(true), "heat:humidity"), [["bar-do", { what: "flows", value: "0" }], ["bar-do", { what: "layer-off", value: "heat" }], ["view-change", { id: "heat" }]]);
+});
+
+test("the tile of the floor and of the style one is at looks as one that is on (#882)", () => {
+  const e = env({ ctx: ctx({ floorId: "f1" }) });
+  const face = (ref: string) => {
+    const f = tileFacts(e.hass, e.building, []);
+    return faceClass(tileView(e.hass, e.building, { slot: 0, ref, auto: false, spec: { ref } }, f, [], [], new Set(), [], partsById(viewParts(e))), {});
+  };
+  assert.deepEqual(["view:floor:f1", "view:floor:f0", "view:style:day", "view:style:neon"].map(face), ["tile lit is-on", "tile", "tile lit is-on", "tile"]);
+});
+
 test("a row with several choices comes back as it was", () => {
   const e = env({ prefs: prefs({ clock: "br" }) });
   tap(e, "clock");

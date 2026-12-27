@@ -765,15 +765,36 @@ export class Fp3dRoomPanel extends LitElement {
   /** "45 % · 4 lamps" */
   private lampText(l: Lamp): string {
     const on = this.hoped(l.id, lampOn(this.hass, l));
-    const level = on ? lightLevel(this.hass, bulbsOf(l)) : null;
+    const level = on ? this.hoped(`${l.id} level`, lightLevel(this.hass, bulbsOf(l)) ?? 0) : 0;
     const how = level ? `${level} %` : this.t(on ? "state_on" : "state_off");
     return l.bulbs.length > 1 ? `${how} · ${this.t("panel_lamps", { n: l.bulbs.length })}` : how;
   }
 
-  /** A lamp or a group on a wide screen: the whole tile is its switch, bright while it is on. */
+  /** A lamp or a group on a wide screen: the whole tile is its switch, bright while it is on; a drag along it dims it. */
   private lampTile(l: Lamp) {
     const on = this.hoped(l.id, lampOn(this.hass, l));
     if (!l.bulbs.length && !this.free(l.id)) return this.tile({ icon: line(iconPath("light")), on, name: this.lampName(l), text: this.lampText(l), open: () => this.openDevice(l.id) });
+    const ids = bulbsOf(l);
+    const can = dimTargets(this.hass, ids);
+    if (can.length) {
+      const level = `${l.id} level`;
+      const dim = async (to: number) => {
+        if (!(await this.askFor(l.id))) return this.requestUpdate();
+        this.hope(level, to);
+        this.hope(l.id, true);
+        this.call("light", "turn_on", { entity_id: can, brightness_pct: to });
+      };
+      return html`<fp3d-dim-bar
+        tile
+        class="fp3d-rp-tile fp3d-rp-lamp"
+        .value=${on ? this.hoped(level, lightLevel(this.hass, ids) || 100) : 0}
+        .label=${this.lampName(l)}
+        .text=${this.lampText(l)}
+        ?disabled=${this.readOnly}
+        @flip=${this.lampFlip(l)}
+        @dim=${(e: CustomEvent<{ value: number }>) => void dim(e.detail.value)}
+      ></fp3d-dim-bar>`;
+    }
     return html`<button class="fp3d-rp-tile fp3d-rp-lamp" role="switch" aria-checked=${on ? "true" : "false"} aria-label=${this.lampName(l)} @click=${this.lampFlip(l)}>
       <b class="fp3d-rp-name">${this.lampName(l)}</b><span class="fp3d-rp-state">${this.lampText(l)}</span>
     </button>`;
@@ -1697,6 +1718,13 @@ export class Fp3dRoomPanel extends LitElement {
         border: 0;
         text-align: start;
         transition: background-color 0.2s ease;
+      }
+      /* the bar fills the tile: "start" from above would leave it no width */
+      .fp3d-rp fp3d-dim-bar.fp3d-rp-lamp {
+        display: block;
+        align-content: normal;
+        justify-items: normal;
+        padding: 0;
       }
       .fp3d-rp .fp3d-rp-lamp[aria-checked="true"] {
         background: var(--fp3d-primary);

@@ -54,11 +54,11 @@ export interface Placed<T> {
   index: number;
   row: 0 | 1;
   col: 0 | 1;
-  /** It has the row for itself: a wide one, or one with no neighbour. */
+  /** It has the row for itself: a wide one, or on the first page one with no neighbour. */
   full: boolean;
 }
 
-/** The pages: rows of two, two rows to a page. A wide tile has its row; one that is alone in its row fills it. */
+/** The pages: rows of two, two rows to a page. A wide tile has its row; one that is alone in its row fills it on the first page, and is as large as the others on the next ones (#882). */
 export function pagesOf<T>(items: readonly T[], wide: (item: T) => boolean): Placed<T>[][] {
   const rows: number[][] = [];
   let open: number[] | null = null;
@@ -74,7 +74,7 @@ export function pagesOf<T>(items: readonly T[], wide: (item: T) => boolean): Pla
   const pages: Placed<T>[][] = [];
   rows.forEach((r, n) => {
     if (n % 2 === 0) pages.push([]);
-    r.forEach((index, col) => pages[pages.length - 1]!.push({ item: items[index]!, index, row: (n % 2) as 0 | 1, col: col as 0 | 1, full: r.length === 1 }));
+    r.forEach((index, col) => pages[pages.length - 1]!.push({ item: items[index]!, index, row: (n % 2) as 0 | 1, col: col as 0 | 1, full: r.length === 1 && (n < 2 || wide(items[index]!)) }));
   });
   return pages;
 }
@@ -88,6 +88,12 @@ export function keysOf(refs: readonly (string | undefined)[]): string[] {
     seen.set(r, n);
     return n > 1 || !r ? `${r}~${n}` : r;
   });
+}
+
+/** The one tile that is new in a list that grew by one, else null. */
+export function added(was: readonly string[], now: readonly string[]): string | null {
+  const more = now.filter((k) => !was.includes(k));
+  return more.length === 1 && now.length === was.length + 1 ? more[0]! : null;
 }
 
 // ---- the changes ----
