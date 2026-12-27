@@ -10,25 +10,39 @@ On 13 Nov 2026 the owner locked in C. Theme A ("Live instrument", the event-disp
 
 To bring A back: move its two files into `themes/`, add `a` to `THEMES` in `site-api.js` and `theme-boot.js`, and to the theme lists in `tools/build-site.py` and `tools/check-dist.mjs`. The switcher then shows again.
 
-This file is the contract between the shared base and the themes. The base is `index.html`, `style.css`, `app.js`, `theme-boot.js`, `site-api.js` and `../_shared/live-embed.*`. If a theme needs something the base does not give, ask for a new hook in the base; do not work around it.
+This file is the contract between the shared base and the themes. The base is `index.html`, `first.css`, `first-boot.js`, `first.js`, `style.css`, `app.js`, `theme-boot.js`, `site-api.js` and `../_shared/live-embed.*`. If a theme needs something the base does not give, ask for a new hook in the base; do not work around it.
+
+## The first screen (#797)
+
+The page opens on the live house (`section.first`, `#first`). It belongs to the base: a theme draws the figure below it and the rest of the page, and changes nothing in the top bar or on the first screen.
+
+- **Order of work.** 1. The page paints a picture of the house over a sky; that needs the page and one picture file. 2. After that paint the live house starts to load in a frame (`demo/house.html`), and the rest of the page's style with it. 3. `first.js` puts the live house in the picture's place, at the same view. 4. `app.js` and the theme come: when the house is live, when it cannot start, when the visitor scrolls, or after 12 s. A visit that starts further down (a link to `#install`, a reload, the back button) gets the whole page at once.
+- **In the page itself** (the build puts them there): `first.css` (colours, base, buttons, top bar, first screen), `theme-boot.js` in `<head>` and `first-boot.js` at the end of `<body>`. The CSP names the inline scripts by their hashes. `html[data-wait]` is on until the rest of the style is there; the parts below are not laid out before that.
+- **Nothing may change when the rest arrives.** A rule in `style.css` or a theme that reaches the top bar or `.first` fails `check-dist` (`first-style`). The page overlay (slot `page`) is clear while the first screen fills the view (`html[data-on-first]`).
+- **The pictures** are in `demo/first/` and are committed: `<night|day>-<wide|phone|small>.webp`, made from the live house by `tools/first-pictures.mjs`. The same tool writes `made.json`: the list of files that the house loads first, and a stamp of what the pictures show (scene, light, camera, front end). After a change of any of these, or a new front end: build, `node tools/first-pictures.mjs`, build again. `check-dist` fails with an old stamp.
+- **The scene** is `demo/scene.json` (the Sample Home with the furniture of the packs that ship; `tools/demo-scene.mjs`, made by the build). The view, the light and the lamps of the picture are in `demo/house-view.js`.
+- **Two 3D views, one at work.** The figure's view loads when the visitor comes near to it, and not before the first house is live or off the screen. A computer keeps both, and the one that is seen less rests. A touch screen keeps one: the first goes back to its picture when it has left the screen, and comes again when the visitor is back.
+- **Touch.** On the first screen there is no "Try demo": a swipe up or down scrolls the page (`touch-action: pan-y`), a drag to the side turns the house, a tap goes into a room. The mouse wheel scrolls the page.
+- **Without WebGL 2, or when a file does not come,** the picture stays and says so; the rest of the page works.
 
 ## Day and night
 
 The page has two looks, on `<html data-look="night|day">`. A look is not a theme: each theme draws both.
 
-- **Which one.** `theme-boot.js` sets it in `<head>`, before the first paint: the visitor's choice (`localStorage`, `home3d.site.look`), else the device's. The choice is stored only while it differs from the device; choosing the device's own look removes it, and the page follows the device again. `color-scheme` and `theme-color` follow the look. No cookie, no inline script.
-- **The switch** is `#look-switch` in the top bar (`role="switch"`, "Dark mode" in 20 languages: `page.bar.look`), drawn as a small sky in `style.css` (`.sky`), wired by `look-switch.js`. The page follows in a circle that spreads from it (View Transition API, `html[data-look-reveal]` while it runs); browsers without that API just change. It plays with reduced motion on too: the owner's choice, for this switch only.
-- **The live view follows** through `live.setLook(look)`: the demo's fake Home Assistant turns its own theme light or dark (`fake.setDark`), so the panel shows Day or Neon exactly as it does at home, with no reload. A style the visitor chose in the panel (`home3d.theme`) wins over that and is never touched. `?look=day` starts the demo by day.
-- **Colours.** Base tokens for both looks are in `style.css` (`:root` and `html[data-look="day"]`), theme C's in `c.css`. Rules name roles (`--cyan` the accent, `--white` the strongest text, `--on-accent`, `--c-rgb` with `--c-ink` and `--c-glow`), never a look's own colour. Script that draws with colours reads them from CSS and again on `api.onLook` (`themes/c/field.js`: `--c-field-*`).
+- **Which one.** `theme-boot.js` sets it in `<head>`, before the first paint: the visitor's choice (`localStorage`, `home3d.site.look`), else the device's. The choice is stored only while it differs from the device; choosing the device's own look removes it, and the page follows the device again. `color-scheme` and `theme-color` follow the look. No cookie.
+- **The switch** is `#look-switch` in the top bar (`role="switch"`, "Dark mode" in 20 languages: `page.bar.look`), drawn as a small sky in `first.css` (`.sky`), wired by `look-switch.js`. The page follows in a circle that spreads from it (View Transition API, `html[data-look-reveal]` while it runs); browsers without that API just change. It plays with reduced motion on too: the owner's choice, for this switch only.
+- **The first screen follows**: the picture and the sky of that look, and the live house with its light (`first.js`, `setLook`). By night the evening then goes on from dusk to night, and the lamps come on.
+- **The live view of the figure follows** through `live.setLook(look)`: the demo's fake Home Assistant turns its own theme light or dark (`fake.setDark`), so the panel shows Day or Neon exactly as it does at home, with no reload. A style the visitor chose in the panel (`home3d.theme`) wins over that and is never touched. `?look=day` starts the demo by day.
+- **Colours.** Base tokens for both looks are in `first.css` (`:root` and `html[data-look="day"]`), theme C's in `c.css`. Rules name roles (`--cyan` the accent, `--white` the strongest text, `--on-accent`, `--c-rgb` with `--c-ink` and `--c-glow`), never a look's own colour. Script that draws with colours reads them from CSS and again on `api.onLook` (`themes/c/field.js`: `--c-field-*`).
 - **Theme C by day** is the same instrument as an ink drawing: blue and navy ink on pale drafting film over graph paper, no glow, no scanlines; overrun corners in place of brackets, a dimension line in the headers, the selected chip inked in navy, a drawn scale round the live view.
 - `node tools/check-dist.mjs --look` runs only the checks for this.
 
 ## Rules for a theme
 
-1. A theme only adds files: `options/event-display/themes/<t>.css`, `themes/<t>.js`, and its own folder `themes/<t>/` for anything else (images, more modules, fonts). It does not edit `app.js`, `index.html`, `style.css`, `site-api.js`, `theme-boot.js`, `../_shared/*`, `demo/*` or `tools/*`.
+1. A theme only adds files: `options/event-display/themes/<t>.css`, `themes/<t>.js`, and its own folder `themes/<t>/` for anything else (images, more modules, fonts). It does not edit `app.js`, `index.html`, `first.css`, `first.js`, `first-boot.js`, `style.css`, `site-api.js`, `theme-boot.js`, `../_shared/*`, `demo/*` or `tools/*`.
 2. Everything in `themes/<t>.css` is scoped with `html[data-theme="<t>"]`.
 3. A theme gets the api only as the argument of its default export. It never imports `../site-api.js` or `../app.js`: in `dist/` those carry a `?v=` version, so an import from a theme would load a second, separate copy.
-4. PRODUCT.md still binds: plain static files, ES modules, nothing loaded from other sites (no CDN, no web fonts from elsewhere), no cookies, no inline scripts (the CSP is `script-src 'self'`; inline `style` attributes are allowed), phone-friendly at 390 px, UK English, plain voice, no invented claims.
+4. PRODUCT.md still binds: plain static files, ES modules, nothing loaded from other sites (no CDN, no web fonts from elsewhere), no cookies, no inline scripts of a theme's own (the CSP is `script-src 'self'` and the hashes of the base's three; inline `style` attributes are allowed), phone-friendly at 390 px, UK English, plain voice, no invented claims.
 5. Respect reduced motion in the sources: `html[data-reduced-motion]` and `api.reducedMotion()`. With reduced motion the same states show without movement. The live site ignores it (owner's choice, 13 Nov 2026): `tools/build-site.py` swaps every `prefers-reduced-motion` media query in `dist/` (page, themes and the demo's panel bundles) for one that never matches (`reduce`) or always matches (`no-preference`), so the motion shows on every phone. Delete that block in the build to respect it again.
 6. Decoration never takes pointer events from content, never adds sideways scroll, and stops when off-screen or when the tab is hidden.
 7. The page copy stays as it is. A theme changes how the page looks and moves, not what it says.
@@ -36,8 +50,8 @@ The page has two looks, on `<html data-look="night|day">`. A look is not a theme
 
 ## How a theme loads
 
-1. `theme-boot.js` (a classic script in `<head>`, after `style.css`) reads `?theme=`, sets `<html data-theme="<t>">`, sets `<html data-reduced-motion>` when the visitor prefers reduced motion, adds `<link rel="stylesheet" href="themes/<t>.css" blocking="render">` after `style.css` (so theme rules win at equal specificity, and the page does not paint before the theme CSS is there), and adds `<link rel="modulepreload" href="themes/<t>.js">`.
-2. `app.js` builds the page as theme A has it: the live view, the tabs, the readouts, the stepper.
+1. `theme-boot.js` (in `<head>`, inline) reads `?theme=`, sets `<html data-theme="<t>">`, and sets `<html data-reduced-motion>` when the visitor prefers reduced motion. Its `home3dFirst.styles()` adds `live-embed.css`, `style.css` and `themes/<t>.css`, in this order (so theme rules win at equal specificity): after the first picture, or at once and render-blocking when the visit starts further down the page.
+2. `app.js` builds the page as theme A has it: the live view, the tabs, the readouts, the stepper. The figure is then out of sight, so what a theme plays on arrival should wait until its part comes into view (theme C: `whenSeen`).
 3. `app.js` imports `themes/<t>.js` and calls its default export with the api, synchronously and without awaiting it.
 4. Only then does the ring figure get its first layout. So a theme that calls `api.disableRings()` in the first synchronous lines of its default export never shows a ring.
 
@@ -99,11 +113,12 @@ Themes may rely on these. They will not change without a new api `version`.
 - `<html data-look="night|day">` (see Day and night); `<html data-theme="a|c">`; `<html data-reduced-motion>` (present when reduced motion is preferred; mirrors the media query, kept up to date).
 - CSS variables on `<html>`, set by the base with one passive, rAF-throttled listener each: `--scroll` (0..1, page scroll progress), `--pointer-x` and `--pointer-y` (-1..1, 0 at the centre). They change only when the value changes. Changing a variable on `<html>` restyles the page, so use them for a few transforms, not for layout.
 - `#main` (the `<main>`), `header.bar` (the sticky top bar), `footer.foot`.
-- `#event` (`section.event`, `data-section="hero"`): the hero grid with areas `intro`, `stage`, `readout`, `event`. It gets `.is-ring` while the ring layout is on, `data-rings="off"` after `disableRings()`, and the variables `--ox`, `--oy` (centre of the live view, px) and `--tick-gap`.
+- `#first` (`section.first`): the first screen, the base's own (see above). The page's `<h1>` is in it.
+- `#event` (`section.event`, `data-section="hero"`): the figure, a grid with areas `intro`, `stage`, `readout`, `event`. It gets `.is-ring` while the ring layout is on, `data-rings="off"` after `disableRings()`, and the variables `--ox`, `--oy` (centre of the live view, px) and `--tick-gap`.
 - `#event > [data-theme-slot="hero"]`: an empty, `aria-hidden` container behind everything in the hero (absolute, `inset: 0`, `z-index: -2`, no pointer events). Put decorative layers here.
 - `#rings` (`svg.rings`) with `.ring.r-1`…`.r-6`, `.ticks`, `.spokes`, `.frame`, `.track` (`.on` for the selected one), `.deposit`. Redrawn on every layout: style it, do not keep references to its children.
 - `#hit-layer` (`.hit-layer`) with `.comet` (`.off`) and `.burst` (`.off`) elements, animated by the base.
-- `.intro`, `.intro h1`, `.hero-highlight`, `.lede`, `.actions`, `.caption`; `.stage`; `#live-hero` (`.live-host.live`, the live view).
+- `.intro`, `.intro h2`, `.lede`, `.actions`, `.caption`; `.stage`; `#live-hero` (`.live-host.live`, the live view).
 - `#tracks` (`.tracks[role=tablist]`) with eight `button[role=tab][data-track=<name>]` (`#t-<name>`), each with `.blip`, `.nm` (name) and `.ro` (live reading, `data-ro=<name>`). `aria-selected="true"` marks the selected one; in ring mode each tab has `--x`, `--y`, `--tx`, `--ty`.
 - `.readout` with eight `.panel[role=tabpanel]` (`#p-<name>`, `hidden` unless selected). Inside: `.facts`, `.needs`, `.view-note`, `.flow` (energy, with `[data-flow]` rows and `.flow-dots`), `[data-all-lamps]` (Control).
 - `.event-line` (the mono event header line), with `[data-lamps-short]` and `[data-house]` readouts.
@@ -120,7 +135,7 @@ Themes may rely on these. They will not change without a new api `version`.
 
 ## The live view (`../_shared/live-embed.js`)
 
-`api.live` is the `mountLive` handle: `frame` (the iframe showing now), `compactFrame`, `host`, `fullscreenButton`, `lights`, `state`, `setLights(ids?, on)`, `onLights(fn)`, `onState(fn)`, `click(label)` (press the panel's own button with that text, or do what a button inside More does: `2D`, `3D`, `Time travel`), `activate()`, `deactivate()`, `enterFullscreen()`, `exitFullscreen()`, `isFullscreen()`, `onFullscreen(fn)`.
+`api.live` is the `mountLive` handle: `frame` (the iframe showing now), `compactFrame`, `host`, `fullscreenButton`, `lights`, `state`, `setLights(ids?, on)`, `onLights(fn)`, `onState(fn)`, `click(label)` (press the panel's own button with that text, or do what a button inside More does: `2D`, `3D`, `Time travel`), `activate()`, `deactivate()`, `enterFullscreen()`, `exitFullscreen()`, `isFullscreen()`, `onFullscreen(fn)`. `first.js` alone uses `load()`, `unload()` and `rest(on)` (`defer: true`): do not call them.
 
 - On a computer the view takes clicks at once; on a touch screen it waits for "Try demo" (`.live-gate`), and "Back to the page" (`.live-release`) or Escape hands control back.
 - **Fullscreen** (ticket 430): `.live-fs`, a "Fullscreen" button with an icon, sits in the view's top-right corner: a transparent 44 px tap area with the visible pill (`.live-fs-face`, 32 px; the sign alone on a phone) inside it, 6 px clear of the edges. The panel has controls of its own in that corner at times (Exit walk, the close button of a room or of Settings): the host's `data-corner` (`right`, `left`, `none`) says where there is room, and the button moves to the left under the clock, or is hidden. On a touch screen `.live-release` takes its place while the view is in use. `.live-exit` has the same shape. It opens the full demo with the editor (`demo/index.html?edit=1`, not compact) in a second iframe (`.live-frame-full`) created on demand. The compact view stays visible and usable until the full demo reports in (`data-fs-ready="1"`), then the lamps are copied across; on exit they are copied back and the second iframe is removed, so a phone does not keep two 3D views. Both iframes load the same versioned bundles, so the second load comes from the browser cache. The host gets `data-fs="1"` and `data-fs-mode="native"` (Fullscreen API on the host) or `"overlay"` (a fixed full-viewport layer with `100dvh` and safe-area padding, for iPhone Safari). The overlay is put in the top layer as a manual popover where the browser supports it (so no stacking context or transform of the page can trap it); in older browsers its ancestors are raised while it is open. While open, the host is a modal dialog (`role="dialog"`, `aria-modal`) and the rest of the page is `inert`. `html.live-fs-lock` stops the page scrolling. A theme must not rely on the hero's own stacking while fullscreen. "Back to the page" (`.live-exit`) is always visible, in a 44 px strip above the demo (`--live-fs-strip`), so it covers nothing of the panel; Escape also closes it (from the page and from inside the full demo); focus returns to the button that opened it. While it is open, the ring figure is not measured; it is measured again on close.
@@ -134,14 +149,22 @@ When the visitor selects a track (click, arrow keys, Home, End) or a theme calls
 
 ```
 python -I tools/build-site.py [path to a Home 3D checkout, default C:\git\h3d-wt\run13]
+node tools/first-pictures.mjs      (only when the build says that the pictures are old; then build again)
 python -I -m http.server <free port> --bind 127.0.0.1 --directory dist
 node tools/check-dist.mjs http://127.0.0.1:<port>/
 ```
 
-(`node tools/check-dist.mjs` with no URL serves `dist/` itself.) Deploying is a separate step (`tools/deploy.mjs`), not part of this.
+(`node tools/check-dist.mjs` with no URL serves `dist/` itself. The tools take puppeteer-core from `frontend/node_modules`; `FRONTEND=<checkout>` names another checkout that has it.) Deploying is a separate step (`tools/deploy.mjs`), not part of this.
 
-- The build copies `theme-boot.js`, `site-api.js`, the whole `themes/` folder and, when present, `_shared/track-actions.js` into `dist/`, and adds every file under `themes/` to the version hash. `index.html` loads `theme-boot.js?v=…`; `theme-boot.js` adds `themes/<t>.css?v=…` and the modulepreload `themes/<t>.js?v=…`; `site-api.js` imports the same URL, so the preload is used. Files a theme loads itself (from `themes/<t>/`) keep their plain names: they change the version hash, but the browser may serve an older cached copy, so give a changed file a new name or load it with the theme's own `import.meta.url` plus a query.
+- The build puts `first.css`, `theme-boot.js` and `first-boot.js` into every page, copies `first.js`, `site-api.js`, the whole `themes/` folder and, when present, `_shared/track-actions.js` into `dist/`, and adds every file under `themes/` to the version hash. `theme-boot.js` adds `themes/<t>.css?v=…`; `site-api.js` imports `themes/<t>.js?v=…`. Files a theme loads itself (from `themes/<t>/`) keep their plain names: they change the version hash, but the browser may serve an older cached copy, so give a changed file a new name or load it with the theme's own `import.meta.url` plus a query.
 - The check runs Chrome Beta headless on `?theme=a` and `c` at 1440 × 900 and 390 × 844 (touch), plus a phone without the Fullscreen API (overlay) and the demo alone. It fails on: a script or console error, a failed request or HTTP 4xx/5xx, sideways scroll (also a page wider than the phone), no canvas in the live view, `#try` on the page, a dead in-page anchor, a link that leaves the page without `target="_blank"` and `rel="noopener noreferrer"`, a theme switcher without two links or with the wrong current one, a Fullscreen button under 44 px or without its label, Fullscreen not opening the editor build full screen, Escape or "Back to the page" not closing it, focus not returning, the page scroll not locked or the page moving, the site api not behaving (select, onTrack, slots, sections, page variables). Screenshots go to `.impeccable/review/dist/`.
+
+- The first screen has its own runs (`tools/check-first.mjs`): `first-files` (the pictures are of this build), `first-style`, `first-swap` (no jump, 8 windows), `first-tap`, `first-look`, `first-no3d`, `first-views`, `first-hands`. One alone: `node tools/check-dist.mjs --only=first-swap`.
+
+## Changes (26 Dec 2026, #797)
+
+- The live house is the first screen; the figure with its eight tracks is the second part, with `page.tracks.label` as its `<h2>` and `<h3>` in the panels. `page.hero.lede` is split: its first sentence is on the first screen, the rest (`page.hero.lede_more`) at the figure.
+- New: `first.css`, `first-boot.js`, `first.js`, `demo/house.*`, `demo/house-view.js`, `demo/frame.js`, `demo/first/`, `tools/browser.mjs`, `tools/check-first.mjs`. `tools/demo-picture.mjs` became `tools/first-pictures.mjs`.
 
 ## Changes (12 Nov 2026, shared base)
 

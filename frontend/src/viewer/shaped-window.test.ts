@@ -221,9 +221,9 @@ const PLAIN = [
 ];
 
 // The hash of PLAIN without shapes. Up to #663 it was the one of 1.16.0; then gables lost their notches and kept their point
-// (walls under a roof only; without a roof the bytes are still those of 1.16.0). It changes only when the geometry of ordinary walls, doors and
+// (walls under a roof only; without a roof the bytes are still those of 1.16.0); with #869 the light on the floor went from 12 to 18 mm up, over the rugs, the shade along a wall fades out beside a doorway, and the small light over an outside door went from orange to grey. It changes only when the geometry of ordinary walls, doors and
 // windows is changed on purpose: then take the new value from the failure.
-const BEFORE = "a1ec1ddceb6a400bea8152f482733a04a54192f7492e7303147727ac42ed5c1b";
+const BEFORE = "a8f0c1dd80b62b40799968aa4bd7e637de21192ecdaa05fa9cde8e9cca3f748f";
 
 test("a plan without shaped windows is built byte for byte as before (#663)", () => {
   assert.equal(bytes(PLAIN), BEFORE);

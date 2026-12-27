@@ -71,6 +71,8 @@ The largest release so far. The house is calmer, and everything on it is closer 
 - **Undo for settings too**, and up to 100 restore points.
 - **A smaller start:** styles, languages and furniture packs are added with one tap.
 
+**New in 2.0.1:** rooms open cleanly, nothing hangs in the air, and lamps glow softly. [What changed](docs/releases/2.0.1.md)
+
 **[See 2.0 in pictures](docs/releases/2.0.0.md)** · [What moved, if you update](docs/releases/2.0.0.md#if-you-update) · [Every change](CHANGELOG.md)
 
 ## Install

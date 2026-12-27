@@ -24,8 +24,27 @@ export const LOWER_OFFSET = 32;
 export const CAP_OFFSET = 48;
 /** Fold kind 4: the part of a tall piece of furniture above the cut height – folds away with the walls. */
 export const FURN_OFFSET = 64;
+/** Fold kind 5: the part of a stair above the ceiling of its floor. It goes with the floor above (fold.ts NO_UPSTAIRS, #869). */
+export const UPSTAIRS_OFFSET = 80;
+/** Fold kinds 6 and 7: what hangs on the wall of the bucket, below and above the cut height (#869). The wall as glass takes it along (hangs.ts). */
+export const ON_WALL = 96;
+export const ON_WALL_UP = 112;
 /** On top of a thing's fold value: it hangs flat on a wall (a picture, a mirror) and goes with it in an open room (#831). */
 export const HUNG = 0.25;
+/** The same for a deeper one that hangs high: a wall cupboard, a cooker hood, a shelf (#869). */
+export const HUNG_DEEP = 0.375;
+/** A small device on a wall (a thermostat, a meter): faint while its wall is away, not gone (#869). */
+export const SMALL = 0.3125;
+/** The caps on the open room's cut walls (room-caps.ts): part of the room, and never cut themselves (#869). */
+export const CAPPED = 0.4375;
+/** A flat thing on a wall that its own room keeps (a radiator, a switch): beyond a wall that went it goes with that wall (#869). */
+export const FLAT = 0.46875;
+/** What is fixed to the ceiling, which is never drawn (a fan, a projector): seen from above it hangs in the air, and is faint. */
+export const HUNG_UP = 0.125;
+/** A small device there (a smoke alarm, an access point): from above it is not drawn at all (#869). */
+export const HUNG_UP_SMALL = 0.1875;
+/** A lawn, a path, a terrace: it reaches in under the house walls, and no open room has any of it (#869). */
+export const OUTSIDE = 0.0625;
 
 export class GeoBuffer {
   p: number[] = [];
@@ -253,9 +272,11 @@ export class LineBuffer {
 /**
  * Cut the triangles from `fromTri` on at the height `cut`: pieces above it get `fold`, pieces below keep
  * theirs; a triangle across the plane is split (its colours and uvs interpolated). New triangles go to
- * the end of the buffer, so the range stays contiguous. For tall furniture in the cut view.
+ * the end of the buffer, so the range stays contiguous. For tall furniture in the cut view. `cap`: what stays is
+ * closed with a flat lid of this colour, else one looks into a hollow post.
  */
-export function cutAbove(buf: GeoBuffer, fromTri: number, cut: number, fold: number): void {
+export function cutAbove(buf: GeoBuffer, fromTri: number, cut: number, fold: number, cap?: Color): void {
+  const rims: Rim[] = [];
   const eps = 1e-6;
   const uvN = buf.uv ? 2 : 0;
   const read = (tri: number, k: number) => {
@@ -320,6 +341,7 @@ export function cutAbove(buf: GeoBuffer, fromTri: number, cut: number, fold: num
     const c = vs[(odd + 2) % 3];
     const ab = at(a, b);
     const ca = at(c, a);
+    if (cap) rims.push(up === 1 ? [ca.p, ab.p, keep] : [ab.p, ca.p, keep]);
     if (up === 1) {
       // a above: a small cap above, the rest below
       write(tri, [a, ab, ca], fold);
@@ -330,6 +352,33 @@ export function cutAbove(buf: GeoBuffer, fromTri: number, cut: number, fold: num
       write(tri, [a, ab, ca], keep);
       append([ab, b, c], fold);
       append([ab, c, ca], fold);
+    }
+  }
+  if (cap) capRims(buf, rims, cut, cap);
+}
+
+/** Where a cut goes through a triangle: from here to there, and the fold value of what stays. */
+type Rim = [number[], number[], number];
+/** Closes solids that `cutAbove` opened: the rims of the cut, joined into rings, each with a flat lid. */
+function capRims(buf: GeoBuffer, rims: readonly Rim[], y: number, color: Color): void {
+  const same = (a: readonly number[], b: readonly number[]) => Math.abs(a[0]! - b[0]!) + Math.abs(a[2]! - b[2]!) < 1e-5;
+  const left = [...rims];
+  while (left.length) {
+    const [first, second, fold] = left.shift()!;
+    const ring: Vec2[] = [[first[0]!, first[2]!]];
+    let end = second;
+    while (!same(end, first)) {
+      const k = left.findIndex((r) => same(r[0], end));
+      if (k < 0) break;
+      ring.push([end[0]!, end[2]!]);
+      end = left.splice(k, 1)[0]![1];
+    }
+    if (!same(end, first) || ring.length < 3) continue;
+    for (const [a, b, c] of triangulate(ring, [])) {
+      const [p, q, r] = [ring[a]!, ring[b]!, ring[c]!];
+      const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]) > 0;
+      const at = (v: Vec2) => [v[0], y, v[1]];
+      buf.tri(at(p), at(up ? q : r), at(up ? r : q), color, color, color, undefined, fold);
     }
   }
 }
@@ -358,6 +407,29 @@ export function cutLinesAbove(lines: LineBuffer, fromSeg: number, cut: number, f
     lines.p.push(...mid, ...hi);
     lines.c.push(...col, ...col);
     lines.f.push(fold, fold);
+  }
+}
+
+/**
+ * Light round a panel that fades out evenly on all sides, round its corners too: with straight corners and one step it
+ * was a frame, a box on the wall (#869). `at`: the panel's own plane.
+ */
+export function softHalo(buf: GeoBuffer, at: (x: number, y: number) => number[], r: { x0: number; x1: number; y0: number; y1: number }, reach: number, color: Color): void {
+  const TURN = 6;
+  const ring = (k: number) => [[r.x1, r.y1], [r.x0, r.y1], [r.x0, r.y0], [r.x1, r.y0]].flatMap(([x, y], q) =>
+    Array.from({ length: TURN + 1 }, (_, i) => {
+      const a = (q + i / TURN) * (Math.PI / 2);
+      return at(x! + Math.cos(a) * reach * k, y! + Math.sin(a) * reach * k);
+    }));
+  const steps = [0, 0.15, 0.35, 0.6, 1];
+  const light = (k: number) => color.clone().multiplyScalar((1 - k) ** 2.5);
+  for (let s = 1; s < steps.length; s++) {
+    const [a, b, ca, cb] = [ring(steps[s - 1]!), ring(steps[s]!), light(steps[s - 1]!), light(steps[s]!)];
+    a.forEach((p, i) => {
+      const j = (i + 1) % a.length;
+      if (s > 1 || i % (TURN + 1) === TURN) buf.tri(p, b[j]!, a[j]!, ca, cb, ca);
+      buf.tri(p, b[i]!, b[j]!, ca, cb, cb);
+    });
   }
 }
 

@@ -5,7 +5,10 @@ import { AdditiveBlending, Group, LineBasicMaterial, LineSegments, Mesh, MeshBas
 import { mainPart, partsOf, zonesOf, type Floor, type Room } from "../model.ts";
 import { bestAngle, framePoints, freePart, type Angle, type P3, showsAll } from "./fit.ts";
 import { generateWalls } from "../geometry/walls.ts";
-import { dressFocus, FIELD_PX, focusShader, makeFocusUniforms, RoomField, screenColour } from "./focus.ts";
+import { dressFocus, FIELD_PX, focusShader, makeFocusUniforms, ofOpenings, RoomField, screenColour } from "./focus.ts";
+import type { OpeningInfo } from "./build.ts";
+import { CAPPED, FLAT, HUNG, HUNG_DEEP, HUNG_UP, OUTSIDE, SMALL } from "./geo.ts";
+import { roomCaps } from "./room-caps.ts";
 import { frontDistance, frontWalls, groundDistance, placeDistance, roomDistance, type RoomGround, wallsOf } from "./room-ground.ts";
 import { compileAhead } from "./warm.ts";
 
@@ -182,9 +185,42 @@ test("what hangs flat on a wall that goes, goes with it; a mesh without marks ha
   const text = (extra: string) => ({ vertexShader: `#include <common>\n${extra}\nvoid main() {\n#include <project_vertex>\n}`, fragmentShader: "#include <common>\nvoid main() {\n#include <colorspace_fragment>\n}" });
   const marked = text("attribute float fold;"), plain = text("");
   assert.ok(focusShader(marked, "line") && focusShader(plain, "line"));
-  assert.match(marked.vertexShader, /vFp3dHung = step\(0\.1, fract\(fold\)\);/);
+  assert.match(marked.vertexShader, /vFp3dHung = fract\(fold\);/);
   assert.match(plain.vertexShader, /vFp3dHung = 0\.0;/);
-  assert.match(marked.fragmentShader, /if \(vFp3dHung > 0\.5\) fp3dFront = 0\.2;/);
+  assert.match(marked.fragmentShader, /if \(vFp3dHung > 0\.2\) fp3dFront = vFp3dHung > 0\.4 \? -9\.0 : vFp3dHung > 0\.34 \? 0\.5 : 0\.2;/);
+});
+
+test("a door or window goes with its wall as one, its sill and its open leaf too; the ones in the walls that stay do not (#869)", async () => {
+  const u = makeFocusUniforms();
+  u.on = true;
+  const frames = ofOpenings(new MeshBasicMaterial()), other = new MeshBasicMaterial();
+  // the realistic look draws the lit twin of the frames
+  const twin = new MeshBasicMaterial();
+  twin.userData.fp3dBasic = frames;
+  dressFocus(new Group().add(new Mesh(undefined, frames), new Mesh(undefined, other), new Mesh(undefined, twin)), u);
+  const text = (m: MeshBasicMaterial) => { const s = shader(); m.onBeforeCompile(s as never, null as never); return s; };
+  for (const m of [frames, twin]) assert.ok(text(m).vertexShader.includes("attribute vec2 fp3dHome") && text(m).fragmentShader.includes("fp3dRoom(vFp3dHome)"));
+  assert.ok(!text(other).vertexShader.includes("fp3dHome"));
+  assert.notEqual(frames.customProgramCacheKey(), other.customProgramCacheKey(), "a program of their own");
+
+  const { buildFloorGeometry } = await import("./build.ts");
+  const { buildOpeningParts } = await import("./openings.ts");
+  const opening = (id: string, type: string, edge: number, swing = "in") => ({ id, type, room_id: "a", edge, offset: 2, width: 1, height: 2.05, sill: type === "door" ? 0 : 0.9, hinge: "left", swing, tilt: false, leaves: 1 });
+  const floor = { id: "g", name: "g", level: 0, elevation: 0, height: 2.6, cut_height: 1.2, rooms: [{ id: "a", name: "a", area_id: null, points: [[0, 0], [4, 0], [4, 4], [0, 4]] }], openings: [opening("far", "window", 0), opening("near", "window", 2), opening("door", "door", 1)], furniture: [], placements: [], walls: [], outdoor: [] } as unknown as Floor;
+  const geo = buildFloorGeometry(floor, 0.24, 0.12);
+  const { frames: g, frameTris } = buildOpeningParts(geo.openings, new Map([["door", { open: 1, tilt: 0, cover: null }]]), 1.2);
+  const home = g.getAttribute("fp3dHome"), at = g.getAttribute("position");
+  const ground = { parts: [floor.rooms[0]!.points], walls: wallsOf("a", geo.walls2d) };
+  const gone = (id: string, camera: [number, number]) => {
+    const { start, end } = frameTris.find((t) => t.id === id)!;
+    const each = Array.from({ length: (end - start) * 3 }, (_, i) => frontDistance(ground, frontWalls(ground, ...camera), home.getX(start * 3 + i), home.getY(start * 3 + i)) < 0);
+    assert.equal(new Set(each).size, 1, `${id}: all of it or nothing`);
+    return each[0];
+  };
+  const { start, end } = frameTris.find((t) => t.id === "near")!;
+  assert.ok(Array.from({ length: (end - start) * 3 }, (_, i) => at.getZ(start * 3 + i)).some((z) => z < 3.95), "its sill stands out into the room");
+  assert.deepEqual(["far", "near", "door"].map((id) => gone(id, [2, 9])), [false, true, false]);
+  assert.deepEqual(["far", "near", "door"].map((id) => gone(id, [9, -5])), [true, false, true]);
 });
 
 test("the second set of programs compiles in slices and gives every material its own back", async () => {
@@ -206,3 +242,96 @@ test("the second set of programs compiles in slices and gives every material its
 });
 
 test("a colour of the screen as a finished pixel has it", () => assert.deepEqual(screenColour("#ff0080").map((v) => +v.toFixed(3)), [1, 0, 0.502]));
+
+test("what is seen through a hole in the open room's floor belongs to it: the stairs going down from a landing (#869)", () => {
+  const s = shader();
+  focusShader(s, "solid");
+  // where the line of sight crosses the floor lies in the room: then no haze, and it is there in the room on its own too
+  assert.match(s.fragmentShader, /fp3dSill = fp3dRoom\(mix\(uFCam\.xz, vFp3dF\.xz, \(uFCam\.y - uFY\.x\) \/ \(uFCam\.y - vFp3dF\.y\)\)\);\s+fp3dHole = step\(fp3dSill\.x, -0\.02\) \* step\(0\.0, fp3dSill\.y\)/);
+  assert.match(s.fragmentShader, /&& fp3dHole < 0\.5 && fp3dGrain < uFocus \* uFOnly\) discard/);
+  assert.match(s.fragmentShader, /fp3dQ = uFocus \* \(1\.0 - fp3dHole\)/);
+});
+
+test("a ceiling lamp of the open room, seen from above, is half see-through: what it hangs before shows (#869)", () => {
+  const s = shader();
+  focusShader(s, "solid");
+  // (what hangs from the ceiling in the walls' mesh, a smoke alarm, says it in its fold value: fold.ts draws it faint)
+  assert.match(s.fragmentShader, /#ifdef FP3D_LAMP[^#]*if \(vFp3dF\.y > uFY\.x \+ 1\.7 && uFCam\.y > vFp3dF\.y && uFocus > 0\.5[^#]*discard;\n#endif/);
+  assert.ok(OUTSIDE > 0.03 && OUTSIDE < 0.09 && HUNG_UP > 0.09 && HUNG_UP < 0.19 && HUNG > 0.2 && HUNG < 0.29 && SMALL > 0.29 && SMALL < 0.34 && HUNG_DEEP > 0.34);
+  // a small device on a wall that went is faint, dot by dot
+  assert.match(s.fragmentShader, /if \(vFp3dHung > 0\.29 && vFp3dHung < 0\.34\) \{\s+fp3dFront = -9\.0;\s+if \(fp3dAt\.y < 0\.2 && uFocus > 0\.5 && [^;]*discard;/);
+});
+
+test("an open room ends where its walls end: the railing upstairs goes; an edge line goes with its wall down to the floor (#869)", () => {
+  const [solid, line, light] = (["solid", "line", "light"] as const).map((role) => {
+    const s = shader();
+    focusShader(s, role);
+    return s.fragmentShader;
+  });
+  for (const f of [solid, line]) assert.match(f!, /vFp3dF\.y > uFY\.y \+ 0\.12 && uFCam\.y > vFp3dF\.y\) discard/);
+  assert.match(solid!, /if \(fp3dAt\.y < fp3dFront && vFp3dF\.y > fp3dKerb\) discard/);
+  assert.match(line!, /if \(fp3dAt\.y < fp3dFront\) discard/);
+  assert.doesNotMatch(light!, /uFY\.y \+ 0\.12/);
+});
+
+test("walls, floor and light of the room beside turn quiet at the wall: no bright line along its outside (#869)", () => {
+  const from = (role: "light" | "solid" | "line") => {
+    const s = shader();
+    focusShader(s, role);
+    return s.fragmentShader.match(/vec2 fp3dFrom = ([^;]*);/)![1]!;
+  };
+  // (a garden has no walls; a cap or a sill is the room's own)
+  assert.equal(from("solid"), "uFY.z > 0.1 || vFp3dHung > 0.4 ? vec2(0.012, uFY.z) : vFp3dF.y < uFY.x + 0.03 ? vec2(-0.02, 0.015) : vec2(-0.004, 0.012)");
+  assert.match(from("light"), /: vec2\(-0\.05, 0\.015\)$/);
+  assert.match(from("line"), /: vec2\(0\.012, 0\.012\)$/);
+  assert.ok(CAPPED > 0.4);
+});
+
+test("a lamp near the wall keeps its whole shade: the seam of the room lies deeper than a lamp is moved by (#869)", () => {
+  const g = groundOf("a", { a: [[0, 0], [4, 0], [4, 4], [0, 4]], b: [[4, 0], [8, 0], [8, 4], [4, 4]] });
+  // the shader draws a lamp as if it stood 10 cm further out (focus.ts FP3D_LAMP); the picture's own steps are 3 mm
+  for (const y of [0.6, 2, 3.4]) for (let v = 0.02; v < 1; v += 0.005) assert.ok(groundDistance(g, v, y) + 0.1 < 0.009, `${v.toFixed(3)} m from the wall`);
+});
+
+test("the open room's cut walls are closed: one flat top round every corner, a sill in the doorway, clean ends (#869)", () => {
+  const list: Record<string, P[]> = { a: [[0, 0], [4, 0], [4, 4], [0, 4]], b: [[4, 0], [8, 0], [8, 4], [4, 4]] };
+  const g = groundOf("a", list);
+  const walls2d = generateWalls(rooms(list), { exterior: 0.24, interior: 0.12 }).walls;
+  const door = { sill: 0, start: [1, 4], axis: [1, 0], width: 0.9 } as unknown as OpeningInfo;
+  const window = { sill: 0.9, start: [2.5, 4], axis: [1, 0], width: 1 } as unknown as OpeningInfo;
+  const front = frontWalls(g, 2, 9);
+  const height = 2.5;
+  const caps = roomCaps(g, front, { walls2d, openings: [door, window] }, height);
+  const tris = Array.from({ length: caps.count }, (_, t) => [0, 1, 2].map((k) => caps.p.slice((t * 3 + k) * 3, (t * 3 + k) * 3 + 3)));
+  /** Whether a level face at the height `y` lies over the spot. */
+  const covered = (x: number, z: number, y: number) => tris.some((t) => t.every((p) => Math.abs(p[1]! - y) < 1e-6) && [0, 1, 2].every((i) => {
+    const [p, q, r] = [t[i]!, t[(i + 1) % 3]!, t[(i + 2) % 3]!];
+    const side = (a: number[], b: number[], c: number[]) => (b[0]! - a[0]!) * (c[2]! - a[2]!) - (b[2]! - a[2]!) * (c[0]! - a[0]!);
+    return side(p, q, [x, y, z]) * side(p, q, r) >= -1e-12;
+  }));
+  const top = Math.max(...tris.filter((t) => t.every((p) => p[1] === t[0]![1])).map((t) => t[0]![1]!).filter((y) => y < 0.2));
+  assert.ok(top > 0.1 && top < 0.11, "a hair over where the shader cuts the walls");
+  // all of the wall that went, between the outer corner and the middle of the wall to the room beside it
+  for (let x = -0.23; x < 4.05; x += 0.05) for (const z of [4.01, 4.1, 4.22]) {
+    const gap = x > 1 && x < 1.9;
+    assert.equal(covered(x, z, top), !gap, `top at ${x.toFixed(2)}, ${z}`);
+    if (gap) assert.ok(covered(x, z, 0.021), `the sill at ${x.toFixed(2)}`);
+  }
+  // the side walls end in a face as high as they are, and the kerb goes on up to it
+  assert.ok(covered(-0.1, 3.99, top) && covered(-0.1, 3.945, height + 0.003));
+  assert.ok(!covered(-0.1, 3.8, top));
+  assert.ok(caps.f.every((f) => Math.abs((f % 1) - CAPPED) < 1e-9), "and the shader leaves them alone");
+  assert.equal(roomCaps(g, 0, { walls2d, openings: [] }, height).count, 0);
+  // under a slope the end follows it
+  const low = roomCaps(g, front, { walls2d, openings: [], roofUnder: () => 1.4 }, height);
+  assert.ok(Math.abs(Math.max(...low.p.filter((_, i) => i % 3 === 1)) - 1.403) < 1e-9);
+});
+
+test("what hangs on the far side of a wall that went goes too, a cap never (#869)", () => {
+  const s = shader();
+  focusShader(s, "solid");
+  assert.match(s.fragmentShader, /fp3dFront = vFp3dHung > 0\.4 \? -9\.0/);
+  assert.match(s.fragmentShader, /fp3dAt\.y < -0\.15 && \(vFp3dHung > 0\.45 \|\| vFp3dHung > 0\.2 && vFp3dHung < 0\.4\)\) \{[^}]*discard;/);
+  // (a fold value is rounded to its kind: every one of these stays under a half)
+  assert.ok(CAPPED > 0.4 && CAPPED < 0.45 && FLAT > 0.45 && FLAT < 0.5);
+});

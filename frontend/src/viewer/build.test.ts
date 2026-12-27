@@ -4,7 +4,7 @@ import type { BufferGeometry } from "three";
 import type { Floor, Furniture, Opening, Room, Vec2 } from "../model.ts";
 import { newFloor, pointInPolygon, stairsULayout } from "../model.ts";
 import type { PackItem } from "../packs.ts";
-import { buildFloorGeometry, clipAlong, facingGroups, packStairHole, stairHoles, stairHoleParts } from "./build.ts";
+import { buildFloorGeometry, clipAlong, facingGroups, liftSteps, packStairHole, stairHoles, stairHoleParts } from "./build.ts";
 
 const EXT = 0.24;
 const INT = 0.12;
@@ -472,7 +472,7 @@ test("a winder's turned treads open the floor above as one outline inside the st
   }
 });
 
-test("a flat thing that hangs on a wall is marked as part of it, a cupboard and a device are not (#831)", async () => {
+test("what hangs on a wall is marked as part of it, what stands on the floor and a device are not (#831, #869)", async () => {
   const { setPacks } = await import("../packs.ts");
   const marks = (extra: Partial<Furniture>) => {
     const f: Furniture = { id: "t", type: "wardrobe", x: 2, z: 0.1, mount_y: 1, rotation: 0, w: 1, d: 0.05, h: 0.6, variant: null, ...extra } as Furniture;
@@ -484,13 +484,36 @@ test("a flat thing that hangs on a wall is marked as part of it, a cupboard and 
     return [...new Set(all.map((v) => v - Math.floor(v)))];
   };
   assert.deepEqual(marks({}), [0.25], "every corner of it");
-  assert.deepEqual(marks({ d: 0.4 }), [0], "a cupboard");
-  assert.deepEqual(marks({ entity: "media_player.tv" }), [0], "a device");
-  assert.deepEqual(marks({ mount_y: 0 }), [0], "it stands on the floor");
+  assert.deepEqual(marks({ d: 0.4 }), [0.375], "a cupboard high up hangs too: else it stays in the air (#869)");
+  assert.deepEqual(marks({ d: 0.4, mount_y: 0.6 }), [0], "a lower one stands on something");
+  assert.deepEqual(marks({ d: 0.4, mount_y: 0 }), [0], "a cupboard on the floor");
+  assert.deepEqual(marks({ d: 0.4, entity: "media_player.tv" }), [0]);
+  assert.deepEqual(marks({ entity: "media_player.tv" }), [0.46875], "a flat device: its own room keeps it, from the room beside it goes with the wall");
+  assert.deepEqual(marks({ mount_y: 0 }), [0.46875], "it stands on the floor against the wall: the same");
   setPacks([{ id: "t", name: "T", items: [{ id: "books", name: { en: "Books" }, size: [0.3, 0.15, 0.26], mount: "surface", parts: [{ shape: "box", x: 0, z: 0, w: 0.3, d: 0.15, y: 0, h: 0.26, color: "wood" }] }] } as never]);
   try {
     assert.deepEqual(marks({ type: "pack:t:books", w: 0.3, d: 0.15, h: 0.26 }), [0], "books on a low cabinet");
   } finally {
     setPacks([]);
   }
+});
+
+test("the top step of a stair lies a hair over the floor above it, so the two do not flicker (#869)", () => {
+  const room = { id: "r", name: "r", area_id: null, points: [[0, 0], [5, 0], [5, 5], [0, 5]], floor_material: "wood" } as Room;
+  const stair = { id: "s", type: "stairs", x: 2.5, z: 2.5, w: 0.9, d: 3, h: 2.75, rotation: 0, variant: null } as Furniture;
+  const geo = buildFloorGeometry({ ...newFloor("f", "F", 0), height: 2.5, rooms: [room], furniture: [stair] }, 0.24, 0.12);
+  const pos = geo.walls.getAttribute("position");
+  const level = new Set<number>();
+  const { start, end } = geo.furnitureTris[0]!;
+  for (let t = start; t < end; t++) {
+    const [a, b, c] = [0, 1, 2].map((k) => pos.getY(t * 3 + k)) as [number, number, number];
+    if (a > 2.56 && Math.abs(a - b) < 1e-5 && Math.abs(a - c) < 1e-5) level.add(+a.toFixed(3));
+  }
+  assert.ok(level.has(2.754), [...level].join());
+  assert.ok(!level.has(2.75));
+  // the railing's bars and posts stay joined to the handrail: they stood through it as a row of white dashes
+  const face = (y: number): number[] => [0, y, 0, 1, y, 0, 0, y, 1];
+  const p = [...face(2.5), ...face(2.75), ...face(3.6), 0, 2.75, 0, 1, 2.9, 0, 0, 2.75, 1];
+  liftSteps(p, 0, 9, 2.5);
+  assert.deepEqual([1, 10, 19, 28].map((k) => +p[k]!.toFixed(3)), [2.5, 2.754, 3.6, 2.75]);
 });

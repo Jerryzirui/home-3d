@@ -66,6 +66,8 @@ def test_the_moved_items_table_and_the_sample_home_name_amluto_packs_only() -> N
     for path in (moves.MOVES_FILE, SAMPLE):
         ids = set(re.findall(r'"pack:([a-z0-9_-]+\.[a-z0-9_-]+):', path.read_text(encoding="utf-8")))
         assert ids, path.name
+        # the sample's staircase was made in the built-in Stair Kit (#869): tests/test_sample.py says how it travels
+        ids -= {packs.CUSTOM_PACK_ID} if path == SAMPLE else set()
         assert {i for i in ids if not i.startswith(packs.RESERVED_PREFIX)} == set(), path.name
 
 

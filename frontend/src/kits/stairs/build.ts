@@ -12,7 +12,8 @@ import { STAIRLIFT_DOMAINS, STAIRLIFT_SLOT, stairliftParts } from "./lift.ts";
 export { STAIRLIFT_SLOT };
 
 // colour roles: the item's own colour for each (item.colors) is the one picked in the kit
-const TREAD: PartLook = { color: "wood" };
+// (with a faint outline: seen from above, as a landing sees it, the treads were one brown board, #869)
+const TREAD: PartLook = { color: "wood", edges: "faint" };
 const RISER: PartLook = { color: "white" };
 const STRING: PartLook = { color: "paint" };
 const RAIL: PartLook = { color: "dark" };
@@ -200,13 +201,18 @@ function straightParts(b: RecipeBuilder, p: StairParams, L: StairLayout, t: numb
     const posts = turn.kind === "mid" ? [] : turn.newels;
     for (const at of posts) {
       const inner = railed(p, turn.side);
-      b.post(at, NEWEL, NEWEL, 0, turn.top + (inner ? p.railHeight + 0.1 : -t), STRING);
+      const head = turn.top + (inner ? p.railHeight + 0.1 : -t);
+      // right under the floor above it ends there: the landing's own balustrade stands beside it (two posts at one corner, #869)
+      const under = p.landingRail && inner && turn.top > H / 2 && turn.top + p.railHeight > H;
+      b.post(at, NEWEL, NEWEL, 0, under ? Math.min(head, H - 0.02) : head, STRING);
     }
   }
   // balustrades and handrails
   for (const f of L.flights) {
     if (f.count <= 0) continue;
     for (const side of ["left", "right"] as const) {
+      // (a last flight so short that its handrail is above the landing all the way has the landing's own beside it, #869)
+      if (railed(p, side) && landingGuards(p, f)) continue;
       if (railed(p, side)) balustrade(b, p, f, side, ts, t, H);
       else if (p.wallRail) wallRail(b, p, f, side);
     }
@@ -393,30 +399,93 @@ function wallRail(b: RecipeBuilder, p: StairParams, f: Flight, side: "left" | "r
   }
 }
 
+const stringThick = (p: StairParams): number => (p.shape === "floating" || p.shape === "alternating" || p.stringer === "none" || p.material === "concrete" ? 0 : stringSize(p).t);
+
+/** Whether the landing's balustrade stands where the last flight would have its own: two rails and two posts a hand apart. */
+const landingGuards = (p: StairParams, f: Flight): boolean => p.landingRail && !!f.last && pitchAt(f, 0) + p.railHeight - RAIL_T >= p.rise;
+
 /** A balustrade round the opening on the floor above, along the last flight's railed sides and across its head. */
 function landingBalustrade(b: RecipeBuilder, p: StairParams, L: StairLayout, ctx: KitContext): void {
   const f = L.flights.find((x) => x.last);
   if (!f || f.count <= 0) return;
   const H = p.rise;
   const from = openingFrom(p, ctx);
-  // the first tread of the flight inside the opening
-  let j0 = 0;
-  while (j0 < f.count && f.base + (j0 + 1) * f.rise + p.headroom <= from + p.headroom) j0++;
-  const ua = j0 * f.going - p.nosing - 0.05;
-  const ub = f.count * f.going;
-  const edgeL = -0.08;
-  const edgeR = p.width + 0.08;
+  /** The first tread of a flight that lies in the opening. */
+  const inside = (f: Flight): number => {
+    let j = 0;
+    while (j < f.count && f.base + (j + 1) * f.rise <= from) j++;
+    return j;
+  };
+  // an L or a U has its opening over the flight before the turn too: the rail starts there and goes round the turn (#869:
+  // it stood across the stair, where the last flight begins)
+  const run = L.flights.filter((x) => x.count > 0 && inside(x) < x.count);
+  const f0 = run[0] ?? f;
+  const ua = inside(f0) * f0.going - p.nosing - 0.05;
+  const OUT = 0.08;
   const top = H + p.railHeight;
-  const runs: [P2, P2][] = [];
-  if (railed(p, "left") || p.railing === "none") runs.push([flightAt(f, ub, edgeL), flightAt(f, ua, edgeL)]);
-  runs.push([flightAt(f, ua, edgeL), flightAt(f, ua, edgeR)]);
-  if (railed(p, "right") || p.railing === "none") runs.push([flightAt(f, ua, edgeR), flightAt(f, ub, edgeR)]);
+  const cross = (a: Flight, c: Flight) => a.dir[0] * c.dir[1] - a.dir[1] * c.dir[0];
+  const along = (side: "left" | "right"): P2[] => {
+    // (on a side without a railing stands a wall: the last post stands before it, not in it)
+    const out = p.railing === "none" || railed(p, side) ? OUT : -NEWEL / 2;
+    const e = side === "left" ? -out : p.width + out;
+    const pts: P2[] = [flightAt(f0, ua, e)];
+    let last: P2 = flightAt(f, f.count * f.going, e);
+    for (let i = 1; i < run.length; i++) {
+      const [a, c] = [run[i - 1], run[i]];
+      const k = cross(a, c);
+      const [pa, pc] = [flightAt(a, 0, e), flightAt(c, 0, e)];
+      const d = sub(pc, pa);
+      if (Math.abs(k) > 0.5) pts.push(add(pa, a.dir, (d[0] * c.dir[1] - d[1] * c.dir[0]) / k));
+      else if (a.dir[0] * c.dir[0] + a.dir[1] * c.dir[1] < 0) {
+        const turn = L.turns.find((t) => t.first > a.first && t.first < c.first);
+        const across = d[0] * a.right[0] + d[1] * a.right[1];
+        if (turn && turn.side !== side) {
+          // round the far side of the half landing
+          const far = Math.max(...turn.ring.map((q) => (q[0] - pa[0]) * a.dir[0] + (q[1] - pa[1]) * a.dir[1])) + out;
+          const corner = add(pa, a.dir, far);
+          pts.push(corner, add(corner, a.right, across));
+        } else {
+          // between the two flights: one rail in the middle of the gap
+          pts[0] = add(pts[0], a.right, across / 2);
+          last = add(last, a.right, -across / 2);
+        }
+      }
+    }
+    // two flights side by side: one rail in the gap between them, not two a hand apart, and only where the last flight
+    // has none of its own
+    const beside = (last[0] - pts[0][0]) * f.right[0] + (last[1] - pts[0][1]) * f.right[1];
+    if (run.length > 1 && len(sub(last, pts[0])) < 0.25) {
+      const mid = add(pts[0], f.right, beside / 2);
+      return [mid, landingGuards(p, f) ? add(flightAt(f, 0, e), f.right, -beside / 2) : mid];
+    }
+    return [...pts, last];
+  };
+  const [left, right] = [along("left"), along("right")];
+  const paths: P2[][] = [[left[0], right[0]]];
+  if (railed(p, "left") || p.railing === "none") paths.push(left);
+  if (railed(p, "right") || p.railing === "none") paths.push(right);
+  const runs = paths.flatMap((q) => q.slice(1).map((c, i): [P2, P2] => [q[i], c]));
   const sp = spindleLayout({ infill: p.infill, going: 0.12 });
+  // one post at each corner, and none where the flight's own stands at the top: the rail ends at that one
+  const posts: P2[] = [];
+  const own = ([["left", left], ["right", right]] as const).flatMap(([side, path]) => (railed(p, side) && f.turnAfter !== side && !landingGuards(p, f) && p.shape !== "floating" ? [path[path.length - 1]!] : []));
+  for (const q of own) {
+    const side = q === left[left.length - 1] ? "left" : "right";
+    const newel = flightAt(f, f.count * f.going - NEWEL / 2, side === "left" ? -stringThick(p) / 2 : p.width + stringThick(p) / 2);
+    const at = add(q, f.dir, -NEWEL / 2);
+    b.bar([at[0], top - RAIL_T / 2, at[1]], [newel[0], top - RAIL_T / 2, newel[1]], RAIL_W, RAIL_T, RAIL);
+    posts.push(q);
+  }
+  const post = (q: P2) => {
+    if (posts.some((o) => len(sub(o, q)) < NEWEL)) return;
+    posts.push(q);
+    b.post(q, NEWEL, NEWEL, H, top + 0.08, STRING);
+  };
   for (const [a, c] of runs) {
     const run = len(sub(c, a));
     if (run < 0.1) continue;
-    b.post(a, NEWEL, NEWEL, H, top + 0.08, STRING);
-    b.post(c, NEWEL, NEWEL, H, top + 0.08, STRING);
+    post(a);
+    post(c);
     b.bar([a[0], top - RAIL_T / 2, a[1]], [c[0], top - RAIL_T / 2, c[1]], RAIL_W, RAIL_T, RAIL);
     const dir = unit(sub(c, a));
     if (sp) {
@@ -508,7 +577,7 @@ function stairOpening(b: RecipeBuilder, p: StairParams, L: StairLayout, ctx: Kit
     b.opening(arc(L.spiral.centre, L.spiral.outer + 0.05, 0, Math.PI * 2 * (23 / 24), 23));
     return;
   }
-  const ts = p.shape === "floating" || p.shape === "alternating" || p.stringer === "none" || p.material === "concrete" ? 0 : stringSize(p).t;
+  const ts = stringThick(p);
   const used = new Set<number>();
   for (const f of L.flights) {
     const idx: number[] = [];

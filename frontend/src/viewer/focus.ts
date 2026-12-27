@@ -86,7 +86,7 @@ function roleOf(m: Material): Role {
   return m.blending === AdditiveBlending || m.blending === CustomBlending ? "light" : "solid";
 }
 
-const VERT_DECL = "varying vec3 vFp3dF;\nvarying float vFp3dThing;\nvarying float vFp3dHung;";
+const VERT_DECL = "varying vec3 vFp3dF;\nvarying float vFp3dThing;\nvarying float vFp3dHung;\n#ifdef FP3D_FLOOR\nattribute float fold;\n#endif";
 const VERT = `{
   vec4 fp3dFw = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
@@ -98,9 +98,17 @@ const VERT = `{
     vFp3dThing = fold < -0.5 || fold > 63.5 ? 1.0 : 0.0;
   #endif
   vFp3dHung = FP3D_HUNG;
+  // the lawn lies among the floors once more (outdoor.ts)
+  #ifdef FP3D_FLOOR
+    vFp3dHung = fract(fold);
+  #endif
+  // a lamp or a camera on a wall that is off (lamp-colors.ts) is a small device as well
+  #ifdef FP3D_LAMP
+    vFp3dHung = unlit > 1.5 ? 0.3125 : 0.0;
+  #endif
 }`;
 /** What hangs flat on a wall says so in its fold value (HUNG in geo.ts), where the mesh has one. */
-const HUNG = "step(0.1, fract(fold))";
+const HUNG = "fract(fold)";
 
 const FRAG_DECL = `varying vec3 vFp3dF;
 varying float vFp3dThing;
@@ -143,16 +151,30 @@ vec2 fp3dAt = fp3dRoom(vFp3dF.xz);
 #ifdef FP3D_LAMP
   // the wide shade of a lamp close to the wall in the room beside reaches through it
   fp3dAt.x += 0.1;
+  // a lamp that hangs in the open room, seen from above, hangs before what one looks at: every other dot of it goes
+  // (a smoke alarm there is drawn faint by the glass, fold.ts)
+  if (vFp3dF.y > uFY.x + 1.7 && uFCam.y > vFp3dF.y && uFocus > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard;
 #endif
 // a picture or a mirror goes with the wall it hangs on: else its back hangs in the air
-if (vFp3dHung > 0.5) fp3dFront = 0.2;
+// (what closes the cut walls stays, room-caps.ts)
+if (vFp3dHung > 0.2) fp3dFront = vFp3dHung > 0.4 ? -9.0 : vFp3dHung > 0.34 ? 0.5 : 0.2;
+// a small device there is one to use: three of four dots of it go (its wall is glass: that draws it faint already)
+if (vFp3dHung > 0.29 && vFp3dHung < 0.34) {
+  fp3dFront = -9.0;${role === "pane" ? "" : `
+  if (fp3dAt.y < 0.2 && uFocus > 0.5 && ${role === "line" ? "true" : "max(mod(floor(gl_FragCoord.x), 2.0), mod(floor(gl_FragCoord.y), 2.0)) > 0.5"}) discard;`}
+}
 float fp3dD = fp3dAt.x;
 float fp3dKerb = uFY.x + 0.1;
 float fp3dGrain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-if (vFp3dF.y > fp3dKerb && fp3dGrain < uFocus) {
-  if (fp3dD <= ${EDGE}) {
-    if (fp3dAt.y < fp3dFront) discard;
-  } else if (uFOnly < 1.0) {
+if (fp3dD <= ${EDGE} && fp3dGrain < uFocus) {
+  if (fp3dAt.y < fp3dFront${role === "line" ? "" : " && vFp3dF.y > fp3dKerb"}) discard;${role === "solid" || role === "line" ? `
+  // a stair goes on up to the floor above, with the railing there: the open room ends where its walls end
+  if (vFp3dF.y > uFY.y + 0.12 && uFCam.y > vFp3dF.y) discard;` : ""}
+} else if (fp3dGrain < uFocus && fp3dAt.y < -0.15 && (vFp3dHung > 0.45 || vFp3dHung > 0.2 && vFp3dHung < 0.4)) {
+  // what hangs on the far side of a wall that went goes too: a strip of it stayed above the kerb
+  discard;
+} else if (vFp3dF.y > fp3dKerb && fp3dGrain < uFocus) {
+  if (uFOnly < 1.0) {
     // where the look goes on to the floor: does it pass the room on its way down, or end in it?
     vec2 fp3dWay = (vFp3dF.xz - uFCam.xz) * ((vFp3dF.y - fp3dKerb) / max(0.01, uFCam.y - vFp3dF.y));
     float fp3dStep = min(1.0, (fp3dD + 0.12) / max(0.01, length(fp3dWay)));
@@ -160,10 +182,26 @@ if (vFp3dF.y > fp3dKerb && fp3dGrain < uFocus) {
   }
 }
 // under the walls, seen from above through a wall that went, lies the lawn: it is no part of the room
-float fp3dDeep = uFY.z < 0.1 && fp3dD > -0.15 ? 0.02 : 0.3;
-if ((fp3dD > ${EDGE} || vFp3dF.y < uFY.x - fp3dDeep || vFp3dF.y > uFY.y + 0.3) && fp3dGrain < uFocus * uFOnly) discard;`;
+float fp3dDeep = uFY.z < 0.1 && fp3dD > -0.29 ? 0.02 : 0.3;
+// a lawn drawn level with the floor reaches in under the walls: a bright green strip along the room where one went
+float fp3dUnder = uFY.z < 0.1 && vFp3dHung > 0.03 && vFp3dHung < 0.09 ? 1.0 : 0.0;
+// what is seen through a hole in the room's own floor belongs to the picture: the stairs going down from a landing (#869)
+float fp3dHole = 0.0;
+if (fp3dUnder < 0.5 && vFp3dF.y < uFY.x - 0.02 && uFCam.y > uFY.x) {
+  // (not what shows below a wall that went)
+  vec2 fp3dSill = fp3dRoom(mix(uFCam.xz, vFp3dF.xz, (uFCam.y - uFY.x) / (uFCam.y - vFp3dF.y)));
+  fp3dHole = step(fp3dSill.x, -0.02) * step(0.0, fp3dSill.y);
+}
+if ((fp3dD > ${EDGE} || vFp3dF.y < uFY.x - fp3dDeep || vFp3dF.y > uFY.y + 0.3) && fp3dHole < 0.5 && fp3dGrain < uFocus * uFOnly) discard;`;
 
-const QUIET = `float fp3dQ = uFocus * max(smoothstep(${EDGE}, ${EDGE} + uFY.z, fp3dD), max(smoothstep(0.17 * fp3dDeep, fp3dDeep, uFY.x - vFp3dF.y), smoothstep(0.02, 0.3, vFp3dF.y - uFY.y)));`;
+/**
+ * Where the quiet begins, and how far on it is full: at the outside of the room's walls. What the room beside has there
+ * must not keep its own colour, or thin bright lines stand along that outside (#869): its walls meet it, its floor goes in
+ * under it, and its light starts at the middle of the wall. (What closes the cut walls is the room's own, room-caps.ts.)
+ */
+const FROM: Record<Role, string> = { solid: "-0.004, 0.012", pane: "-0.004, 0.012", shade: "-0.004, 0.012", light: "-0.05, 0.015", line: `${EDGE}, 0.012` };
+const quiet = (role: Role): string => `vec2 fp3dFrom = uFY.z > 0.1 || vFp3dHung > 0.4 ? vec2(${EDGE}, uFY.z) : ${role === "solid" ? `vFp3dF.y < uFY.x + 0.03 ? vec2(-0.02, 0.015) : ` : ""}vec2(${FROM[role]});
+float fp3dQ = uFocus * (1.0 - fp3dHole) * max(max(fp3dUnder, smoothstep(fp3dFrom.x, fp3dFrom.x + fp3dFrom.y, fp3dD)), max(smoothstep(0.17 * fp3dDeep, fp3dDeep, uFY.x - vFp3dF.y), smoothstep(0.02, 0.3, vFp3dF.y - uFY.y)));`;
 
 const SOLID = `vec3 fp3dC = gl_FragColor.rgb;
 fp3dC = mix(uFHaze, mix(vec3(dot(fp3dC, vec3(0.299, 0.587, 0.114))), fp3dC, uFLook.y), uFLook.x);
@@ -178,16 +216,32 @@ const END: Record<Role, string> = {
   line: "gl_FragColor.a *= 1.0 - 0.9 * fp3dQ;",
 };
 
+/**
+ * A door or a window goes with its wall as a whole (#869): its frame lies round the wall's faces, its sill, its handle
+ * and an open leaf stand out into the room, and each of them stayed in the air by itself. So every part asks where the
+ * opening sits in the wall (openings.ts), not where the part is.
+ */
+const HOME_VERT = "vFp3dHome = (modelMatrix * vec4(fp3dHome.x, 0.0, fp3dHome.y, 1.0)).xz;";
+const HOME_CUT = "vec2 fp3dSeat = fp3dRoom(vFp3dHome);\nif (max(fp3dSeat.x, fp3dSeat.y) < 0.0 && fp3dGrain < uFocus) discard;";
+
+/** Marks the material of the parts of doors and windows; their geometry says where each opening sits (`fp3dHome`). */
+export function ofOpenings<T extends Material>(m: T): T {
+  m.userData.fp3dOpening = true;
+  return m;
+}
+/** (The realistic look draws a lit twin of the material.) */
+const isOpening = (m: Material): boolean => !!((m.userData.fp3dBasic as Material | undefined) ?? m).userData.fp3dOpening;
+
 /** Adds the focus to a compiled shader's text; false when it has none of three.js's usual places (a shader of its own). */
-export function focusShader(shader: { vertexShader: string; fragmentShader: string }, role: Role): boolean {
+export function focusShader(shader: { vertexShader: string; fragmentShader: string }, role: Role, opening = false): boolean {
   if (shader.fragmentShader.includes("uFocus")) return true;
   const at = "#include <project_vertex>", end = "#include <colorspace_fragment>";
   if (!shader.vertexShader.includes(at) || !shader.fragmentShader.includes(end) || !shader.fragmentShader.includes("#include <common>")) return false;
-  shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${VERT_DECL}`).replace(at, `${at}\n${VERT.replace("FP3D_HUNG", shader.vertexShader.includes("attribute float fold") ? HUNG : "0.0")}`);
+  shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${VERT_DECL}${opening ? "\nattribute vec2 fp3dHome;\nvarying vec2 vFp3dHome;" : ""}`).replace(at, `${at}\n${VERT.replace("FP3D_HUNG", shader.vertexShader.includes("attribute float fold") ? HUNG : "0.0")}${opening ? `\n${HOME_VERT}` : ""}`);
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", `#include <common>\n${FRAG_DECL}`)
-    .replace(/void main\s*\(\)\s*\{/, (main) => `${main}\n${cut(role)}`)
-    .replace(end, `${end}\n{\n${QUIET}\n${END[role]}\n}`);
+    .replace("#include <common>", `#include <common>\n${FRAG_DECL}${opening ? "\nvarying vec2 vFp3dHome;" : ""}`)
+    .replace(/void main\s*\(\)\s*\{/, (main) => `${main}\n${cut(role)}${opening ? `\n${HOME_CUT}` : ""}`)
+    .replace(end, `${end}\n{\n${quiet(role)}\n${END[role]}\n}`);
   return true;
 }
 
@@ -211,9 +265,9 @@ export function dressFocus(root: Object3D, u: FocusUniforms): Set<Material> {
       before.call(m, shader, renderer);
       // the numbers belong to the material whichever program it runs: three.js keeps one list of them for both
       Object.assign(shader.uniforms, u.shared);
-      if (u.on) focusShader(shader, roleOf(m));
+      if (u.on) focusShader(shader, roleOf(m), isOpening(m));
     };
-    m.customProgramCacheKey = () => `${key.call(m)}${u.on ? `|focus-${roleOf(m)}` : ""}`;
+    m.customProgramCacheKey = () => `${key.call(m)}${u.on ? `|focus-${roleOf(m)}${isOpening(m) ? "-opening" : ""}` : ""}`;
   }
   return all;
 }

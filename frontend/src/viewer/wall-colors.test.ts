@@ -144,6 +144,19 @@ test("a mark never mixes with the colour it carries: black and white come back f
   for (const m of Object.values(FLOOR_MARK)) for (const v of [0, 0.5, 1]) assert.equal(markOf(m * WALL_TINT + v), m);
 });
 
+test("the open room's floor keeps its colour; only the dark neon floors glow a little (#869)", () => {
+  for (const natural of [true, false]) {
+    const oak = { color: 0x0b1226, own: { color: 0xfeca87, mark: FLOOR_MARK.planks, natural } };
+    assert.deepEqual(roomTopColor(oak, { active: true, open: true }), roomTopColor(oak), "an own colour");
+    assert.notDeepEqual(roomTopColor(oak, { active: true }), roomTopColor(oak), "in the plan the chosen room is still marked");
+  }
+  const light = { color: 0xd8c9b0 }, dark = { color: 0x0b1226 };
+  assert.deepEqual(roomTopColor(light, { active: true, open: true }), roomTopColor(light));
+  assert.ok(roomTopColor(dark, { active: true, open: true }).b > roomTopColor(dark).b);
+  // the heatmap reads alike in every room, open or not
+  assert.deepEqual(roomTopColor(light, { tint: [1, 0, 0], active: true, open: true }), roomTopColor(light, { tint: [1, 0, 0], active: true }));
+});
+
 test("heatmap, selection and motion on a floor with a colour of its own (#644)", () => {
   const plain = { color: FLOOR_LOOK.wood.color };
   const own = (natural: boolean) => ({ ...plain, own: { color: 0xc9b458, mark: FLOOR_MARK.planks, natural } });

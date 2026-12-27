@@ -48,11 +48,17 @@ def test_the_sample_is_a_valid_two_storey_building() -> None:
 
 
 def test_every_pack_item_in_the_sample_comes_from_a_bundled_pack() -> None:
-    """No household's own items: the sample renders the same on every install."""
+    """No household's own items: the sample renders the same on every install.
+
+    What a built-in kit made (the staircase, #869) has no pack: the plan carries its recipe, and its id is one that no
+    household gives an item of its own, whose recipe would take its place.
+    """
     building = _sample()
     bundled = {f"pack:{p['id']}:{i['id']}" for p in load_bundled() for i in p["items"]}
-    assert used_pack_types(building) - bundled == set()
-    assert set(building["recipes"]) <= bundled
+    kits = {"pack:household.custom:sample_home_stairs"}
+    assert all(building["recipes"][t]["recipe"]["kit"]["id"] == "stairs" for t in kits)
+    assert used_pack_types(building) - bundled == kits
+    assert set(building["recipes"]) - kits <= bundled
 
 
 def test_every_entity_id_in_the_sample_is_a_placeholder() -> None:

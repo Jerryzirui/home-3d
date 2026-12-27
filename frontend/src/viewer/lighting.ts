@@ -68,11 +68,18 @@ export interface Blocker {
   gaps: Gap[];
 }
 
-const LIFT = 0.012;
+/** The light's height over the floor: over a rug (12 mm) and a bath mat (15 mm), or it lies in their very surface and flickers. */
+export const LIFT = 0.018;
 /** How far from a room, an item or a placed device the ground outside takes light cells (m). */
 const LIT_NEAR = 12;
-/** A lamp's share below this shows nowhere (a colour step is 1/255): such a spot is not weighed against the walls. */
-const DARK = 0.001;
+/**
+ * A lamp's share below this shows next to nowhere: such a spot is not weighed against the walls. The share is counted from
+ * here, so the light runs out to nothing where it ends; it stopped a few steps of colour above that, and the edge of the
+ * last lit cells lay on the dark lawn as a stair (#869).
+ */
+const DARK = 0.002;
+/** A light colour below this shows nowhere (one step of a dark screen colour): such a quad is not drawn. */
+export const UNSEEN = 0.0003;
 const FACE_GAP = 0.012;
 
 /**
@@ -437,11 +444,11 @@ function shade(surface: LightSurface, list: readonly ZoneSource[], v: number, st
     if (dark?.(j)) continue;
     // the light's share first (cheap), the walls only where some arrives (#571)
     const k = contribution(s, pos[i], pos[i + 1], pos[i + 2], normal[i], normal[i + 1], normal[i + 2]);
-    if (k < DARK) continue;
+    if (k <= DARK) continue;
     if (!dark && s.walls.length && shadowed(s, s.walls, pos[i], pos[i + 1], pos[i + 2])) continue;
-    r += s.color[0] * k;
-    g += s.color[1] * k;
-    b += s.color[2] * k;
+    r += s.color[0] * (k - DARK);
+    g += s.color[1] * (k - DARK);
+    b += s.color[2] * (k - DARK);
   }
   // soft saturation: several lamps add up without clipping to flat white
   out[i] = 1 - Math.exp(-r * strength * 1.6);
@@ -534,11 +541,11 @@ function addSource(surface: LightSurface, s: ZoneSource, vs: readonly number[], 
     if (mask?.[n] === 1) continue;
     const i = vs[n] * 3;
     const k = contribution(s, pos[i], pos[i + 1], pos[i + 2], normal[i], normal[i + 1], normal[i + 2]);
-    if (k < DARK) continue;
+    if (k <= DARK) continue;
     hit[n] = 1;
-    raw[i] += sign * s.color[0] * k;
-    raw[i + 1] += sign * s.color[1] * k;
-    raw[i + 2] += sign * s.color[2] * k;
+    raw[i] += sign * s.color[0] * (k - DARK);
+    raw[i + 1] += sign * s.color[1] * (k - DARK);
+    raw[i + 2] += sign * s.color[2] * (k - DARK);
   }
 }
 

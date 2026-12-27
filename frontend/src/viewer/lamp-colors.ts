@@ -1,6 +1,9 @@
 // Lamp shades are built with a sentinel colour, so the colour of the light can be written into the
 // merged lamp mesh later without rebuilding it (colour effects change several times per second).
 
+import type { Material } from "three";
+import { ALL_THERE, type FoldMask } from "./fold.ts";
+
 /** Pure green: no body colour has r = b = 0, so sentinel vertices are told apart by that. */
 export const SHADE_SENTINEL = 0x00ff00;
 
@@ -26,6 +29,35 @@ export function recolorLamps(colors: Float32Array, factors: Float32Array, range:
   }
 }
 
+/** From this height up (over the floor) an unlit shade hangs in the air when one looks down into the house. */
+const HANGS = 1.7;
+
+/**
+ * A lamp that is off and hangs under a ceiling, which is never drawn, seen from above: every other dot of its shade goes,
+ * in the whole house as in an open room (focus.ts, the same dots). They stood as solid brown hats over the rooms (#869).
+ * Which ones these are says the mesh's `unlit` (1 or 0 per vertex; a mesh without it has none). One that is fixed to a wall
+ * has 2 and the wall's fold bucket: it is faint while that wall is glass. A camera at the ceiling has UP_THERE: like every
+ * small device there it is not drawn at all from above.
+ */
+export const UP_THERE = -1;
+export function fadeUnlit<T extends Material>(material: T, glass: FoldMask = { value: 0 }): T {
+  const before = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    shader.uniforms.uGlass = glass;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float unlit;\nuniform int uGlass;\nvarying float vFp3dOff;")
+      .replace("#include <project_vertex>", `#include <project_vertex>\nvFp3dOff = unlit > 1.5 ? (uGlass < ${ALL_THERE} ? float((uGlass >> int(unlit - 1.5)) & 1) : 0.0) : unlit > 0.5 && position.y > ${HANGS} && (modelMatrix * vec4(transformed, 1.0)).y < cameraPosition.y ? 1.0 : 0.0;
+if (unlit < -0.5 && uGlass < ${ALL_THERE} && (modelMatrix * vec4(transformed, 1.0)).y < cameraPosition.y) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vFp3dOff;")
+      .replace(/void main\s*\(\)\s*\{/, (main) => `${main}\nif (vFp3dOff > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard;`);
+  };
+  material.customProgramCacheKey = () => `${key()}-unlit`;
+  return material;
+}
+
 // ---- the lit and unlit shade (#216) ----
 // A lit shade must read against an unlit one at a glance in every look (3:1, WCAG 1.4.11). Lit shades are signal
 // colours (the looks leave them as they are); unlit shades are dark in every look, so the pair holds for any light.
@@ -44,12 +76,15 @@ export const UNLIT_SHADE: Record<"neon" | "blueprint" | "day" | "realistic", num
  * neon blue, and Cozy's unlit shades read as grey discs like Evening's, not as black holes. Realistic, Neon and Day (no
  * natural materials) keep their own.
  */
+// (since #869 only a camera's lens still takes it in the natural styles: a lamp shows its shade's own colour there)
 export function unlitShade(theme: keyof typeof UNLIT_SHADE, natural: boolean): number {
   return natural ? UNLIT_SHADE.neon : UNLIT_SHADE[theme];
 }
 
 /** A built-in lamp's shade, and a pack lamp's whose glowing part has no colour of its own: cream. */
 export const PLAIN_SHADE = 0xe9e0cf;
+/** The same in the natural styles: linen, warm enough not to read as grey when it is dimmed (#869). */
+export const LINEN_SHADE = 0xe3c294;
 /** The most an unlit shade's relative luminance in Realistic: a warm white light's shade is brighter by 3:1; every lit one also has its glow. */
 export const UNLIT_OWN_LUMINANCE = 0.194;
 

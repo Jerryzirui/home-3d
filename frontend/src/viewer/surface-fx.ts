@@ -12,6 +12,7 @@ import type * as THREE from "three";
 import type { BufferGeometry, Material, Mesh, MeshBasicMaterial, Object3D } from "three";
 import type { Building, Floor, Room, Vec2 } from "../model.ts";
 import { facadeOf, roofMaterialOf, ROOF_FOLD, SURFACE_CODE } from "../surface-materials.ts";
+import { FLOOR_DEPTH, pulled, type DepthPull } from "./depth.ts";
 import { makeFoldable, type FoldMasks } from "./fold.ts";
 import { PATTERN_GLSL } from "./surface-pattern.ts";
 
@@ -144,8 +145,8 @@ export function roofTriangles(geometry: BufferGeometry): { pos: number[]; surf: 
 }
 
 /** The overlay's shader: the pattern's shade as black or white with an alpha, or the neon look's faint joint lines. */
-function patternMaterial(lib: SurfaceLib, masks: FoldMasks | null, offset: number): MeshBasicMaterial {
-  const m = new lib.MeshBasicMaterial({ transparent: true, depthWrite: false, side: lib.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset });
+function patternMaterial(lib: SurfaceLib, masks: FoldMasks | null, offset: DepthPull): MeshBasicMaterial {
+  const m = new lib.MeshBasicMaterial({ transparent: true, depthWrite: false, side: lib.DoubleSide, forceSinglePass: true, ...offset });
   const mode = { value: 2 };
   if (masks) makeFoldable(m, masks, "solid");
   const before = m.onBeforeCompile.bind(m);
@@ -227,7 +228,7 @@ export class SurfaceFx {
       if (!solid?.geometry) continue;
       let meshes = this.done.get(solid.geometry);
       if (!meshes) {
-        const mesh = b && roofUsed(b) ? overlay(this.lib, roofTriangles(solid.geometry), patternMaterial(this.lib, null, -2)) : null;
+        const mesh = b && roofUsed(b) ? overlay(this.lib, roofTriangles(solid.geometry), patternMaterial(this.lib, null, pulled(-2))) : null;
         if (mesh) {
           mesh.renderOrder = 9;
           r.group.add(mesh);
@@ -245,13 +246,13 @@ export class SurfaceFx {
 
   private floorMeshes(fl: SurfaceFloor): Mesh[] {
     const out: Mesh[] = [];
-    const floorMesh = overlay(this.lib, floorTriangles(fl), patternMaterial(this.lib, null, -2));
+    const floorMesh = overlay(this.lib, floorTriangles(fl), patternMaterial(this.lib, null, FLOOR_DEPTH.pattern));
     if (floorMesh) {
       floorMesh.renderOrder = 2;
       out.push(floorMesh);
     }
     const masks = (fl.materials.wall.userData.fp3dFold as { masks: FoldMasks } | undefined)?.masks ?? null;
-    const wallMesh = overlay(this.lib, facadeTriangles(fl, fl.floor.rooms), patternMaterial(this.lib, masks, -1));
+    const wallMesh = overlay(this.lib, facadeTriangles(fl, fl.floor.rooms), patternMaterial(this.lib, masks, pulled(-1)));
     if (wallMesh) {
       wallMesh.renderOrder = 2;
       out.push(wallMesh);

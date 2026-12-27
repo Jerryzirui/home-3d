@@ -1,7 +1,7 @@
 // The order a new home's floors are built in, one per frame (#131): the open floor first (the ground floor in the
 // whole-house view), then the others from the nearest; of two as near, the upper one (it covers the lower one).
 
-import { pointInPolygon, type Building, type Floor, type Vec2 } from "../model.ts";
+import { pointInPolygon, type Building, type Floor, type Room, type Vec2 } from "../model.ts";
 import { groundFloor } from "../solar.ts";
 
 /**
@@ -37,4 +37,9 @@ export function buildOrder(b: Building, floorId: string | null): string[] {
   return [...b.floors]
     .sort((p, q) => (p === first ? -1 : q === first ? 1 : Math.abs(p.elevation - at) - Math.abs(q.elevation - at) || q.elevation - p.elevation))
     .map((f) => f.id);
+}
+
+/** Whether one looks down from a room through a hole in its floor (a stair, a stairwell): the floor below it is then part of the picture (#869). */
+export function looksDown(room: Pick<Room, "points">, holes: readonly (readonly Vec2[])[]): boolean {
+  return holes.some((h) => pointInPolygon([h.reduce((s, p) => s + p[0], 0) / h.length, h.reduce((s, p) => s + p[1], 0) / h.length], room.points));
 }

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_KIT_PARTS, MAX_KIT_SYMBOLS, MAX_OPENING_POINTS, MAX_OPENINGS, MAX_POLY_POINTS } from "../../item-format.ts";
 import { RecipeBuilder, ringArea2 } from "../recipe.ts";
+import { buildStairs } from "./build.ts";
 import { stairKit } from "./index.ts";
 import { riserCount, stairLayout, STAIR_SHAPES, type LayoutInput } from "./layout.ts";
 import { stairDefaults, type StairParams } from "./params.ts";
@@ -212,6 +213,44 @@ test("railed on both sides, a stair is railed round its turns too: outer side of
       for (const [a, ya, c, yc] of edges) {
         assert.ok(railBetween(rails, [a[0], ya + p.railHeight - 0.0225, a[1]], [c[0], yc + p.railHeight - 0.0225, c[1]]), `${what}: a handrail from ${a} to ${c}`);
       }
+    }
+  }
+});
+
+test("the balustrade round the opening above goes round the turn, never across the stair (#869)", () => {
+  for (const shape of ["l", "u"] as const) for (const turn of ["left", "right"] as const) for (const turnWith of ["landing", "winders"] as const) for (const railing of ["left", "right", "both"] as const) {
+    const ctx = { floorToFloor: 2.75, ceiling: 2.5 };
+    const params = { ...stairDefaults(ctx), shape, turn, turnWith, railing, before: shape === "u" ? 4 : 7, landingRail: true };
+    const what = `${shape} ${turn} ${turnWith} ${railing}`;
+    const { layout, size, origin, parts } = buildStairs(params, ctx);
+    const [w, d, h] = size;
+    // the posts and spindles that stand on the floor above
+    const up = parts.filter((q) => q.shape === "box" && Math.abs(q.y * h - params.rise) < 0.002 && q.h * h > 0.7);
+    assert.ok(up.length > 5, `${what}: ${up.length} posts`);
+    // the way up from the turn to the top, moved like the parts
+    const [first] = layout.flights;
+    const foot = layout.walk[0]!;
+    const way = layout.walk.filter((q) => Math.hypot(q[0] - foot[0], q[1] - foot[1]) > first!.count * first!.going - 0.1);
+    assert.ok(way.length > 1, what);
+    for (const q of up) for (let i = 1; i < way.length; i++) for (let k = 0; k <= 4; k++) {
+      const at = [0, 1].map((n) => origin![n] + way[i - 1]![n] + ((way[i]![n] - way[i - 1]![n]) * k) / 4 - foot[n]);
+      const near = Math.hypot(q.x * w - at[0], q.z * d - at[1]);
+      assert.ok(near > 0.25, `${what}: a post ${near.toFixed(2)} m from the way up`);
+    }
+  }
+});
+
+test("one post at each corner of the landing, whatever the stair's form (#869)", () => {
+  for (const shape of ["l", "u"] as const) for (const turn of ["left", "right"] as const) for (const railing of ["left", "right", "both"] as const) for (const before of [4, 7, 9]) {
+    const ctx = { floorToFloor: 2.75, ceiling: 2.5 };
+    const params = { ...stairDefaults(ctx), shape, turn, turnWith: "winders" as const, railing, before: shape === "u" ? 4 : before, landingRail: true };
+    const { size, parts } = buildStairs(params, ctx);
+    const [w, d, h] = size;
+    // what stands up from the floor above and is as thick as a newel
+    const posts = parts.filter((q) => q.shape === "box" && q.w * w > 0.07 && q.d * d > 0.07 && q.w * w < 0.13 && q.d * d < 0.13 && (q.y + q.h) * h > params.rise + 0.7);
+    for (const [i, a] of posts.entries()) for (const b of posts.slice(i + 1)) {
+      const apart = Math.hypot((a.x - b.x) * w, (a.z - b.z) * d);
+      assert.ok(apart > 0.12, `${shape} ${turn} ${railing} ${before}: two posts ${apart.toFixed(2)} m apart`);
     }
   }
 });

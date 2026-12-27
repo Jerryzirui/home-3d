@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { emptyBuilding, newFloor, type Building } from "../model.ts";
-import { buildOrder } from "./floor-order.ts";
+import { buildOrder, looksDown } from "./floor-order.ts";
 
 function house(): Building {
   const b = emptyBuilding();
@@ -25,4 +25,12 @@ test("the open floor is built first, then the others from the nearest (#131)", (
 test("the whole house starts from the ground floor (#131)", () => {
   assert.deepEqual(buildOrder(house(), null), ["ground", "upper", "cellar", "loft"]);
   assert.deepEqual(buildOrder(house(), "gone"), ["ground", "upper", "cellar", "loft"], "an unknown floor counts as none");
+});
+
+test("a landing looks down on the floor below through the hole of its stair, the bedroom beside it does not (#869)", () => {
+  const hole: [number, number][] = [[1, 1], [2, 1], [2, 3], [1, 3]];
+  const room = (x: number) => ({ points: [[x, 0], [x + 4, 0], [x + 4, 4], [x, 4]] as [number, number][] });
+  assert.equal(looksDown(room(0), [hole]), true);
+  assert.equal(looksDown(room(4), [hole]), false);
+  assert.equal(looksDown(room(0), []), false);
 });

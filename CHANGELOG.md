@@ -2,6 +2,22 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.0.1 (27 December 2026)
+
+The plan format is still 10. Most of these repairs show when you open a room or look at the house from the garden.
+
+- **The Sample Home is tidy (#869):** beds, toilets, basins, televisions and radiators stand with their back to the wall and face the room. No furniture stands in front of a door, the doors have room to open, and the landing leads to the corridor. The stairs turn at the top, with room to walk at both ends, and every room has walls on all sides.
+- **An open room keeps its real floor (#869):** the floor no longer goes dark when you tap a room, and it no longer shows through a rug. Rugs keep their edges and colours, also from afar.
+- **Doors and windows go with their wall (#869):** when a wall in front of an open room goes away, its frames, sills, doors, curtains, pictures and mirrors go with it. Before, they hung in the air.
+- **Pictures go with a see-through wall (#869):** from the garden or the street, a wall in front turns to glass. The pictures, mirrors and flat shelves on it now go too, so you no longer see their backs in the air. A small device there, such as a thermostat or a water meter, turns faint, and a tap still opens it. So do wall lamps that are off and cameras. In the editor all of it stays in view.
+- **See the stairs through the landing (#869):** open a landing and you see the stairs and the hall below it. The railing round the opening is solid, follows a stair that turns and never crosses the steps.
+- **Ceiling lamps look like lamps (#869):** a lamp that is off keeps the colour of its shade. In an open room, seen from above, a ceiling lamp is half see-through, so it does not hide what is under it. With the whole house in view, lamps that are off are faint from above too. A small device at the ceiling, such as a smoke alarm or an access point, is not drawn from above; a tap still finds it, and an alarm that goes off shows there in red.
+- **Better furniture (#869):** the shower has a frame, tinted glass and a head joined to its arm. Stair handrails are thicker, and the coat rack has hooks with coats and a bag. Cube shelves and toy storage have a back, the laundry basket is wicker, and each canvas has its own picture. The windscreen of the Nissan Leaf is one tint. New: folded towels and washing supplies.
+- **Cut walls have a clean top (#869):** where a wall in front of an open room goes away, a low, flat edge in the colour of the wall tops shows where it was, round every corner. Doorways have a sill. Before, a ragged pale strip was left, with specks of colour in the corners.
+- **Stairs end at the ceiling (#869):** with one floor in view, a stair stops at the top of the walls in one flat cut, without the railing of the floor above. A landing has one post at each corner.
+- **Softer light and shadow (#869):** trees and shrubs cast a round, soft shadow, and a toilet a round one. The light round a television or a warm radiator fades out evenly, without a box round it. The light of a lamp outside runs out softly on the ground instead of in steps. Lamps that are off no longer look like solid hats over the rooms.
+- **Clean edges (#869):** no black specks on the floor where a wall went away, no strip of bright lawn under a wall, and labels on a hot water cylinder no longer flicker. The top step of a stair does not flicker through the floor above, and no light of the room beside glows along a cut wall. The small light over an outside door is grey: orange means that a door is open.
+
 ## Home 3D 2.0.0 (26 December 2026)
 
 The plan format is still 10.

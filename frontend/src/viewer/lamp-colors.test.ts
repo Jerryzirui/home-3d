@@ -27,7 +27,7 @@ test("recolouring writes the light's colour times the factor into the lamp's ran
 
 // ---- a lit lamp reads against an unlit one in every look (#216) ----
 import { contrast } from "../scheme.ts";
-import { litShade, LIT_MIN_LUMINANCE, relLuminance, UNLIT_OWN_LUMINANCE, UNLIT_SHADE, unlitOwn, unlitShade } from "./lamp-colors.ts";
+import { LINEN_SHADE, litShade, LIT_MIN_LUMINANCE, relLuminance, UNLIT_OWN_LUMINANCE, UNLIT_SHADE, unlitOwn, unlitShade } from "./lamp-colors.ts";
 import { themedSurface, type Theme } from "./theme.ts";
 import { THEMES } from "../themes.ts";
 
@@ -124,6 +124,13 @@ test("Realistic: a lamp that is off keeps its shade's hue, dimmed; one without a
   assert.deepEqual(unlitOwn([0.02, 0.02, 0.05], true), [0.02, 0.02, 0.05], "a dark shade is not changed");
 });
 
+test("a natural style's lamp that is off is linen, not a grey disc (#869)", async () => {
+  const c = [16, 8, 0].map((s) => ((LINEN_SHADE >> s) & 255) / 255);
+  assert.ok(Math.max(...c) - Math.min(...c) > 0.25, "warm enough to be a colour when it is dimmed");
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("./viewer3d.ts", import.meta.url), "utf8"), /d\.lamp && \(this\.theme === "realistic" \|\| natural\)/);
+});
+
 test("Realistic: a warm white light at full stands off its own unlit shade by 3:1 (#703)", () => {
   for (const color of [[1, 0.83, 0.42], [1, 1, 1]]) assert.ok((relLuminance(litShade(color, 1)) + 0.05) / (UNLIT_OWN_LUMINANCE + 0.05) >= 3);
 });
@@ -132,4 +139,22 @@ test("a shade shown as it is carries the mark on its own vertices only (#703)", 
   const colors = new Float32Array([0, 1, 0, 0.3, 0.3, 0.3, 0, 0.5, 0]);
   recolorLamps(colors, shadeFactors(colors), { start: 0, end: 1 }, [0.4, 0.2, 0.1], 2);
   assert.deepEqual([...colors].map((v) => Math.round(v * 100) / 100), [2.4, 2.2, 2.1, 0.3, 0.3, 0.3, 2.2, 2.1, 2.05]);
+});
+
+test("a hanging lamp that is off is drawn dot by dot from above; without the mark nothing changes (#869)", async () => {
+  const { MeshBasicMaterial } = await import("three");
+  const { fadeUnlit } = await import("./lamp-colors.ts");
+  const seen: string[] = [];
+  const m = new MeshBasicMaterial();
+  m.onBeforeCompile = () => void seen.push("before");
+  const plain = m.customProgramCacheKey();
+  fadeUnlit(m);
+  const s = { vertexShader: "#include <common>\nvoid main() {\n#include <project_vertex>\n}", fragmentShader: "#include <common>\nvoid main() {\n}", uniforms: {} };
+  m.onBeforeCompile(s as never, null as never);
+  assert.deepEqual(seen, ["before"], "the look's own patch stays");
+  assert.match(s.vertexShader, /attribute float unlit;/);
+  assert.match(s.vertexShader, /if \(unlit < -0\.5 && uGlass < 65536 && [^;]*< cameraPosition\.y\) gl_Position = vec4\(2\.0/);
+  assert.match(s.vertexShader, /unlit > 1\.5 \? \(uGlass < 65536 \? .* : unlit > 0\.5 && position\.y > 1\.7 && .*< cameraPosition\.y/);
+  assert.match(s.fragmentShader, /void main\(\) \{\nif \(vFp3dOff > 0\.5 && mod/);
+  assert.notEqual(m.customProgramCacheKey(), plain);
 });

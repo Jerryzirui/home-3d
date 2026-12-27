@@ -7,7 +7,7 @@
 import { Color } from "three";
 import type { Floor, OutdoorArea, OutdoorType, Vec2 } from "../model.ts";
 import { areaGround, bounds, centroid, groundDrop, isAxisRect, OUTDOOR_TOP, outdoorGround, outdoorStanding, pointInPolygon, poolFloorY, poolRimY, poolSunken, poolWaterY, signedArea } from "../model.ts";
-import { ALWAYS, type GeoBuffer, type LineBuffer, pushPrism, shade, triangulate } from "./geo.ts";
+import { ALWAYS, type GeoBuffer, type LineBuffer, pushPrism, shade, triangulate, OUTSIDE } from "./geo.ts";
 import { palette } from "./palette.ts";
 
 interface Look {
@@ -381,7 +381,7 @@ export function pushOutdoor(buf: GeoBuffer, lines: LineBuffer, floor: Floor, wat
             const p = all[i];
             const q = all[j];
             const r = all[k];
-            floors.tri([p[0], top + 0.0005, p[1]], [r[0], top + 0.0005, r[1]], [q[0], top + 0.0005, q[1]], c, c, c, undefined, ALWAYS);
+            floors.tri([p[0], top + 0.0005, p[1]], [r[0], top + 0.0005, r[1]], [q[0], top + 0.0005, q[1]], c, c, c, undefined, ALWAYS + OUTSIDE);
           }
         }
         outline((x, z) => topAt(x, z) + 0.004);

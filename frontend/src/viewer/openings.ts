@@ -3,7 +3,7 @@
 // rebuilt as merged geometry whenever a state changes (and during the short open/close animation),
 // so all windows of a floor stay three draw calls: frames, glass and blinds.
 
-import { Color, type BufferGeometry } from "three";
+import { Color, Float32BufferAttribute, type BufferGeometry } from "three";
 import { sidelightLayout, isFrontDoor, openingStyle } from "../model.ts";
 import type { Opening } from "../model.ts";
 import type { OpeningInfo } from "./build.ts";
@@ -38,7 +38,7 @@ export const CLOSED: OpeningState = { open: 0, open2: 0, tilt: 0, tilt2: 0, cove
 /** Colours of the parts: neon, or natural materials while a homely style is on (palette.ts, #436): white frames and leaves, a grey door front. */
 const OP = palette(
   { FRAME: 0x1f3052, FRAME_TOP: 0x2a4270, SASH: 0x22375f, SILL: 0x1c2a47, BLIND_BOX: 0x16223a, LEAF: 0x1c2c4d, LEAF_TOP: 0x27406b, LEAF_FRONT: 0x111a30, LEAF_FRONT_TOP: 0x1c2a47, HANDLE: 0x5b7cff, HANDLE_TOP: 0x8aa2ff, GLASS: shade(0x37e0ff, 0.08) },
-  { FRAME: 0xf3f3f1, FRAME_TOP: 0xfbfbfa, SASH: 0xeeeeec, SILL: 0xe3dfd7, BLIND_BOX: 0xdedbd5, LEAF: 0xf3f1ec, LEAF_TOP: 0xfbfaf7, LEAF_FRONT: 0x464b53, LEAF_FRONT_TOP: 0x585e67, HANDLE: 0x9da3ab, HANDLE_TOP: 0xbcc2c9, GLASS: new Color(0xb9d6e6) },
+  { FRAME: 0xf3f3f1, FRAME_TOP: 0xfbfbfa, SASH: 0xeeeeec, SILL: 0xe3dfd7, BLIND_BOX: 0xdedbd5, LEAF: 0xdcd7cd, LEAF_TOP: 0xe9e5dd, LEAF_FRONT: 0x464b53, LEAF_FRONT_TOP: 0x585e67, HANDLE: 0x9da3ab, HANDLE_TOP: 0xbcc2c9, GLASS: new Color(0xb9d6e6) },
 );
 
 const OPEN_WARM = 0xffb547;
@@ -331,6 +331,22 @@ function lockBadge(buf: GeoBuffer, tf: Tf, x: number, y: number, thick: number, 
   for (let i = from; i < buf.c.length; i++) buf.c[i] += SIGN_MARK * WALL_TINT;
 }
 
+/**
+ * Where each opening sits in its wall (x, z: the middle of the opening and of the wall), at every vertex of its parts: in
+ * an open room they go with the wall as one, also what stands out of it: a sill, a handle, an open leaf (focus.ts, #869).
+ */
+function withHomes(g: BufferGeometry, tris: readonly { start: number; end: number }[], infos: readonly OpeningInfo[]): BufferGeometry {
+  const home = new Float32Array(g.getAttribute("position").count * 2);
+  infos.forEach((info, i) => {
+    const n = (info.faceRoom - info.faceOut) / 2;
+    const x = info.start[0] + (info.axis[0] * info.width) / 2 + info.toRoom[0] * n;
+    const z = info.start[1] + (info.axis[1] * info.width) / 2 + info.toRoom[1] * n;
+    for (let v = tris[i]!.start * 3; v < tris[i]!.end * 3; v++) home.set([x, z], v * 2);
+  });
+  g.setAttribute("fp3dHome", new Float32BufferAttribute(home, 2));
+  return g;
+}
+
 export function buildOpeningParts(infos: readonly OpeningInfo[], states: ReadonlyMap<string, OpeningState>, cut: number): OpeningParts {
   const frames = new GeoBuffer();
   const glass = new GeoBuffer();
@@ -405,8 +421,9 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
       }
       const lw = two ? (x1 - x0) / 2 - 0.004 : x1 - x0;
       const thick = front ? 0.06 : 0.04;
-      // a small light over every door to the outside, glazed garden and French doors too
-      if (info.exterior && (front || style === "glass")) splitBox(frames, tf, W / 2 - 0.08, W / 2 + 0.08, -info.faceOut - 0.1, -info.faceOut, T + 0.1, T + 0.17, shade(OPEN_WARM, 0.55), shade(OPEN_WARM, 0.85), cut, ALWAYS);
+      // a small light over every door to the outside, glazed garden and French doors too: grey, for it has no state of its
+      // own, and orange is what an open door says (#869)
+      if (info.exterior && (front || style === "glass")) splitBox(frames, tf, W / 2 - 0.08, W / 2 + 0.08, -info.faceOut - 0.1, -info.faceOut, T + 0.1, T + 0.17, new Color(OP.HANDLE), new Color(OP.HANDLE_TOP), cut, ALWAYS);
       if (front) {
         // threshold across the wall
         splitBox(frames, tf, 0.02, W - 0.02, -info.faceOut - 0.02, info.faceRoom, S, S + 0.02, new Color(OP.SILL), frameTop, cut, bucket);
@@ -641,5 +658,5 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
     glassTris.push({ id: info.opening.id, start: gStart, end: glass.count });
     blindTris.push({ id: info.opening.id, start: bStart, end: blinds.count });
   }
-  return { frames: frames.geometry(), glass: glass.geometry(), blinds: blinds.geometry(), frameTris, glassTris, blindTris };
+  return { frames: withHomes(frames.geometry(), frameTris, infos), glass: withHomes(glass.geometry(), glassTris, infos), blinds: withHomes(blinds.geometry(), blindTris, infos), frameTris, glassTris, blindTris };
 }

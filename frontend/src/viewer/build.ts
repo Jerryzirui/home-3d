@@ -24,7 +24,8 @@ import { fitParts } from "../pack-scale.ts";
 import { pushOutdoor } from "./outdoor.ts";
 import { pushModules } from "./roof.ts";
 import type { RoofFace } from "../solar.ts";
-import { cutAbove, cutLinesAbove, FURN_OFFSET, HUNG, ALWAYS, CAP_OFFSET, CUT_OFFSET, EDGE_BASE, EDGE_CUT, EDGE_SOFT, EDGE_TOP, GeoBuffer, LineBuffer, type GeoSlice, type LineSlice, LOWER_OFFSET, pushPrism, triangulate } from "./geo.ts";
+import { hangsOf } from "./hangs.ts";
+import { cutAbove, cutLinesAbove, FURN_OFFSET, ON_WALL, ON_WALL_UP, OUTSIDE, ALWAYS, CAP_OFFSET, CUT_OFFSET, EDGE_BASE, EDGE_CUT, EDGE_SOFT, EDGE_TOP, GeoBuffer, LineBuffer, type GeoSlice, type LineSlice, LOWER_OFFSET, pushPrism, triangulate, UPSTAIRS_OFFSET } from "./geo.ts";
 import { runAll } from "./slices.ts";
 import type { StoredFloor } from "./piece-store.ts";
 import { cutTopColor, facadeColor, FLOOR_MARK, hexColor, naturalPalette, palette, paletteKey, signColor, WALL_TINT, wallTinting } from "./palette.ts";
@@ -85,16 +86,17 @@ const MOTION_LIGHT = new Color(1, 0.84, 0.5);
  * The colour a room's floor top is drawn in: its own or its material's, under the heatmap's tint, the light of motion and
  * the selection. The heatmap covers own colours (its scale must read alike in every room); so does the selection in
  * Realistic, whose highlight is made from the neon colours. Otherwise an own colour keeps its mark. `sign`: the tint is a
- * warning's, which every style shows as it is (palette.ts SIGN_MARK).
+ * warning's, which every style shows as it is (palette.ts SIGN_MARK). `open`: the light on the open room says already
+ * which one it is (focus.ts), so its floor keeps its colour; only the dark floors of the neon looks glow a little (#869).
  */
-export function roomTopColor(top: RoomTop, s: { tint?: readonly [number, number, number]; sign?: boolean; glow?: boolean; active?: boolean } = {}): Color {
-  const own = top.own && !s.tint && (!s.active || top.own.natural) ? top.own : null;
+export function roomTopColor(top: RoomTop, s: { tint?: readonly [number, number, number]; sign?: boolean; glow?: boolean; active?: boolean; open?: boolean } = {}): Color {
+  const own = top.own && !s.tint && (!s.active || s.open || top.own.natural) ? top.own : null;
   const c = new Color(own ? own.color : top.color);
   // heatmap: a clear, saturated floor colour (the room light is dimmed meanwhile)
   if (s.tint) c.lerp(new Color(...s.tint).multiplyScalar(0.6), 0.9);
   // motion lights the room: a warm light on its floor (a warning's colour wins)
   else if (s.glow) c.lerp(MOTION_LIGHT, 0.6);
-  if (s.active) c.lerp(ACTIVE_FLOOR, s.tint ? 0.3 : 0.75);
+  if (s.active && !(s.open && !s.tint && (own || c.g > ACTIVE_FLOOR.g))) c.lerp(ACTIVE_FLOOR, s.tint ? 0.3 : 0.75);
   if (s.tint && s.sign) return signColor(c);
   const up = own ? own.mark * WALL_TINT : 0;
   return c.setRGB(c.r + up, c.g + up, c.b + up);
@@ -228,6 +230,38 @@ interface Span {
   head?: Vec2[];
   /** The part of an opening reaching into the next wall across a transition (#624): cuts it, draws no frame lines. */
   cont?: boolean;
+}
+
+/** A stair up to the floor above: a built-in one, or a pack item with a hole for it in that floor. */
+const isStair = (type: string): boolean => STAIR_TYPES.has(type) || !!packItem(type)?.hole || !!packItem(type)?.opening;
+
+/** How far above the ceiling a stair's tread still ends with it. */
+const TREAD_OVER = 0.06;
+/** Where a stair is cut: at the ceiling `y`, or just over a level face that lies a little above it. */
+function stepNear(buf: GeoBuffer, fromTri: number, y: number): number {
+  let top = y;
+  const pos = buf.p;
+  for (let i = fromTri * 9; i < pos.length; i += 9) {
+    const h = pos[i + 1]!;
+    if (h > top && h < y + TREAD_OVER && Math.abs(pos[i + 4]! - h) < 1e-5 && Math.abs(pos[i + 7]! - h) < 1e-5) top = h + 0.001;
+  }
+  return top;
+}
+
+/**
+ * A stair's top step lies on the edge of the floor above, level with it: the two flickered through each other (#869).
+ * Every level face there comes up by a few millimetres, less than a rug. What is higher up is the railing: its bars and
+ * posts are joined to the handrail with faces that touch, and stay as they are.
+ */
+const STEP_PROUD = 0.004;
+/** The floor above lies at most this far over the ceiling (metres); a railing begins higher. */
+const STEP_MOST = 0.6;
+export function liftSteps(p: number[], from: number, stride: 6 | 9, ceiling: number): void {
+  for (let i = from; i < p.length; i += stride) {
+    const y = p[i + 1]!;
+    if (y < ceiling + TREAD_OVER || y > ceiling + STEP_MOST || Math.abs(p[i + 4]! - y) > 1e-5 || (stride === 9 && Math.abs(p[i + 7]! - y) > 1e-5)) continue;
+    for (let k = i + 1; k < i + stride; k += 3) p[k] = y + STEP_PROUD;
+  }
 }
 
 /** Distance of a point from a segment. */
@@ -809,7 +843,9 @@ export function* floorGeometrySteps(
   const waterBuf = new GeoBuffer();
   // from here on the floor buffer holds the tops of outdoor areas lying on a room (#566): no room's, so no tap's
   const areaTops = floorBuf.count;
+  const plot = wallBuf.f.length;
   pushOutdoor(wallBuf, lines, floor, waterBuf, floorBuf);
+  for (let i = plot; i < wallBuf.f.length; i++) wallBuf.f[i]! += OUTSIDE;
   for (const s of solar) pushModules(wallBuf, lines, s.face, s.field, floor.elevation);
 
   // lamps are drawn live by the viewer (they glow with their light)
@@ -831,6 +867,7 @@ export function* floorGeometrySteps(
   // and what it draws is collected to be kept for the next one
   const stored = storedPieces.get(floor.id);
   const collect = collecting.get(floor.id);
+  const hangs = hangsOf(floor, walls, buckets, walls.map((w) => wallBucket.get(w)!), openings);
   for (const item of floor.furniture) {
     if (isLamp(item.type)) continue;
     const start = wallBuf.count;
@@ -851,7 +888,9 @@ export function* floorGeometrySteps(
     const gear = !!f.rack?.slots?.length && !!packItem(f.type)?.rack_frame;
     const own = hasOwnColours(f);
     const slope = itemRoof ? slopeOver(floor, f, base, itemRoof) : "";
-    const drawn = `|${base}|${JSON.stringify(f)}${slope}`;
+    const ceiling = isStair(f.type) && base + f.h > floor.height + 0.05 ? floor.height : 0;
+    const { hung, bucket } = hangs.get(item.id) ?? { hung: 0, bucket: -1 };
+    const drawn = `|${hung},${bucket}|${base}|${JSON.stringify(f)}${slope}${ceiling ? `|^^${ceiling}` : ""}`;
     const key = `${own ? lookOf : ""}${drawn}`;
     const sk = collect ? `${keptLook}|${key}|${packSignature(f.type)}` : "";
     const piece = had?.get(key) ?? stored?.pieces.get(sk);
@@ -873,9 +912,19 @@ export function* floorGeometrySteps(
         cutAbove(wallBuf, t0, cut, FURN_OFFSET);
         cutLinesAbove(lines, l0, cut, FURN_OFFSET);
       }
-      if (base > 0.3 && Math.min(f.w, f.d) <= 0.16 && !f.entity && packItem(f.type)?.mount !== "surface") {
-        for (let i = t0 * 3; i < wallBuf.f.length; i++) wallBuf.f[i]! += HUNG;
-        for (let i = l0 * 2; i < lines.f.length; i++) lines.f[i]! += HUNG;
+      // a stair goes on through the ceiling: with its floor alone in the picture it ends there, in one flat cut (#869)
+      if (ceiling) {
+        // (a tread that lies on that very line stays: without it the strings under it stood out into the air)
+        const at = stepNear(wallBuf, t0, ceiling);
+        cutAbove(wallBuf, t0, at, UPSTAIRS_OFFSET, new Color(NEON.wallTop));
+        cutLinesAbove(lines, l0, at, UPSTAIRS_OFFSET);
+        liftSteps(wallBuf.p, t0 * 9, 9, ceiling);
+        liftSteps(lines.p, l0 * 6, 6, ceiling);
+      }
+      if (hung) {
+        const on = (v: number) => hung + (bucket < 0 ? v : v === ALWAYS ? ON_WALL + bucket : v === FURN_OFFSET ? ON_WALL_UP + bucket : v);
+        for (let i = t0 * 3; i < wallBuf.f.length; i++) wallBuf.f[i] = on(wallBuf.f[i]!);
+        for (let i = l0 * 2; i < lines.f.length; i++) lines.f[i] = on(lines.f[i]!);
       }
       cacheStats.misses++;
       pieces.set(key, { solid: wallBuf.slice(t0), lines: lines.slice(l0 * 2), shadow: shadow.slice(s0) });
@@ -1327,9 +1376,18 @@ function buildShadow(edges: OutlineEdge[], rooms: readonly Room[], spans: Map<Wa
       if (!rooms.some((r) => r.points.length >= 3 && pointInPolygon(probe, r.points))) continue;
       const a2: Vec2 = [a[0] + n[0] * SHADOW_WIDTH, a[1] + n[1] * SHADOW_WIDTH];
       const b2: Vec2 = [b[0] + n[0] * SHADOW_WIDTH, b[1] + n[1] * SHADOW_WIDTH];
+      // beside a doorway it runs out: cut off there, it was a grey step on a light floor (#869)
+      const ends = [a, b].map((p, i) => (Math.hypot(p[0] - [e.a, e.b][i][0], p[1] - [e.a, e.b][i][1]) > 0.01 ? Math.min(SHADOW_WIDTH / l, 0.5) : 0));
+      const at = (p: Vec2, q: Vec2, t: number): number[] => [p[0] + (q[0] - p[0]) * t, y, p[1] + (q[1] - p[1]) * t];
+      const cuts = [0, ends[0], 1 - ends[1], 1];
+      const tone = [ends[0] ? clear : dark, dark, dark, ends[1] ? clear : dark];
       // the layer is drawn double-sided, so the winding does not matter
-      buf.tri([a[0], y, a[1]], [a2[0], y, a2[1]], [b2[0], y, b2[1]], dark, clear, clear);
-      buf.tri([a[0], y, a[1]], [b2[0], y, b2[1]], [b[0], y, b[1]], dark, clear, dark);
+      for (let i = 0; i < 3; i++) {
+        const [s, t] = [cuts[i], cuts[i + 1]];
+        if (t - s < 1e-6) continue;
+        buf.tri(at(a, b, s), at(a2, b2, s), at(a2, b2, t), tone[i], clear, clear);
+        buf.tri(at(a, b, s), at(a2, b2, t), at(a, b, t), tone[i], clear, tone[i + 1]);
+      }
     }
   }
   return buf;

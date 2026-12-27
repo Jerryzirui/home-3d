@@ -5576,6 +5576,7 @@ export class Fp3dView3d extends LitElement {
           // Cars: the car's charge and range are the point of the pin – shown in full by default
           show: f.marker ?? (car || hhText || printer?.printing ? "always" : undefined),
           fromFurniture: true,
+          ...(alarmed ? { alarm: true } : {}),
         });
       }
     }

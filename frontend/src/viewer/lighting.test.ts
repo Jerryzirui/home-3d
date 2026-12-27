@@ -245,3 +245,14 @@ test("a huge lawn takes light cells only near the house and near what stands on 
   for (let v = 0; v < s.room.length; v++) if (s.room[v] === outside && colors[v * 3] > 0.05) lit++;
   assert.ok(lit > 20);
 });
+
+test("a lamp's light runs out to nothing on the ground: no step where its last cell ends (#869)", () => {
+  const floor = { ...newFloor("f", "F", 0), rooms: [rect("a", 0, 0, 30, 2)] };
+  const s = surfaceOf(floor);
+  const colors = lightColors(s, [lamp(0.5, 1, [1, 1, 1], 0, { y: 1.8, kind: "wall", level: 1 })]);
+  // from the lamp outwards the red share of the floor falls to 0, and the last lit spot is all but dark
+  const line = Array.from({ length: 116 }, (_, i) => floorAt(s, colors, 0.5 + i * 0.25, 1)[0]!);
+  const end = line.findIndex((v) => v === 0);
+  assert.ok(end > 8, `the light ends at ${end}`);
+  assert.ok(line[end - 1]! > 0 && line[end - 1]! < 0.0004, `the last step is ${line[end - 1]}`);
+});

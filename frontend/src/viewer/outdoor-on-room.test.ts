@@ -3,6 +3,8 @@ import { test } from "node:test";
 import type { Floor, OutdoorArea, Room } from "../model.ts";
 import { newFloor, OUTDOOR_TOP } from "../model.ts";
 import { buildFloorGeometry } from "./build.ts";
+import { focusShader } from "./focus.ts";
+import { ALWAYS, OUTSIDE } from "./geo.ts";
 
 // Ported from NeonPlan 3D 4.0.4 (MIT, Mastershort).
 const garden: Room = { id: "g", name: "Garden", area_id: null, floor_material: "wood", points: [[0, 0], [6, 0], [6, 4], [0, 4]] };
@@ -34,4 +36,18 @@ test("an area beside the house, a standing, a sloped or a low one puts no second
   assert.equal(tops(floorWith([{ ...lawn, slope: 0.3, slope_dir: "z" }])).length, 0);
   // left on the ground, under the room's slab
   assert.equal(tops(floorWith([{ ...lawn, offset: 0 }])).length, 0);
+});
+
+test("a lawn says that it is outside: no open room takes it for a part of itself, nor for what shows through its floor (#869)", () => {
+  const marks = (floor: Floor, mesh: "floor" | "walls") => {
+    const f = buildFloorGeometry(floor, 0.24, 0.12)[mesh].getAttribute("fold");
+    return Array.from({ length: f.count }, (_, i) => f.getX(i)).filter((v) => v === ALWAYS + OUTSIDE).length;
+  };
+  assert.ok(marks(floorWith([lawn]), "walls") > 0, "its block");
+  assert.equal(marks(floorWith([lawn]), "floor"), 6, "its second top among the floors");
+  assert.equal(marks(floorWith([]), "walls") + marks(floorWith([]), "floor"), 0);
+  const s = { vertexShader: "#include <common>\nvoid main() {\n#include <project_vertex>\n}", fragmentShader: "#include <common>\nvoid main() {\n#include <colorspace_fragment>\n}" };
+  assert.ok(focusShader(s, "solid"));
+  assert.match(s.fragmentShader, /fp3dUnder = uFY\.z < 0\.1 && vFp3dHung > 0\.03 && vFp3dHung < 0\.09/);
+  assert.match(s.fragmentShader, /if \(fp3dUnder < 0\.5 && vFp3dF\.y < uFY\.x - 0\.02/);
 });

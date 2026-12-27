@@ -308,6 +308,7 @@ test("round things cast a round shadow, lying on the ground they stand on (#719,
     assert.equal(roundFootprint({ type: "pack:g:box" }), false);
     assert.equal(roundFootprint({ type: "table_round" }), true);
     assert.equal(roundFootprint({ type: "sofa" }), false);
+    assert.equal(roundFootprint({ type: "wc" }), true);
     // the shadow of an item on a lawn 0.55 m below the floor lies on that lawn
     const shadow = new GeoBuffer();
     const f = { id: "t", type: "pack:g:trampoline", x: 0, z: 0, w: 3, d: 3, h: 0.9, rotation: 0, variant: null } as Furniture;
@@ -869,4 +870,74 @@ test("the water of a bath and a washbasin stands a few millimetres above the sur
   assert.ok(bath.has(0.53));
   const basin = ys("washbasin", 0.6, 0.45, 0.85);
   assert.ok(basin.has(0.856), "the basin's water 6 mm above its top");
+});
+
+test("a shower has panes one sees, in a metal frame, and its head hangs on its pole (#869)", () => {
+  const f: Furniture = { id: "s", type: "shower", x: 0, z: 0, rotation: 0, w: 0.9, d: 0.9, h: 2, variant: null };
+  const buf = new GeoBuffer();
+  pushFurniture(buf, new LineBuffer(), new GeoBuffer(), f);
+  const mat = buf.geometry().getAttribute("fp3dMat");
+  const count = (id: number) => (mat.array as Float32Array).filter((m) => m === id).length / 3;
+  assert.equal(count(3), 24, "two panes of glass");
+  assert.ok(count(4) > 100, "the frame, the pole, its arm and the head");
+  // between the pole (6 cm from the corner) and the head there is something at the height of the arm
+  let arm = false;
+  for (let i = 0; i < buf.p.length && !arm; i += 9) {
+    const xs = [buf.p[i], buf.p[i + 3], buf.p[i + 6]], ys = [buf.p[i + 1], buf.p[i + 4], buf.p[i + 7]];
+    arm = Math.min(...xs) < -0.35 && Math.max(...xs) > -0.2 && Math.min(...ys) > 1.9;
+  }
+  assert.ok(arm);
+});
+
+test("a stair's handrail is a rail on posts, not a line, on a straight stair and on a U-stair (#869)", () => {
+  for (const type of ["stairs", "stairs_u"]) {
+    const f: Furniture = { id: "s", type, x: 0, z: 0, rotation: 0, w: type === "stairs" ? 0.9 : 1.9, d: 3, h: 2.7, variant: null };
+    const buf = new GeoBuffer();
+    pushFurniture(buf, new LineBuffer(), new GeoBuffer(), f);
+    // the rail's faces: long ones that rise with the flight, 5 cm wide
+    let rail = 0;
+    for (let i = 0; i < buf.p.length; i += 9) {
+      const y = [1, 4, 7].map((k) => buf.p[i + k]), z = [2, 5, 8].map((k) => buf.p[i + k]);
+      if (Math.max(...y) - Math.min(...y) > 0.6 && Math.max(...z) - Math.min(...z) > 0.6) rail++;
+    }
+    assert.ok(rail >= 8, `${type}: ${rail} slanting faces`);
+  }
+});
+
+test("a coat rack has coats and shoes: seen from the front it is no bare board (#869)", () => {
+  const f: Furniture = { id: "c", type: "coat_rack", x: 0, z: 0, rotation: 0, w: 1, d: 0.35, h: 1.9, variant: null };
+  const buf = new GeoBuffer();
+  pushFurniture(buf, new LineBuffer(), new GeoBuffer(), f);
+  const mat = buf.geometry().getAttribute("fp3dMat").array as Float32Array;
+  assert.ok(mat.filter((m) => m === 2).length > 100, "cloth");
+  for (let i = 0; i < buf.p.length; i += 3) assert.ok(Math.abs(buf.p[i]) < 0.53 && Math.abs(buf.p[i + 2]) < 0.2 && buf.p[i + 1] < 1.901, "it stays within its place");
+});
+
+test("a tree of many round clumps casts a round, soft shadow; a box with round feet does not (#869)", async () => {
+  const { pushFurniture, roundFootprint } = await import("./furniture.ts");
+  const { GeoBuffer, LineBuffer } = await import("./geo.ts");
+  const clump = (x: number, z: number) => ({ shape: "sphere" as const, x, z, w: 0.5, d: 0.5, y: 0.5, h: 0.4, color: "leaf" });
+  const trunk = { shape: "cyl" as const, x: 0, z: 0, w: 0.08, d: 0.08, y: 0, h: 0.6, color: "wood" };
+  const crown = [clump(0, 0), clump(0.25, 0), clump(-0.25, 0), clump(0, 0.25), clump(0, -0.25)];
+  const foot = (x: number, z: number) => ({ shape: "cyl" as const, x, z, w: 0.1, d: 0.1, y: 0, h: 0.1, color: "wood" });
+  setPacks([{ id: "g", name: "G", publisher: "G", items: [
+    { id: "tree", name: { en: "Tree" }, size: [2.6, 2.6, 3], parts: [trunk, ...crown] },
+    { id: "chest", name: { en: "Chest" }, size: [1, 1, 1], parts: [{ shape: "box" as const, x: 0, z: 0, w: 1, d: 1, y: 0.1, h: 0.9, color: "wood" }, foot(-0.4, -0.4), foot(0.4, 0.4)] },
+  ] }] as never);
+  try {
+    assert.equal(roundFootprint({ type: "pack:g:tree" }), true);
+    assert.equal(roundFootprint({ type: "pack:g:chest" }), false);
+    const shadow = new GeoBuffer();
+    pushFurniture(new GeoBuffer(), new LineBuffer(), shadow, { id: "t", type: "pack:g:tree", x: 0, z: 0, w: 2.6, d: 2.6, h: 3, rotation: 0, variant: null } as Furniture, 0);
+    const dark = Math.min(...shadow.c);
+    let wide = 0;
+    for (let i = 0; i < shadow.p.length; i += 3) {
+      const r = Math.hypot(shadow.p[i]!, shadow.p[i + 2]!);
+      assert.ok(r < 1.5, "no corners");
+      if (shadow.c[i]! < dark + 1e-6) wide = Math.max(wide, r);
+    }
+    assert.ok(wide < 0.5, `dark round the trunk only: ${wide}`);
+  } finally {
+    setPacks([]);
+  }
 });

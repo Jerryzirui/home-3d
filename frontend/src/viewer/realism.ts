@@ -222,6 +222,8 @@ export class Realism {
     if (twin) return twin;
     // no highlight of its own: matt surfaces light like Lambert, the materials per role (#40) bring theirs
     twin = new MeshPhongMaterial({ vertexColors: basic.vertexColors, map: basic.map, flatShading: true, specular: 0x000000 });
+    // (the walls and the lamps say what they are: the open room's shader asks, focus.ts)
+    if (basic.defines) twin.defines = { ...basic.defines };
     twin.userData.fp3dBasic = basic;
     twin.userData.fp3dVersion = basic.version;
     sync(basic, twin, this.smooth);

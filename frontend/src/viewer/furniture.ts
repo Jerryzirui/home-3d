@@ -222,6 +222,18 @@ class Builder {
     }
   }
 
+  /** A square bar `t` thick from one local point to another (a handrail, a pipe's arm, a sleeve). */
+  bar(p: V3, q: V3, t: number, side: number, top = side): void {
+    const d: V3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    const len = Math.hypot(...d), run = Math.hypot(d[0], d[2]);
+    if (len < 1e-4) return;
+    // across it: level, and square to both
+    const u: V3 = run < 1e-6 ? [t / 2, 0, 0] : [((-d[2] / run) * t) / 2, 0, ((d[0] / run) * t) / 2];
+    const v: V3 = [(d[1] * u[2] - d[2] * u[1]) / len, (d[2] * u[0] - d[0] * u[2]) / len, (d[0] * u[1] - d[1] * u[0]) / len];
+    const at = (i: number, j: number): V3 => [p[0] + i * u[0] + j * v[0], p[1] + i * u[1] + j * v[1], p[2] + i * u[2] + j * v[2]];
+    this.slab([at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)], d, side, top);
+  }
+
   /** Vertical cylinder with `n` sides. */
   cyl(cx: number, cz: number, r: number, y0: number, y1: number, side: number, top = side, n = 10, edges: Color | null = null): void {
     const poly: Vec2[] = [];
@@ -1147,17 +1159,26 @@ function bathtub(b: Builder, w: number, d: number, h: number): void {
 function shower(b: Builder, w: number, d: number, h: number): void {
   b.box(-w / 2, w / 2, 0, 0.05, -d / 2, d / 2, C.whiteTop, C.whiteTop, EDGE_FURN);
   b.cyl(0, 0, 0.04, 0.05, 0.052, C.metal, C.metal, 8);
-  // glass walls on the front and one side: only edges, the glass itself stays clear
-  for (const [xa, za, xb, zb] of [
-    [-w / 2, d / 2, w / 2, d / 2],
-    [w / 2, -d / 2, w / 2, d / 2],
-  ]) {
-    b.seg(xa, 0.05, za, xb, 0.05, zb, EDGE_GLOW);
-    b.seg(xa, h, za, xb, h, zb, EDGE_GLOW);
-    b.seg(xb, 0.05, zb, xb, h, zb, EDGE_GLOW);
+  // glass on the front and one side, in a metal frame: panes you see, or its edges hang in the air (#869)
+  const f = 0.025;
+  const x1 = w / 2 - f, z1 = d / 2 - f;
+  b.box(-w / 2 + f, x1, 0.05 + f, h - f, z1 + 0.008, z1 + 0.016, C.glass);
+  b.box(x1 + 0.008, x1 + 0.016, 0.05 + f, h - f, -d / 2 + f, z1, C.glass);
+  for (const [x, z] of [[-w / 2, z1], [x1, z1], [x1, -d / 2]]) b.box(x, x + f, 0.05, h, z, z + f, C.metal, C.metal, EDGE_FAINT);
+  for (const y of [0.05, h - f]) {
+    b.box(-w / 2 + f, x1, y, y + f, z1, d / 2, C.metal);
+    b.box(x1, w / 2, y, y + f, -d / 2 + f, z1, C.metal);
   }
-  b.cyl(-w / 2 + 0.06, -d / 2 + 0.06, 0.015, 0.05, h - 0.05, C.metal, C.metal, 6);
-  b.cyl(-w / 2 + 0.2, -d / 2 + 0.2, 0.1, h - 0.08, h - 0.06, C.metal, C.metal, 12, EDGE_GLOW);
+  // the door's handle
+  b.box(-w * 0.12, -w * 0.12 + 0.02, h * 0.45, h * 0.6, d / 2, d / 2 + 0.02, C.metal);
+  // the pole in the corner, its arm and the head at the arm's end, and the valve
+  const px = -w / 2 + 0.06, pz = -d / 2 + 0.06, ha = h - 0.06;
+  b.cyl(px, pz, 0.015, 0.05, ha, C.metal, C.metal, 8);
+  const hx = px + Math.min(0.26, w * 0.3), hz = pz + Math.min(0.26, d * 0.3);
+  b.bar([px, ha, pz], [hx, ha, hz], 0.024, C.metal);
+  b.cyl(hx, hz, 0.012, ha - 0.05, ha, C.metal, C.metal, 6);
+  b.cyl(hx, hz, 0.11, ha - 0.07, ha - 0.05, C.metal, C.metal, 16, EDGE_FAINT);
+  b.box(px - 0.03, px + 0.03, 1.05, 1.13, pz - 0.05, pz + 0.05, C.metal);
 }
 
 function wc(b: Builder, w: number, d: number, h: number): void {
@@ -1281,11 +1302,21 @@ function stairs(b: Builder, w: number, d: number, h: number, open = false, turn:
   // the rail ends where the stair passes through the ceiling opening
   const last = Math.max(skip + 1, n - 4);
   const zAt = (i: number) => z0s - run * (i - skip + 0.5);
-  b.seg(xr, rise * (skip + 1) + rail, zAt(skip), xr, rise * last + rail, zAt(last - 1), EDGE_GLOW);
-  for (let i = skip; i < last; i += 3) {
-    const y = rise * (i + 1);
-    b.seg(xr, y, zAt(i), xr, y + rail, zAt(i), EDGE_FAINT);
-  }
+  handrail(b, [xr, rise * (skip + 1) + rail, zAt(skip)], [xr, rise * last + rail, zAt(last - 1)]);
+  // a stout post at both ends, a spindle on every step between them
+  for (let i = skip; i < last; i++) post(b, xr, rise * (i + 1), rise * (i + 1) + rail, zAt(i), i === skip || i === last - 1);
+}
+
+/** A stair's handrail between two points: a wooden rail one can grip (a line of one pixel was all of it, #869). */
+function handrail(b: Builder, p: V3, q: V3): void {
+  b.bar(p, q, 0.05, C.wood, C.woodTop);
+  b.seg(p[0], p[1] + 0.026, p[2], q[0], q[1] + 0.026, q[2], EDGE_GLOW);
+}
+
+/** What stands under a handrail, from the step at `y0` to the rail at `y1`: a post, or a slim spindle. */
+function post(b: Builder, x: number, y0: number, y1: number, z: number, stout: boolean): void {
+  const k = stout ? 0.025 : 0.01;
+  b.box(x - k, x + k, y0, y1, z - k, z + k, C.wood, C.woodTop);
 }
 
 /**
@@ -1367,18 +1398,12 @@ function stairsU(b: Builder, w: number, d: number, h: number): void {
   const rb = xb0 + 0.03;
   const zr = zl - 0.03;
   const last = Math.max(1, steps2 - 4);
-  b.seg(ra, rise + rail, d / 2 - run / 2, ra, yl + rail, zr, EDGE_GLOW);
-  b.seg(ra, yl + rail, zr, rb, yl + rail, zr, EDGE_GLOW);
-  b.seg(rb, yl + rail, zr, rb, rise * (k + last) + rail, zl + run * (last - 0.5), EDGE_GLOW);
-  for (let i = 0; i < steps1; i += 3) {
-    const z = d / 2 - run * (i + 0.5);
-    b.seg(ra, rise * (i + 1), z, ra, rise * (i + 1) + rail, z, EDGE_FAINT);
-  }
-  for (const x of [ra, rb]) b.seg(x, yl, zr, x, yl + rail, zr, EDGE_FAINT);
-  for (let j = 2; j < last; j += 3) {
-    const z = zl + run * (j + 0.5);
-    b.seg(rb, rise * (k + 1 + j), z, rb, rise * (k + 1 + j) + rail, z, EDGE_FAINT);
-  }
+  handrail(b, [ra, rise + rail, d / 2 - run / 2], [ra, yl + rail, zr]);
+  handrail(b, [ra, yl + rail, zr], [rb, yl + rail, zr]);
+  handrail(b, [rb, yl + rail, zr], [rb, rise * (k + last) + rail, zl + run * (last - 0.5)]);
+  for (let i = 0; i < steps1; i++) post(b, ra, rise * (i + 1), rise * (i + 1) + rail, d / 2 - run * (i + 0.5), !i);
+  for (const x of [ra, rb]) post(b, x, yl, yl + rail, zr, true);
+  for (let j = 0; j < last; j++) post(b, rb, rise * (k + 1 + j), rise * (k + 1 + j) + rail, zl + run * (j + 0.5), j === last - 1);
 }
 
 function sideboard(b: Builder, w: number, d: number, h: number): void {
@@ -1408,10 +1433,42 @@ function coatRack(b: Builder, w: number, d: number, h: number): void {
   fronts(b, -w / 2, w / 2, 0.02, 0.45, d / 2, Math.max(2, Math.round(w / 0.5)), 0.38, true);
   b.box(-w / 2, w / 2, 0.45, h, -d / 2, -d / 2 + 0.03, C.body, C.bodyTop, EDGE_FURN);
   b.box(-w / 2, w / 2, h - 0.04, h, -d / 2, d / 2, C.wood, C.woodTop, EDGE_FURN);
-  const hooks = Math.max(2, Math.round(w / 0.25));
+  // a rail with hooks, and what hangs on them: two coats and a bag, or it is a bare board (#869)
+  const back = -d / 2 + 0.03, yh = h - 0.3;
+  b.box(-w / 2 + 0.03, w / 2 - 0.03, yh - 0.03, yh + 0.05, back, back + 0.02, C.wood, C.woodTop);
+  const hooks = Math.max(3, Math.round(w / 0.25) | 1);
+  const half = Math.min(0.14, w * 0.16), edge = half + 0.08;
+  const reach = Math.min(0.1, d * 0.3);
+  const coats = [C.fabric, C.cushion];
   for (let i = 0; i < hooks; i++) {
-    const x = -w / 2 + (w / hooks) * (i + 0.5);
-    b.box(x - 0.015, x + 0.015, h - 0.32, h - 0.28, -d / 2 + 0.03, -d / 2 + 0.1, C.metal, C.metal);
+    const x = -w / 2 + edge + ((w - 2 * edge) / (hooks - 1)) * i;
+    b.box(x - 0.01, x + 0.01, yh - 0.02, yh, back + 0.02, back + reach, C.metal, C.metal);
+    b.box(x - 0.01, x + 0.01, yh, yh + 0.04, back + reach - 0.02, back + reach, C.metal, C.metal);
+    // a coat on the first and the last hook, a bag between them
+    const bag = i * 2 === hooks - 1;
+    if (h < 1.4 || (!bag && i > 0 && i < hooks - 1)) continue;
+    const z0 = back + 0.03, z1 = z0 + Math.min(0.13, d * 0.4);
+    if (bag) {
+      // a bag on its strap
+      for (const s of [-1, 1]) b.bar([x + s * 0.01, yh - 0.02, z0 + 0.03], [x + s * 0.07, yh - 0.42, z0 + 0.03], 0.014, C.dark);
+      b.loft([x - 0.1, x + 0.1, z0, z1 - 0.01], [x - 0.08, x + 0.08, z0 + 0.02, z1 - 0.03], yh - 0.68, yh - 0.42, C.dark, C.dark, EDGE_FAINT);
+      continue;
+    }
+    // a coat: the collar on the hook, sloping shoulders, the body wider towards the hem, a sleeve on each side
+    const c = coats[i ? 1 : 0];
+    const hem = Math.max(0.55, yh - 0.95), chest = yh - 0.16;
+    b.loft([x - half, x + half, z0, z1], [x - 0.045, x + 0.045, z0 + 0.01, z1 - 0.03], chest, yh - 0.01, c, c, EDGE_FAINT);
+    b.loft([x - half - 0.025, x + half + 0.025, z0 - 0.01, z1 + 0.02], [x - half, x + half, z0, z1], hem, chest, c, c, EDGE_FAINT);
+    for (const s of [-1, 1]) b.bar([x + s * (half + 0.005), chest + 0.02, z0 + 0.05], [x + s * (half + 0.045), chest - 0.52, z0 + 0.06], 0.065, c);
+  }
+  // shoes on the bench
+  if (d >= 0.3) {
+    for (const [i, x] of [-w * 0.3, w * 0.22].entries()) {
+      for (const s of [-1, 1]) {
+        b.box(x + s * 0.055 - 0.04, x + s * 0.055 + 0.04, 0.45, 0.5, d / 2 - 0.27, d / 2 - 0.02, i ? C.cushion : C.dark);
+        b.box(x + s * 0.055 - 0.035, x + s * 0.055 + 0.035, 0.5, i ? 0.53 : 0.6, d / 2 - 0.27, d / 2 - 0.17, i ? C.cushion : C.dark);
+      }
+    }
   }
 }
 
@@ -1855,22 +1912,39 @@ function builtInScreen(f: Furniture, w: number, d: number, h: number, floor?: Fl
 
 /**
  * Round things cast a round shadow: a round table, a plant, a pack item whose largest part is an upright cylinder
- * (#719), a sphere or a lathe (#4).
+ * (#719), a sphere or a lathe (#4), or one that stands on a round foot alone (a pot under its leaves, #869), or one
+ * made of round parts that leaves its corners free (a tree, a shrub: many round clumps, none of them the whole).
  */
 export function roundFootprint(f: Pick<Furniture, "type">): boolean {
-  if (f.type === "table_round" || f.type === "plant") return true;
+  // (a toilet: what one sees of its shade lies round the bowl, not under the cistern at the wall, #869)
+  if (f.type === "table_round" || f.type === "plant" || f.type === "wc") return true;
   const item = packItem(f.type);
   if (!item?.parts.length) return false;
+  if (item.family === "toilet") return true;
   const big = item.parts.reduce((m, p) => (p.w * p.d > m.w * m.d ? p : m), item.parts[0]);
-  const round = (big.shape === "cyl" && (big.axis ?? "y") === "y") || big.shape === "sphere" || big.shape === "lathe";
-  return round && big.w >= 0.85 && big.d >= 0.85;
+  const round = (p: PackPart) => (p.shape === "cyl" && (p.axis ?? "y") === "y") || p.shape === "sphere" || p.shape === "lathe";
+  if (round(big) && big.w >= 0.85 && big.d >= 0.85) return true;
+  const area = (ps: readonly PackPart[]) => ps.reduce((s, p) => s + p.w * p.d, 0);
+  const corner = (p: PackPart) => {
+    const [x, z] = [Math.max(0, 0.42 - Math.abs(p.x)) / p.w, Math.max(0, 0.42 - Math.abs(p.z)) / p.d];
+    return round(p) ? x * x + z * z < 0.25 : x < 0.5 && z < 0.5;
+  };
+  if (area(item.parts.filter(round)) > 0.6 * area(item.parts) && !item.parts.some(corner)) return true;
+  const feet = item.parts.filter((p) => p.y < 0.01);
+  return feet.length === 1 && round(feet[0]) && feet[0].w >= 0.3 && !(big.shape === "box" || big.shape === "rbox");
+}
+
+/** A tree: its crown is wide and high over a thin trunk, so its shade is soft, not a dark disc as wide as the crown. */
+function crowned(f: Pick<Furniture, "type">): boolean {
+  const item = packItem(f.type);
+  return !!item && item.size[2] > 1.2 && item.parts.every((p) => p.y > 0.15 || Math.max(p.w, p.d) < 0.4);
 }
 
 /**
  * Soft contact shadow under an item: a dark core that fades out beyond its footprint – round under round things.
- * `y`: the ground it lies on (an item in the garden stands lower than the floor, #708).
+ * `y`: the ground it lies on (an item in the garden stands lower than the floor, #708). `core`: how much of a round one is dark.
  */
-function contactShadow(shadow: GeoBuffer, tf: Tf, w: number, d: number, strength: number, round = false, ground = 0): void {
+function contactShadow(shadow: GeoBuffer, tf: Tf, w: number, d: number, strength: number, round = false, ground = 0, core = 1): void {
   const grow = Math.min(0.14, Math.max(0.06, Math.min(w, d) * 0.15));
   const dark = new Color(1 - strength, 1 - strength, 1 - strength);
   const clear = new Color(1, 1, 1);
@@ -1882,8 +1956,8 @@ function contactShadow(shadow: GeoBuffer, tf: Tf, w: number, d: number, strength
     const s0 = shadow.p.length;
     const c = P(tf(0, 0));
     for (let i = 0; i < n; i++) {
-      const a0 = P(at(i, w / 2, d / 2));
-      const a1 = P(at(i + 1, w / 2, d / 2));
+      const a0 = P(at(i, (w / 2) * core, (d / 2) * core));
+      const a1 = P(at(i + 1, (w / 2) * core, (d / 2) * core));
       const o0 = P(at(i, w / 2 + grow, d / 2 + grow));
       const o1 = P(at(i + 1, w / 2 + grow, d / 2 + grow));
       // the same turn as the square shadow's triangles
@@ -2234,7 +2308,7 @@ function buildFurniture(buf: GeoBuffer, lines: LineBuffer, shadow: GeoBuffer, f:
       } else b.box(-w / 2, w / 2, 0, h, -d / 2, d / 2, C.body, C.bodyTop, EDGE_FURN);
     }
   }
-  contactShadow(shadow, tf, w, d, f.type === "plant" ? 0.35 : 0.5, roundFootprint(f), Math.min(0, base));
+  contactShadow(shadow, tf, w, d, f.type === "plant" ? 0.35 : 0.5, roundFootprint(f), Math.min(0, base), crowned(f) ? 0.25 : 1);
 }
 
 /**

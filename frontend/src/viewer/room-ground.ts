@@ -18,6 +18,11 @@ export interface RoomWall {
   /** How far it goes on past `a` and past `b` until the wall round the corner ends (less than nothing at an inner corner). */
   pastA: number;
   pastB: number;
+  /** The same on its room side: how far short of `a` and `b` its inner face ends. And the wall that comes to it there (its place among these). */
+  shortA: number;
+  shortB: number;
+  nextA: number;
+  nextB: number;
   /** Its place in the floor's list of walls. */
   index: number;
 }
@@ -39,25 +44,25 @@ export function wallsOf(id: string, walls: readonly Wall[]): RoomWall[] {
     const l = Math.hypot(dx, dz);
     if (l < 1e-6) return [];
     const k = left ? 1 / l : -1 / l;
-    return [{ a: w.a, b: w.b, n: [dz * k, -dx * k], out: left ? w.right : w.left, inn: left ? w.left : w.right, pastA: 0, pastB: 0, index }];
+    return [{ a: w.a, b: w.b, n: [dz * k, -dx * k], out: left ? w.right : w.left, inn: left ? w.left : w.right, pastA: 0, pastB: 0, shortA: 0, shortB: 0, nextA: -1, nextB: -1, index }];
   });
   // up to where the outer faces of two walls meet
-  const past = (w: RoomWall, at: Vec2, away: Vec2): number => {
-    for (const o of own) {
+  const past = (w: RoomWall, at: Vec2, away: Vec2): [past: number, short: number, next: number] => {
+    for (const [i, o] of own.entries()) {
       if (o === w || !(near(o.a, at) || near(o.b, at))) continue;
       const side = away[0] * o.n[0] + away[1] * o.n[1];
       if (Math.abs(side) < 0.05) continue;
-      const e = (o.out - w.out * (w.n[0] * o.n[0] + w.n[1] * o.n[1])) / side;
+      const along = w.n[0] * o.n[0] + w.n[1] * o.n[1];
       const most = 1.5 * (w.out + o.out);
-      return Math.min(most, Math.max(-most, e));
+      return [Math.min(most, Math.max(-most, (o.out - w.out * along) / side)), (o.inn - w.inn * along) / side, i];
     }
-    return 0;
+    return [0, 0, -1];
   };
   for (const w of own) {
     const l = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
     const d: Vec2 = [(w.b[0] - w.a[0]) / l, (w.b[1] - w.a[1]) / l];
-    w.pastA = past(w, w.a, [-d[0], -d[1]]);
-    w.pastB = past(w, w.b, d);
+    [w.pastA, w.shortA, w.nextA] = past(w, w.a, [-d[0], -d[1]]);
+    [w.pastB, w.shortB, w.nextB] = past(w, w.b, d);
   }
   return own;
 }
@@ -95,7 +100,8 @@ export function roomDistance(points: readonly Vec2[], x: number, z: number): num
 /** Distance to a place of several parts (a garden's lawn and path). */
 export const placeDistance = (parts: readonly (readonly Vec2[])[], x: number, z: number): number => Math.min(...parts.map((p) => roomDistance(p, x, z)));
 
-const SEAM = 0.15;
+/** Deeper than what a lamp is moved by in the shader (focus.ts), or a lampshade at the wall loses a piece on that line. */
+const SEAM = 0.25;
 
 /** How far a spot is from the room with its walls (metres; negative: it belongs to it). */
 export function groundDistance(g: RoomGround, x: number, z: number): number {
