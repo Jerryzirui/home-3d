@@ -323,6 +323,37 @@ test("round things cast a round shadow, lying on the ground they stand on (#719,
   }
 });
 
+test("a robot takes its shadow along: at its dock lies only the dock's own (#885)", async () => {
+  const { pushFurniture, pushPackRobot, pushRobotShadow } = await import("./furniture.ts");
+  const { packItem } = await import("../packs.ts");
+  const { GeoBuffer, LineBuffer } = await import("./geo.ts");
+  const disc = { shape: "lathe" as const, x: 0, z: 0.1, w: 1, d: 0.8, y: 0, h: 1, color: "dark" };
+  const dock = { shape: "box" as const, x: 0, z: -0.4, w: 0.5, d: 0.2, y: 0, h: 1, color: "white" };
+  const pack = (id: string, parts: unknown[]) => ({ id, name: id, publisher: "G", items: [{ id: "robot_vacuum", name: { en: "Robot" }, size: [0.4, 0.5, 0.1], parts }] }) as unknown as FurniturePack;
+  setPacks([pack("a", [disc, { ...disc, shape: "cyl", w: 0.2, d: 0.16 }, dock]), pack("wall", [disc, { ...dock, y: 0.4, h: 0.5 }])]);
+  const far = (shadow: { p: number[] }) => Math.max(...shadow.p.filter((_, i) => i % 3 === 2));
+  const at = (type: string, still = false) => {
+    const shadow = new GeoBuffer();
+    pushFurniture(new GeoBuffer(), new LineBuffer(), shadow, { id: "r", type, x: 0, z: 0, w: 0.4, d: 0.5, h: 0.1, rotation: 0, variant: null } as Furniture, 0, still);
+    return shadow;
+  };
+  try {
+    assert.ok(far(at("pack:a:robot_vacuum")) < 0, "nothing where the robot stood");
+    assert.ok(far(at("pack:a:robot_vacuum", true)) > 0.2, "a picture shows both");
+    assert.equal(at("pack:wall:robot_vacuum").p.length, 0, "a dock on the wall has none");
+    assert.equal(at("robot_vacuum").p.length, 0);
+    // the robot's own lies round its middle, as wide as it is
+    const own = new GeoBuffer();
+    pushPackRobot(new GeoBuffer(), packItem("pack:a:robot_vacuum")!, 0.4, 0.5, 0.1, own);
+    const plain = new GeoBuffer();
+    pushRobotShadow(plain, 0.2);
+    assert.equal(own.p.length, plain.p.length);
+    assert.ok(Math.abs(far(own) - 0.26) < 0.02 && Math.abs(far(plain) - 0.26) < 0.02, `${far(own)} ${far(plain)}`);
+  } finally {
+    setPacks([]);
+  }
+});
+
 test("a cover fills a small smart display, not just a sliver; a TV keeps its 4 cm margin (#799)", () => {
   // a 5″ display: 11 × 6.5 cm, a square cover
   const small = screenPictureSize(0.11, 0.065, 1);

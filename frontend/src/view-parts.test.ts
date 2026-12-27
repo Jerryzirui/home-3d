@@ -118,6 +118,9 @@ test("what goes somewhere: a floor, a style, a saved view (from the flat plan by
   assert.deepEqual(tap(e, "style:neon"), [["bar-do", { what: "look", value: "neon" }]]);
   const p = partsById(viewParts(e));
   assert.deepEqual([p.get("floor:f1")!.here, p.get("floor:f0")!.here, p.get("style:day")!.here, p.get("tt")!.on], [true, false, true, null]);
+  // the saved view the camera stands at, until it moves on (#885); the flat plan has none
+  const at = (saved: string | null, plan2d = false) => partsById(viewParts({ ...e, ctx: ctx({ plan2d }), info: info({ saved }) })).get("saved:v1")!.here;
+  assert.deepEqual([at("v1"), at("v2"), at(null), at("v1", true)], [true, false, false, false]);
 });
 
 test("the list of the tile page: by words, after the home's own things, and a part that is gone is still called something", () => {

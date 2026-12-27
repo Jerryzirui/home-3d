@@ -2315,7 +2315,25 @@ function buildFurniture(buf: GeoBuffer, lines: LineBuffer, shadow: GeoBuffer, f:
       } else b.box(-w / 2, w / 2, 0, h, -d / 2, d / 2, C.body, C.bodyTop, EDGE_FURN);
     }
   }
-  contactShadow(shadow, tf, w, d, f.type === "plant" ? 0.35 : 0.5, roundFootprint(f), Math.min(0, base), crowned(f) ? 0.25 : 1);
+  const robot = isDockedRobot(f.type) && !still ? packItem(f.type) : undefined;
+  // the robot takes its own shadow along (pushPackRobot, #885): only what of the dock stands on the floor casts one here
+  if (robot) partsShadow(shadow, robot.parts.filter((p) => !packRobotPart(p) && p.y < 0.01), tf, w, d, Math.min(0, base));
+  else contactShadow(shadow, tf, w, d, f.type === "plant" ? 0.35 : 0.5, roundFootprint(f), Math.min(0, base), crowned(f) ? 0.25 : 1);
+}
+
+/** The soft shadow of some parts of a pack item alone, round under a round one; none under next to nothing. */
+function partsShadow(shadow: GeoBuffer, parts: readonly PackPart[], tf: Tf, w: number, d: number, ground = 0): void {
+  if (!parts.length) return;
+  const [x0, x1] = [Math.min(...parts.map((p) => p.x - p.w / 2)) * w, Math.max(...parts.map((p) => p.x + p.w / 2)) * w];
+  const [z0, z1] = [Math.min(...parts.map((p) => p.z - p.d / 2)) * d, Math.max(...parts.map((p) => p.z + p.d / 2)) * d];
+  if (Math.min(x1 - x0, z1 - z0) < 0.05) return;
+  const big = parts.reduce((m, p) => (p.w * p.d > m.w * m.d ? p : m));
+  contactShadow(shadow, (x, z) => tf(x + (x0 + x1) / 2, z + (z0 + z1) / 2), x1 - x0, z1 - z0, 0.5, big.shape === "lathe" || (big.shape === "cyl" && (big.axis ?? "y") === "y"), ground);
+}
+
+/** The shadow of the built-in robot vacuum, a disc of this radius: it drives with it. */
+export function pushRobotShadow(shadow: GeoBuffer, radius: number): void {
+  contactShadow(shadow, (x, z) => [x, z], radius * 2, radius * 2, 0.5, true);
 }
 
 /**
@@ -2589,10 +2607,12 @@ export function pushCameraModel(buf: GeoBuffer, model: "camera_wall" | "camera_c
  * and standing on y = 0, facing +z – the viewer drives it around (#645). Returns the robot's radius and height, for
  * the status light on top.
  */
-export function pushPackRobot(buf: GeoBuffer, item: PackItem, w: number, d: number, h: number): { radius: number; top: number } {
+export function pushPackRobot(buf: GeoBuffer, item: PackItem, w: number, d: number, h: number, shadow?: GeoBuffer): { radius: number; top: number } {
   const cz = packRobotCentre(item) * d;
-  const b = new Builder(buf, new LineBuffer(), (x, z) => [x, z - cz]);
+  const tf: Tf = (x, z) => [x, z - cz];
+  const b = new Builder(buf, new LineBuffer(), tf);
   packModel(b, item, Math.max(MIN_SIZE, w), Math.max(MIN_SIZE, d), Math.max(0.005, h), 0, null, packRobotPart);
+  if (shadow) partsShadow(shadow, item.parts.filter(packRobotPart), tf, w, d);
   let radius = 0;
   let top = 0;
   for (const p of fitParts(item, w, d, h)) {

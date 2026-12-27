@@ -102,6 +102,8 @@ export interface Consumer {
   power: number;
   /** A wallbox: its cable is drawn in its own colour. */
   wallbox?: boolean;
+  /** How high it hangs (m, its lowest point): the cable goes up the wall to it (#885). */
+  y?: number;
   /** Another sensor of the car's charging (house-use.ts). */
   car?: boolean;
   /** The power sensor of the circuit it hangs on (a circuit monitor's channel): its watts are inside that circuit's (#43). */

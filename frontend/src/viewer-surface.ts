@@ -14,6 +14,7 @@ export type ViewerSurface = Pick<
   | "getView"
   | "flyTo"
   | "flySaved"
+  | "savedAt"
   | "invalidate"
   | "flyIn"
   | "focus"

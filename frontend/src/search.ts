@@ -2,6 +2,7 @@
 
 import { defaultHeight, entityName, furnitureEntities, kindOf, type DeviceKind } from "./devices.ts";
 import { centroid, pointInPolygon, type Building } from "./model.ts";
+import { mountBase } from "./packs.ts";
 import type { HomeAssistant } from "./types.ts";
 import { iso } from "./text-direction.ts";
 
@@ -45,7 +46,9 @@ export function searchIndex(hass: HomeAssistant, building: Building): SearchItem
     for (const f of floor.furniture) {
       const link = links.get(f.id);
       const entity = link?.entity ?? link?.power;
-      if (entity) add(entity, f.x, f.z, Math.min(floor.height - 0.3, Math.max(0.5, f.h)));
+      // what hangs on a wall is looked at where it hangs (#885)
+      const low = mountBase(floor, f);
+      if (entity) add(entity, f.x, f.z, low > 0.05 ? low + f.h / 2 : Math.min(floor.height - 0.3, Math.max(0.5, f.h)));
     }
   }
   return out;

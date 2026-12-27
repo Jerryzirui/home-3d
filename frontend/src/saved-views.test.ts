@@ -97,8 +97,8 @@ test("the view handles home_3d.show from the style channel and draws the button 
   assert.match(src, /\(sh\) => this\.onShow\(sh\)/);
   assert.match(src, /styleIsForScreen\(msg\.screens, this\.screen\)/);
   // the camera flies (eased, from where it is), never jumps; time travel and the editor are left alone
-  assert.match(src, /this\.viewer\?\.flySaved\(v\.camera\)/);
+  assert.match(src, /this\.viewer\?\.flySaved\(v\.camera, undefined, v\.id\)/);
   assert.match(src, /if \(this\.replay \|\| this\.furnish \|\| !b \|\| !this\.viewer/);
   const viewer = readFileSync(new URL("./viewer/viewer3d.ts", import.meta.url), "utf8");
-  assert.match(viewer, /flySaved\(view: StartView, duration = 1600\)[\s\S]{0,700}this\.controls\.flyTo\([^;]*duration, true\)/);
+  assert.match(viewer, /flySaved\(view: StartView, duration = 1600, id[^)]*\)[\s\S]{0,700}this\.controls\.flyTo\([^;]*duration, true\)/);
 });

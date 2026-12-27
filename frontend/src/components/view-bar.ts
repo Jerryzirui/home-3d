@@ -54,6 +54,8 @@ export interface BarInfo {
   /** The power flow shows (null: this home has none), and which colour the floors have. */
   flows?: boolean | null;
   heat?: string;
+  /** The saved view the camera stands at, by its id. */
+  saved?: string | null;
   walk: boolean;
   /** One can walk here, once the 3D view shows. */
   walkable?: boolean;

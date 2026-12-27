@@ -110,8 +110,11 @@ export class Fp3dDimBar extends LitElement {
   protected render() {
     const v = this._held ?? this.value;
     const says = this._held === null && this.text ? this.text : `${v} %`;
+    // the handle: before the end, or in the free room between the words, which cuts it off (#885)
+    const inside = v >= INSIDE;
+    const words = html`<span>${this.label}</span><u>${inside ? nothing : html`<i></i>`}</u><b>${says}</b>`;
     return html`<div
-      class="bar ${this._held === null ? "" : "held"} ${v >= INSIDE ? "in" : ""}"
+      class="bar ${this._held === null ? "" : "held"} ${inside ? "in" : ""}"
       role="slider"
       tabindex=${this.disabled ? nothing : 0}
       aria-label=${this.about ? `${this.about}: ${this.label}` : this.label}
@@ -127,8 +130,8 @@ export class Fp3dDimBar extends LitElement {
       @pointercancel=${this.stop}
       @keydown=${this.key}
     >
-      <div class="words" aria-hidden="true"><span>${this.label}</span><b>${says}</b></div>
-      ${v > 0 ? html`<div class="fill" aria-hidden="true"><div class="words"><span>${this.label}</span><b>${says}</b></div><i></i></div>` : nothing}
+      <div class="words" aria-hidden="true">${words}</div>
+      ${v > 0 ? html`<div class="fill" aria-hidden="true"><div class="words">${words}</div>${inside ? html`<i></i>` : nothing}</div>` : nothing}
     </div>`;
   }
 
@@ -178,8 +181,8 @@ export class Fp3dDimBar extends LitElement {
         margin: 0;
         font-weight: 400;
       }
-      /* below this the handle would stand in the words */
-      :host([tile]) .bar:not(.in) .fill i {
+      /* a tile's words stand over each other: no room between them */
+      :host([tile]) .words u {
         display: none;
       }
       :host([disabled]) .bar {
@@ -192,6 +195,7 @@ export class Fp3dDimBar extends LitElement {
       }
       .words {
         display: flex;
+        min-width: 0;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
@@ -204,6 +208,13 @@ export class Fp3dDimBar extends LitElement {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+      /* all that the words leave free, and no more: a long name has none. Not the parent of what is placed in it */
+      .words u {
+        flex: 1;
+        align-self: stretch;
+        margin-inline: -6px;
+        clip-path: inset(0);
       }
       .words b {
         flex: none;
@@ -223,6 +234,9 @@ export class Fp3dDimBar extends LitElement {
       }
       :host(:dir(rtl)) .fill {
         clip-path: inset(0 0 0 calc(100% - var(--v)));
+      }
+      .bar > .words i {
+        display: none;
       }
       .fill i {
         position: absolute;

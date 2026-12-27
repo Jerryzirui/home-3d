@@ -384,6 +384,8 @@ export class Plan2dViewer implements ViewerSurface {
     if (typeof v.k === "number" && typeof v.tx === "number" && typeof v.ty === "number") this.moveView({ k: v.k, tx: v.tx, ty: v.ty });
   }
 
+  readonly savedAt = null;
+
   /** A saved view's camera (#620): the flat plan keeps its own framing (its floor and room still open). */
   flySaved(): void {}
 

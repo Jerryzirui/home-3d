@@ -1539,7 +1539,7 @@ export class Fp3dView3d extends LitElement {
     this._layers = v.layers ? { ...v.layers } : null;
     this.viewer.setAutoOrbit(0);
     this.afterPlace(place.floorId, place.roomId, () => {
-      this.viewer?.flySaved(v.camera);
+      this.viewer?.flySaved(v.camera, undefined, v.id);
       if (this.autoOrbit) setTimeout(() => this.viewer?.setAutoOrbit(0.06), 1800);
     });
   }
@@ -1843,6 +1843,7 @@ export class Fp3dView3d extends LitElement {
         // a tap beside an open sheet only closes it
         onRoomTap: (floorId, roomId) => (this._menu ? (this._menu = null) : this._zoom ? this.zoomTo(null) : this.fire("room-tap", { floorId, roomId, tap: true })),
         onFloorTap: (floorId) => this.fire("floor-tap", { floorId }),
+        onSaved: () => this.fire("saved-at", null),
         floorInfo: (floor) =>
           floor.rooms.length === 1 ? translate(this.hass, "floor_rooms_one") : translate(this.hass, "floor_rooms", { n: floor.rooms.length }),
         onBack: () => this.fire("back", {}),
@@ -5392,7 +5393,7 @@ export class Fp3dView3d extends LitElement {
           add(2, link.power);
           const circuit = f.circuit && f.circuit !== "none" ? f.circuit : undefined;
           const energy = f.energy ?? undefined;
-          consumers.push({ id, powerEntity: link.power, floorId: floor.id, x: f.x, z: f.z, power: Math.max(0, power), wallbox: energyRole(f.type) === "wallbox" || undefined, circuit, ...(f.board ? { board: f.board } : {}), ...(energy ? { energy } : {}) });
+          consumers.push({ id, powerEntity: link.power, floorId: floor.id, x: f.x, z: f.z, power: Math.max(0, power), ...(energyRole(f.type) === "wallbox" ? { wallbox: true, y: mountBase(floor, f) } : {}), circuit, ...(f.board ? { board: f.board } : {}), ...(energy ? { energy } : {}) });
         }
         // an own threshold for appliances behind a smart plug that draw a few watts on standby (null: 10 W)
         const runW = typeof f.run_w === "number" && f.run_w > 0 ? f.run_w : 10;
@@ -5545,6 +5546,7 @@ export class Fp3dView3d extends LitElement {
           x: f.x,
           z: f.z,
           y: (at.pinY ??= markerHeight(f) + mountBase(floor, f)),
+          mid: mountBase(floor, f) + f.h / 2,
           icon: f.icon ? mdiIcon(f.icon) : boiler ? mdiIcon("water-boiler") : link.entity?.startsWith("calendar.") ? mdiIcon("calendar") : iconSvg(kind ?? "switch", st),
           name: f.name || (link.entity ? entityName(hass, link.entity) : furnitureName(hass, f.type)),
           ownName: f.name || undefined,
@@ -9352,6 +9354,7 @@ export class Fp3dView3d extends LitElement {
       flow: this.flowNext(),
       flows: this.flowThere() ? this.flowsShown() : null,
       heat: this.heatChosen(),
+      saved: this.viewer?.savedAt,
       walk: !!this.walkable && !this.ro && !this.plan2d,
       walkable: !!this.walkable && !this.ro,
       walking: !!this._walk,

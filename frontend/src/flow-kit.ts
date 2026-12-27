@@ -93,7 +93,8 @@ export function flowScene(input: FlowInputs): FlowScene {
   sources(input, plan, rows, sums, at);
   const users = flowUsers(hass, b, consumers, summary, input.named, input);
   const boards = boardLists(input, plan, users, lists);
-  for (const u of users) at({ kind: "user", key: u.id, ...u }, u.floorId, u.x, 0.05, u.z, { room: u.roomId });
+  const hangs = new Map(consumers.map((c) => [c.id, c.y ?? 0]));
+  for (const u of users) at({ kind: "user", key: u.id, ...u }, u.floorId, u.x, Math.max(0.05, hangs.get(u.id) ?? 0), u.z, { room: u.roomId });
   const { pieces, exits } = dressCables(b, plan.segments, input);
   for (const board of plan.boards) at({ kind: "board", key: `board:${board.id}`, name: boardName(hass, b, board.id), floorId: board.floorId, many: plan.boards.length > 1, ...boards.get(board.id)! }, board.floorId, board.x, heightOf(board.item), board.z);
   // what runs through an inverter: in on one side, out on the other

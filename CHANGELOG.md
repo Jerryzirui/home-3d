@@ -2,6 +2,16 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.1.2 (27 December 2026)
+
+The plan format is still 10. Small repairs after 2.1.1.
+
+- **The ring of an open device stands on the device (#885):** a device whose icon is switched off had its ring in the air above it. A car charger or another device on a wall is also found at its own height.
+- **The cable goes up to the car charger (#885):** in the power flow, the cable to a charger on a wall ended on the ground below it. It now climbs the wall, and the name and watts stand at the charger.
+- **The robot vacuum's shadow drives with it (#885):** it stayed at the dock before.
+- **The handle of a brightness bar keeps off the words (#885):** at about 30 % it lay across the label.
+- **The tile of a saved view shows when that view is open (#885):** it is tinted until you move the camera or open something else.
+
 ## Home 3D 2.1.1 (27 December 2026)
 
 The plan format is still 10. Small repairs after 2.1.0.

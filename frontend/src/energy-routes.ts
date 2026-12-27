@@ -445,6 +445,12 @@ export function flowPlan(input: FlowInput): FlowPlan | null {
       out.push({ floorId: s.floorId, a: back ? s.b : s.a, b: back ? s.a : s.b, dist: s.dist, power: Math.abs(sum), kind: s.kind, mix: back ? PURE.battery : mixOf(b.id), cable: `tree:${b.id}`, to: s.members.map((m) => mine[m]!.id) });
     }
   }
+  // ---- up the wall to a car charger that hangs there (#885)
+  for (const [i, c] of consumers.entries()) {
+    if ((c.y ?? 0) < 0.3) continue;
+    const foot = out.find((s) => s.floorId === c.floorId && s.to?.length === 1 && s.to[0] === c.id && Math.hypot(s.b[0] - c.x, s.b[2] - c.z) < 0.01 && s.b[1] === CABLE_Y);
+    if (foot) out.push({ ...foot, a: foot.b, b: [c.x, c.y!, c.z], dist: foot.dist + Math.hypot(foot.b[0] - foot.a[0], foot.b[2] - foot.a[2]), power: plan.loads[i]! });
+  }
   // ---- between two boards: towards the one that needs it
   for (const b of boards) {
     const up = boards.find((x) => x.id === b.parent);

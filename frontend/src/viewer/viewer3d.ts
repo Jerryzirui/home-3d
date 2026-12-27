@@ -95,7 +95,7 @@ import { FLOOR_DEPTH, NEAR_PLANE, nearPlane } from "./depth.ts";
 import { CameraProjections, PROJECTION_LAYER, type ProjectionSurface, type ProjectorPose } from "./projection.ts";
 import type { RoleColours } from "../colour-roles.ts";
 import type { RoleMaterials } from "../role-materials.ts";
-import { MIN_SIZE, packGlowCentre, pushAwning, pushCameraModel, pushPackGlow, pushPackRobot, packShadeColor, pushPackLamp, pushPackMotion, screenRect, screenPictureSize, pushFridgeDoors, pushFurniture, pushRackLeds, setLightLook, hasOwnColours, furnitureLook, setShellDetail } from "./furniture.ts";
+import { MIN_SIZE, packGlowCentre, pushAwning, pushCameraModel, pushPackGlow, pushPackRobot, pushRobotShadow, packShadeColor, pushPackLamp, pushPackMotion, screenRect, screenPictureSize, pushFridgeDoors, pushFurniture, pushRackLeds, setLightLook, hasOwnColours, furnitureLook, setShellDetail } from "./furniture.ts";
 import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { LiveParts } from "./live-view.ts";
 import type { FxExtra, LiveFx } from "./fx-view.ts";
@@ -218,6 +218,8 @@ export interface ViewerOptions {
   onDeviceHold?: (entityId: string, x: number, y: number) => void;
   /** The device under a resting mouse (a camera drawn as a model has no pin to hover, #284); null: none any more. */
   onDeviceHover?: (entityId: string | null, x: number, y: number) => void;
+  /** The camera has come to a saved view, or has left it (`savedAt`). */
+  onSaved?: () => void;
   /** A double tap on a device or item: true when it had an own double-tap action (#6), else the view goes back. */
   onDeviceDoubleTap?: (entityId: string, x: number, y: number) => boolean;
   /**
@@ -252,6 +254,8 @@ export interface DeviceMarker {
   z: number;
   /** Height above the floor. */
   y: number;
+  /** The middle of the thing itself (m over its floor): there its ring stands while it has no pin. */
+  mid?: number;
   /** Inline SVG markup of the icon. */
   icon: string;
   name: string;
@@ -968,7 +972,7 @@ export class FloorplanViewer {
   private roofOpens: RoofOpens = "normal";
   private hideRoof = false;
   /** Robot vacuums: their info from Home Assistant, how they move, and their meshes. */
-  private robots = new Map<string, { info: RobotInfo; motion: RobotMotion; group: Group; led: MeshBasicMaterial; own: BufferGeometry[]; modelKey: string }>();
+  private robots = new Map<string, { info: RobotInfo; motion: RobotMotion; group: Group; shade: Mesh; led: MeshBasicMaterial; own: BufferGeometry[]; modelKey: string }>();
   private robotGeo: BufferGeometry | null = null;
   private robotMat: MeshBasicMaterial | null = null;
   private robotLedGeo: BufferGeometry | null = null;
@@ -7077,7 +7081,8 @@ export class FloorplanViewer {
       a.el.style.borderRadius = box ? "999px" : "";
     }
     if (at) return this.place(a.el, at);
-    const v = new Vector3(d.x, fv.floor.elevation + fv.y + d.y, d.z).project(this.camera);
+    // (without a pin it stands round the thing itself, not where the pin would hang over it, #885)
+    const v = new Vector3(d.x, fv.floor.elevation + fv.y + (d.mid ?? d.y), d.z).project(this.camera);
     const off = v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1;
     this.place(a.el, off ? null : `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`);
   }
@@ -7474,16 +7479,25 @@ export class FloorplanViewer {
     return m && packItem(m.type) ? `${m.type}|${m.w}|${m.d}|${m.h}` : "";
   }
 
-  private makeRobot(info: RobotInfo): { info: RobotInfo; motion: RobotMotion; group: Group; led: MeshBasicMaterial; own: BufferGeometry[]; modelKey: string } {
+  private makeRobot(info: RobotInfo): { info: RobotInfo; motion: RobotMotion; group: Group; shade: Mesh; led: MeshBasicMaterial; own: BufferGeometry[]; modelKey: string } {
     const motion: RobotMotion = { pos: [...info.rest] as [number, number], heading: info.restHeading, path: [], next: 0 };
     const ledMat = new MeshBasicMaterial({ color: ROBOT_LED[info.mode] });
     const modelKey = this.robotModelKey(info);
     const item = info.model ? packItem(info.model.type) : undefined;
+    // its soft shadow on the floor drives along (#885), in the material of its floor's shadows (stepRobots); no finger finds it
+    const under = new GeoBuffer();
+    const shaded = () => {
+      const shade = new Mesh(under.geometry(), ledMat);
+      shade.renderOrder = 1;
+      shade.visible = false;
+      shade.raycast = () => {};
+      return shade;
+    };
     if (info.model && item && modelKey) {
       // a pack's dock: its own robot (left out of the dock's model) drives around, with a status light on top (#645)
       const { w, d, h } = info.model;
       const buf = new GeoBuffer();
-      const { radius, top } = pushPackRobot(buf, item, w, d, h);
+      const { radius, top } = pushPackRobot(buf, item, w, d, h, under);
       const led = new GeoBuffer();
       const lw = Math.min(0.05, radius * 0.3);
       const z0 = Math.min(0.1, radius * 0.55);
@@ -7491,8 +7505,9 @@ export class FloorplanViewer {
       this.robotMat ??= new MeshBasicMaterial({ vertexColors: true });
       const own = [buf.geometry(), led.geometry()];
       const group = new Group();
-      group.add(new Mesh(own[0], this.robotMat), new Mesh(own[1], ledMat));
-      return { info, motion, group, led: ledMat, own, modelKey };
+      const shade = shaded();
+      group.add(new Mesh(own[0], this.robotMat), new Mesh(own[1], ledMat), shade);
+      return { info, motion, group, shade, led: ledMat, own: [...own, shade.geometry], modelKey };
     }
     if (!this.robotGeo) {
       const buf = new GeoBuffer();
@@ -7510,8 +7525,10 @@ export class FloorplanViewer {
       this.robotLedGeo = led.geometry();
     }
     const group = new Group();
-    group.add(new Mesh(this.robotGeo, this.robotMat!), new Mesh(this.robotLedGeo!, ledMat));
-    return { info, motion, group, led: ledMat, own: [], modelKey };
+    pushRobotShadow(under, 0.17);
+    const shade = shaded();
+    group.add(new Mesh(this.robotGeo, this.robotMat!), new Mesh(this.robotLedGeo!, ledMat), shade);
+    return { info, motion, group, shade, led: ledMat, own: [shade.geometry], modelKey };
   }
 
   /** Ceiling fans: a group with the blades for each, at its place and with its speed. */
@@ -7593,6 +7610,8 @@ export class FloorplanViewer {
       const fv = this.floorMap.get(r.info.floorId);
       if (!fv) continue;
       if (r.group.parent !== fv.group) fv.group.add(r.group);
+      r.shade.material = fv.shadowMesh.material;
+      r.shade.visible = fv.shadowMesh.visible;
       if (dt > 0) active = stepRobot(r.motion, r.info, dt) || active;
       else active ||= r.info.mode === "cleaning" || r.info.mode === "returning";
       r.group.position.set(r.motion.pos[0], 0, r.motion.pos[1]);
@@ -7705,18 +7724,27 @@ export class FloorplanViewer {
     this.controls.flyTo(view, duration);
   }
 
+  private savedGoal: { id: string; goal: OrbitView } | null = null;
+
+  /** The saved view one looks from (or flies to), by its id: until the camera goes anywhere else (#885). */
+  get savedAt(): string | null {
+    return this.savedGoal && stillFitted(this.savedGoal.goal, this.controls.goal) ? this.savedGoal.id : null;
+  }
+
   /**
    * A saved view's camera (#620): the point it looks at counts from the floor shown (as a floor's start view), its
    * distance stands back on an upright screen as a start view does; one eased flight from where the camera is, and its
    * angle applies under the 3D lock (it was saved on purpose).
    */
-  flySaved(view: StartView, duration = 1600): void {
+  flySaved(view: StartView, duration = 1600, id: string | null = null): void {
     const base = this.floorBase(this.floorId);
     const cur = this.controls.view.target;
     const t = view.target ?? { x: cur.x, y: cur.y - base, z: cur.z };
     const radius = startViewRadius(view.radius, BASE_FOV, this.camera.aspect);
     this.controls.maxRadius = Math.max(this.controls.maxRadius, radius * 1.5);
     this.controls.flyTo({ target: new Vector3(t.x, t.y + base, t.z), radius, phi: view.phi, theta: view.theta }, duration, true);
+    this.savedGoal = id ? { id, goal: this.controls.goal } : null;
+    this.options.onSaved?.();
     this.invalidate();
   }
 
@@ -7863,6 +7891,10 @@ export class FloorplanViewer {
     const roofMoving = this.placeRoof(dt);
     const cablesMoving = this.stepCables(dt);
     const robotsMoving = this.stepRobots(now);
+    if (this.savedGoal && !this.savedAt) {
+      this.savedGoal = null;
+      this.options.onSaved?.();
+    }
     // the small live effects ride on the fans' slow frames (and the tablet level's shared ones, #622)
     const extraMoving = !!this.fxExtra?.step(now, this.floorMap, this.wallMode === "cut", reduced);
     const fxMoving = !!this.fx?.step(now, this.floorMap, this.wallMode === "cut", reduced) || extraMoving;

@@ -37,7 +37,7 @@ export interface ViewPart {
   on: boolean | null;
   /** What it says beside its name, "On" or "Off" left out. */
   says?: string;
-  /** Where one is now: a floor, a style. */
+  /** Where one is now: a floor, a style, a saved view. */
   here?: boolean;
   steps: ViewStep[];
 }
@@ -153,7 +153,7 @@ export function viewParts(e: ViewEnv): ViewPart[] {
     ...go("cameras", t("cameras_short"), "camera", c.cameras),
     ...go("clean", t("bar_hide"), "eye"),
     ...go("styles", t("home_look_of"), "sliders", !c.tablet, undefined, { says: styleName(hass, c.look) }),
-    ...viewsOf(b).map((v): ViewPart => ({ id: `saved:${v.id}`, name: v.name, sign: "house", group: "view", on: null, steps: [...(c.plan2d ? [FLAT] : []), { do: "saved-view", value: v.id }] })),
+    ...viewsOf(b).map((v): ViewPart => ({ id: `saved:${v.id}`, name: v.name, sign: "house", group: "view", on: null, here: !c.plan2d && info?.saved === v.id, steps: [...(c.plan2d ? [FLAT] : []), { do: "saved-view", value: v.id }] })),
     ...(b.floors.length > 1 ? b.floors : []).map((f): ViewPart => ({ id: `floor:${f.id}`, name: f.name, sign: "layers", group: "floor", on: null, here: c.floorId === f.id, steps: [{ do: "floor", value: f.id }] })),
     ...allStyles().map((s): ViewPart => ({ id: `style:${s.id}`, name: styleName(hass, s), sign: "sliders", group: "style", on: null, here: c.look === s.id, steps: [{ do: "look", value: s.id }] })),
   ];

@@ -2242,6 +2242,7 @@ export class Floorplan3dPanel extends LitElement {
             this._holos = e.detail;
             prefs.set("holos", e.detail ? "1" : "0");
           }}
+          @saved-at=${() => this.viewBar()?.requestUpdate()}
           @cards-info=${(e: CustomEvent<{ total: number; hidden: number }>) => {
             this._cards = e.detail;
           }}
