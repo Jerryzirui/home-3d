@@ -4,18 +4,22 @@
 //   <fp3d-energy-sheet .hass .building .summary .consumers .today .over>
 //     sheet-close   energy-user (entity)   energy-today: the solar card with the day's curve and money
 
-import { css, html, LitElement, nothing } from "lit";
+import { css, html, LitElement, nothing, unsafeCSS } from "lit";
 import { defineElement } from "../define.ts";
-import type { Consumer, EnergySummary } from "../energy.ts";
+import { unreadWord } from "../board-names.ts";
+import { unreadOf, type Consumer, type EnergySummary } from "../energy.ts";
 import type { DashboardDevice } from "../energy-names.ts";
+import { tone } from "../flow-colors.ts";
 import { formatPower } from "../format-power.ts";
 import { translate, type I18nKey } from "../i18n.ts";
-import { batteryNow, batteryWord, powerSentence, powerUsers } from "../power-users.ts";
+import { batteryNow, batteryWord, powerSentence, powerUsers, type PowerKnown } from "../power-users.ts";
 import type { Building } from "../model.ts";
+import type { SourceMix } from "../power-tree.ts";
 import { frameCss, frameHead, SheetFrame } from "../sheet-frame.ts";
 import { tokens } from "../styles.ts";
 import type { HomeAssistant } from "../types.ts";
 
+const SOURCES = ["solar", "battery", "grid"] as const;
 const BOLT = html`<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>`;
 
 export class Fp3dEnergySheet extends LitElement {
@@ -24,7 +28,9 @@ export class Fp3dEnergySheet extends LitElement {
     summary: { attribute: false },
     building: { attribute: false },
     consumers: { attribute: false },
+    known: { attribute: false },
     today: { attribute: false },
+    flow: { attribute: false },
     over: { attribute: false },
     _named: { state: true },
   };
@@ -34,8 +40,12 @@ export class Fp3dEnergySheet extends LitElement {
   declare building: Building | null;
   /** What uses power in the plan (energy.ts findConsumers and the items' sensors). */
   declare consumers: readonly Consumer[];
+  /** The exact readings that the cables count with (power-balance.ts); without them the summary is all. */
+  declare known: (PowerKnown & { summary: EnergySummary }) | null;
   /** There is a card with the day's numbers. */
   declare today: boolean;
+  /** The way of the power through the house is not on the picture now (#871). */
+  declare flow: boolean;
   /** What stands over the picture (sheet-frame.ts). */
   declare over: (() => Iterable<Element | null | undefined>) | null;
 
@@ -47,8 +57,8 @@ export class Fp3dEnergySheet extends LitElement {
     this.summary = null;
     this.building = null;
     this.consumers = [];
-    this.today = false;
-    this.over = null;
+    this.today = this.flow = false;
+    this.over = this.known = null;
     this._named = null;
     new SheetFrame(this, () => this.close());
   }
@@ -73,33 +83,46 @@ export class Fp3dEnergySheet extends LitElement {
     const e = this.summary;
     const b = this.building;
     if (!hass || !e || !b) return nothing;
-    const now = powerUsers(hass, b, this.consumers, e, undefined, this._named);
+    const now = powerUsers(hass, b, this.consumers, this.known?.summary ?? e, undefined, this._named, this.known ?? {});
     const battery = batteryNow(e, !!b.energy.consumption);
     const t = (k: I18nKey, v?: Record<string, string | number>) => translate(hass, k, v);
     const watts = (w: number) => formatPower(hass, w);
     const night = (e.solar ?? 0) < 5 && hass.states["sun.sun"]?.state !== "above_horizon";
-    const tiles: { label: string; value: string; note: string; cls: string }[] = [];
+    const tiles: { label: string; value: string; note: string; cls: string; why?: string }[] = [];
     if (now.house !== null) tiles.push({ cls: "house", label: t("energy_consumption"), value: watts(now.house), note: "" });
     if (e.grid !== null) tiles.push({ cls: "grid", label: t(e.grid < 0 ? "energy_grid_export" : "energy_grid_import"), value: watts(Math.abs(e.grid)), note: "" });
     if (e.soc !== null || battery !== null)
       tiles.push({ cls: "battery", label: t("energy_battery"), value: e.soc !== null ? `${Math.round(e.soc)} %` : watts(Math.abs(battery ?? 0)), note: batteryWord(hass, battery, watts) });
     if (e.solar !== null && !night) tiles.push({ cls: "solar", label: t("energy_solar"), value: watts(e.solar), note: "" });
-    const most = Math.max(1, ...now.users.map((u) => u.watts), now.rest ?? 0);
-    const bar = (w: number) => html`<i class="bar" aria-hidden="true"><i style="width:${Math.max(1.5, (w / most) * 100).toFixed(1)}%"></i></i>`;
+    for (const u of unreadOf(e)) {
+      const had = tiles.find((x) => x.cls === u.source);
+      if (had) had.why = unreadWord(hass, u);
+      else tiles.push({ cls: u.source, label: t(u.source === "solar" ? "energy_solar" : u.source === "battery" ? "energy_battery" : "holo_grid"), value: "–", note: "", why: unreadWord(hass, u) });
+    }
+    const most = Math.max(1, ...now.users.map((u) => u.watts), now.others?.watts ?? 0, now.rest ?? 0);
+    // the bar is made of the colours of what gives the power, as the cable is
+    const paint = (m: SourceMix) => {
+      let at = 0;
+      return SOURCES.filter((x) => m[x] > 0.005).map((x) => `${tone(x)} ${(at * 100).toFixed(1)}% ${((at += m[x]) * 100).toFixed(1)}%`).join(", ");
+    };
+    const bar = (w: number, m?: SourceMix) => html`<i class="bar" aria-hidden="true"><i style="width:${Math.max(1.5, (w / most) * 100).toFixed(1)}%${m ? `;background:linear-gradient(90deg, ${paint(m)})` : ""}"></i></i>`;
     return html`<div class="box" role="dialog" tabindex="-1" aria-label=${t("power_title")}>
       ${frameHead({ icon: BOLT, on: true, name: t("power_title"), line: powerSentence(hass, e, battery), close: t("close"), onClose: () => this.close() })}
       <div class="body">
-        <dl>${tiles.map((x) => html`<div class=${x.cls}><dt>${x.label}</dt><dd>${x.value}${x.note ? html`<small>${x.note}</small>` : nothing}</dd></div>`)}</dl>
+        <dl>${tiles.map((x) => html`<div class=${x.cls}><dt>${x.label}</dt><dd>${x.value}${x.note ? html`<small>${x.note}</small>` : nothing}${x.why ? html`<small class="why">${x.why}</small>` : nothing}</dd></div>`)}</dl>
         ${now.users.length
           ? html`<h3>${t("power_users")}</h3>
               <ul>
                 ${now.users.map(
-                  (u) => html`<li><button @click=${() => this.dispatchEvent(new CustomEvent("energy-user", { detail: u.id }))}><span class="n">${u.name}${u.room ? html` <small>${u.room}</small>` : nothing}</span><b>${watts(u.watts)}</b>${bar(u.watts)}</button></li>`,
+                  (u) => html`<li><button @click=${() => this.dispatchEvent(new CustomEvent("energy-user", { detail: u.id }))}><span class="n">${u.name}${u.room ? html` <small>${u.room}</small>` : nothing}</span><b>${watts(u.watts)}</b>${bar(u.watts, u.mix)}</button></li>`,
                 )}
-                ${now.rest !== null ? html`<li class="rest"><span class="n">${t("power_rest")}</span><b>${watts(now.rest)}</b>${bar(now.rest)}</li>` : nothing}
+                ${now.others ? html`<li class="rest"><span class="n">${t("power_rest", { n: now.others.n })}</span><b>${watts(now.others.watts)}</b>${bar(now.others.watts, now.others.mix)}</li>` : nothing}
+                ${now.rest !== null ? html`<li class="rest"><span class="n">${t("flow_unmeasured")}</span><b>${watts(now.rest)}</b>${bar(now.rest)}</li>` : nothing}
               </ul>`
           : html`<p>${t("power_users_none")}</p>`}
         ${now.car >= 5 ? html`<p class="car"><span>${t("holo_wallbox")}<small>${t("power_apart")}</small></span><b>${watts(now.car)}</b></p>` : nothing}
+        ${now.users.length ? html`<p>${t("flow_colors")}</p>` : nothing}
+        ${this.flow ? html`<button class="today" @click=${() => this.dispatchEvent(new CustomEvent("energy-flow"))}>${t("flow_show")}</button>` : nothing}
         ${this.today ? html`<button class="today" @click=${() => this.dispatchEvent(new CustomEvent("energy-today"))}>${t("power_today")}</button>` : nothing}
       </div>
     </div>`;
@@ -135,13 +158,13 @@ export class Fp3dEnergySheet extends LitElement {
         grid-column: 1 / -1;
       }
       .grid {
-        --tone: var(--fp3d-danger);
+        --tone: ${unsafeCSS(tone("grid"))};
       }
       .battery {
-        --tone: var(--fp3d-success);
+        --tone: ${unsafeCSS(tone("battery"))};
       }
       .solar {
-        --tone: var(--fp3d-warm);
+        --tone: ${unsafeCSS(tone("solar"))};
       }
       dt {
         display: flex;
@@ -172,6 +195,9 @@ export class Fp3dEnergySheet extends LitElement {
         white-space: nowrap;
         font: 500 0.9375rem var(--fp3d-font);
         color: var(--fp3d-muted);
+      }
+      dd .why {
+        white-space: normal;
       }
       h3 {
         margin: 6px 0 -4px;

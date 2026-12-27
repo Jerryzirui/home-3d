@@ -23,13 +23,14 @@ import { packsVersion as libPacksVersion } from "../../packs.ts";
 import { setCameraLook } from "../../camera-models.ts";
 import { linkCameraModel } from "../../furniture-links.ts";
 import { furnitureName } from "../../furniture-names.ts";
-import { furnitureSize, isElectric, isKitType, isRobotMower, isRobotVacuum, packItem, packItemName, packName, packType, type FurniturePack } from "../../packs.ts";
+import { energyRole, furnitureSize, isElectric, isKitType, isRobotMower, isRobotVacuum, packItem, packItemName, packName, packType, type FurniturePack } from "../../packs.ts";
 import { CUSTOM_PACK_ID, customItems, type CustomItem } from "../../custom-items.ts";
 import { KIT_LIST } from "../../kits/kit-list.ts";
 import { loadKits } from "../../load-kits.ts";
 import { MAX_MOUNT_Y, round, isEnergyDevice, EN_HASS, type PlaceTarget } from "./helpers.ts";
 import type { Fp3dEditor } from "../editor.ts";
-import { need, loadItemPicker, loadLibrary, loadPackBrowser } from "./lazy.ts";
+import { boardsOf } from "../../boards.ts";
+import { boardsChunk, loadBoards, need, loadItemPicker, loadLibrary, loadPackBrowser } from "./lazy.ts";
 import { itemShown } from "../../show-when.ts";
 import { rememberFromPin } from "./from-pin.ts";
 import { iso } from "../../text-direction.ts";
@@ -416,6 +417,12 @@ export class FurniturePart {
     }
     if (!(await this.confirmFixedDelete("furniture", id))) return;
     const f = this.furnitureItem;
+    // a board hands on what hangs on it (#871)
+    if (f && energyRole(f.type) === "meter" && boardsOf(this._doc).some((b) => b.id === id)) {
+      await loadBoards();
+      this._furnitureId = null;
+      return boardsChunk()!.deleteBoard(this, id);
+    }
     this.change((_, floor) => (floor.furniture = floor.furniture.filter((f) => f.id !== id)));
     this._furnitureId = null;
     if (f) this.sayChange("note_deleted", undefined, { name: this.itemTitle(f) });

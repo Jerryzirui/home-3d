@@ -213,7 +213,7 @@ export class OutdoorPart {
         (g) => html`<div class="fp3d-row fp3d-dev-row ${hidden.has(g.primary) ? "fp3d-dev-hidden" : ""}">
           <button class="fp3d-dev-name ${placed.has(g.primary) ? "" : "fp3d-muted"}" ?disabled=${!placed.has(g.primary)} @click=${() => this.selectItem("device", g.primary)}>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d=${iconPath(kindOf(g.primary)!)} />
+              <path d=${iconPath(kindOf(g.primary)!, hass.states[g.primary])} />
             </svg>
             <span>${entityName(hass, g.primary, areaName)}</span>
           </button>

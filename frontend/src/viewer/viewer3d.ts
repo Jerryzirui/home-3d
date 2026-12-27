@@ -53,6 +53,7 @@ import {
   RGBAFormat,
   DynamicDrawUsage,
   BufferGeometry as Geometry,
+  ShaderMaterial,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -99,13 +100,16 @@ import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { LiveParts } from "./live-view.ts";
 import type { FxExtra, LiveFx } from "./fx-view.ts";
 import type { SurfaceFx } from "./surface-fx.ts";
+import type { FlowCables } from "./flow-cables.ts";
+import type { CableLine } from "./flow-style.ts";
+import type { SourceMix } from "../power-tree.ts";
 import { usesSurfacePatterns } from "../surface-materials.ts";
 import { spinEase, type FxSpec } from "../live-fx.ts";
 import type { GlowTint } from "../live-parts.ts";
 
 /** three.js classes lent to the fun packs' bundle (so it carries no copy of three.js). */
 // run 26 speed: RingGeometry, CircleGeometry and BufferAttribute for the live effects (fx-view.ts, a lazy chunk of the main bundle)
-export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, PlaneGeometry, BufferGeometry: Geometry, Float32BufferAttribute, BufferAttribute, RingGeometry, CircleGeometry, DoubleSide, AdditiveBlending, RepeatWrapping };
+export const funLib = { Group, Mesh, MeshBasicMaterial, CanvasTexture, Color, PlaneGeometry, BufferGeometry: Geometry, Float32BufferAttribute, BufferAttribute, RingGeometry, CircleGeometry, DoubleSide, AdditiveBlending, RepeatWrapping, ShaderMaterial, Vector2, Vector3 };
 
 export type { PipeTube };
 import { heatFront, groundUnder, isCooktopZone, mountBase, neighbourPieces, packItem, packMotion, packsVersion, setPacks, setPlanRecipes, type FurniturePack, type PlanRecipe } from "../packs.ts";
@@ -147,7 +151,7 @@ import { buildLightSurface, lightSurfaceSteps, relight, roomIndexAt, type GlowCa
 import { outlineOfHead, rectInside } from "../geometry/window-shape.ts";
 import { meanHeight } from "./shaped-window.ts";
 import { buildOpeningParts, CLOSED, lightCover, type OpeningState } from "./openings.ts";
-import { circlePath, cleaningPath, crossesOutline, stepRobot, type RobotInfo, type RobotMotion } from "./robot.ts";
+import { circlePath, cleaningPath, crossesOutline, freeWay, roundTrip, stepRobot, type RobotInfo, type RobotMotion } from "./robot.ts";
 import { decorDelay, lowEndDevice, petDelay } from "./pace.ts";
 import type { RestKit } from "./rest-pace.ts";
 import { flowSpeed } from "./flow-style.ts";
@@ -256,6 +260,8 @@ export interface DeviceMarker {
   active: boolean;
   /** A motion, occupancy or presence sensor: while active its pin sends out waves instead of glowing like a lamp (#648). */
   sense?: boolean;
+  /** A safety sensor that has gone off (water, smoke, gas): its pin is red. */
+  danger?: boolean;
   /** The text shows on the floor as well (a marker set to "always"); otherwise only in its room or while active. */
   full?: boolean;
   unavailable: boolean;
@@ -377,10 +383,16 @@ export interface FlowPiece {
   color: [number, number, number];
   /** Width against a cable's (1; a module's pipe may be wider). */
   width?: number;
-  /** An energy cable's thickness from its power (times width): changing it moves the edges, the cable stays the same one. */
-  thick?: number;
-  /** A cable fed by several sources: its light dots in each source's colour for that share of the dots (none: the cable's colour). */
-  dots?: { color: [number, number, number]; share: number }[];
+  /** A cable of the power flow (#871): where its power comes from. Its own layer draws it (flow-cables.ts); the lines without it glow as a module's. */
+  mix?: SourceMix;
+  /** Its place beside other cables, whether it joins two boards, where it fades and where it goes on on another floor (flow-cables.ts). */
+  oa?: readonly [number, number];
+  ob?: readonly [number, number];
+  feed?: boolean;
+  sa?: number;
+  sb?: number;
+  ja?: { floorId: string; y: number };
+  jb?: { floorId: string; y: number };
   /** A module's pipe: solid in its colour with a dark edge (readable on bright floors), a soft light running along it. */
   pipe?: boolean;
   /** Shown only in the house view (hidden while a floor is opened). */
@@ -510,6 +522,18 @@ const BELOW_OPACITY = 0.22;
 /** Time constant of the floor animation (ms); about 700 ms until settled. */
 /** The roof's opacity when fully shown (a touch of see-through); it then sits right on its walls. */
 const ROOF_OPACITY = 0.94;
+/** What is left of it while the power flow shows. */
+const FLOW_ROOF = 0.4;
+/** How much of the surfaces and of their lines is left then: more than around an open room, for they say where a cable ends. */
+const FLOW_KEEP = 0.55;
+const FLOW_EDGE = 0.8;
+/** The light of the working solar panels then: seen, and not brighter than the cables. */
+const FLOW_PANELS = 0.5;
+/** The same on real materials: a haze over them hides more than it helps. */
+const FLOW_REAL = { keep: 0.8, colour: 0.7 };
+const ROOM_EDGE = 0.1;
+/** No room at all, for the quiet around an open one: everything is far from it. */
+const NOWHERE: FieldRoom = { ground: { parts: [], walls: [] }, front: 0 };
 const FLOOR_TAU = 140;
 /** How far beside a floor opening a lamp above still shines down through it (m). */
 const REACH_DOWN = 1.5;
@@ -825,7 +849,7 @@ export class FloorplanViewer {
   private groundTexture: CanvasTexture | null = null;
   private devices: DeviceMarker[] = [];
   /** Device markers with the last written fields, so unchanged fields are not written again. */
-  private readonly devicePins = new Map<string, { el: HTMLButtonElement; icon: string; text: string; watt: string; label: string; active: boolean; sense: boolean; unavailable: boolean; glow: string; caption: string; health: string }>();
+  private readonly devicePins = new Map<string, { el: HTMLButtonElement; icon: string; text: string; watt: string; label: string; active: boolean; sense: boolean; danger: boolean; unavailable: boolean; glow: string; caption: string; health: string }>();
   private readonly ground: Mesh;
   private floors: FloorView[] = [];
   private building: Building | null = null;
@@ -932,13 +956,14 @@ export class FloorplanViewer {
     cheekDirs: Vec2[];
   } | null = null;
   /** The hologram's anchor: a point on the solar field (building coordinates) and the field's normal. */
-  private anchors: { p: [number, number, number]; floorId: string; size: number; roof: boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number; plan?: boolean; calm?: boolean }[] = [];
+  private anchors: { p: [number, number, number]; floorId: string; size: number; roof: boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number; plan?: boolean; calm?: boolean; lane?: readonly [number, number] }[] = [];
   /** Told where the anchor lies on screen after every frame, how large the hologram should be and whether its front faces the camera. */
   private anchorCb: ((index: number, x: number, y: number, visible: boolean, scale: number) => void) | null = null;
   /** Energy: production level (0..1) per solar field; the overlays animate while any is above zero. */
   private solarLevels = new Map<string, number>();
   private solarActive = false;
   private roofO = 0;
+  private roofGhost = 1;
   /** The roof stays put while the camera comes close (no lift, no fade): the editor's roof tool, or a choice of the viewer. */
   private roofOpens: RoofOpens = "normal";
   private hideRoof = false;
@@ -1405,6 +1430,7 @@ export class FloorplanViewer {
     if (this.realism.active) this.realism.realize(this.scene, !!this.realPlan(), this.renderer);
     // the items' glass is a layer of its own: there before the first frame, or that frame waits for its shader
     for (const fv of this.floors) this.syncGlass(fv);
+    this.quietFromStart();
     // a material at a time, each slice a task of its own (run 6 speed), and every program's first use read before the
     // first frame needs it
     this.warmJob?.cancel();
@@ -1418,6 +1444,15 @@ export class FloorplanViewer {
       this.aheadSoon();
     });
     this.warming = warm;
+  }
+
+  /** The power flow was on before the first picture (#871): that one is quiet already, not seconds later when the programs for it are there too. */
+  private quietFromStart(): void {
+    if (!this.allQuiet || this.focus3d.on || this.renderer.info.render.frame) return;
+    this.focusWay = null;
+    this.focus3d.shared.uFocus.value = 1;
+    this.soft = 1;
+    this.focusOn(true);
   }
 
   /** What the canvas is called for a screen reader (#195); set by the host, which knows the language and the room list. */
@@ -1645,7 +1680,7 @@ export class FloorplanViewer {
   private caps: Mesh | null = null;
   /** The room in the light, with its walls and which of them stand before it now; `way`: how far the light has gone to it, from what to what, since when. */
   private focusRoom: (FieldRoom & { id: string; floorId: string; outdoor: boolean; top: number; b: Building; geo: FloorView["geo"] | null }) | null = null;
-  private focusWay: { from: number; to: number; mix: number; only0: number; only1: number; start: number; ms: number } | null = null;
+  private focusWay: { soft0: number; soft1: number; from: number; to: number; mix: number; only0: number; only1: number; start: number; ms: number } | null = null;
   /** The programs with the focus in them, compiled ahead for this look (`ready` once the GPU has them). */
   private focusWarm: { key: string; ready: boolean; renderer: WebGLRenderer; job: { done: Promise<void>; cancel(): void } } | null = null;
   private focusUrgent = false;
@@ -1670,10 +1705,20 @@ export class FloorplanViewer {
     const fv = this.roomId === null || this.furnish ? undefined : this.floors.find((f) => zonesOf(f.floor).some((r) => r.id === this.roomId));
     const room = fv && zonesOf(fv.floor).find((r) => r.id === this.roomId);
     if (!fv || !room || !this.building) {
-      if (!this.focusRoom) return;
+      const left = this.focusRoom;
       this.focusRoom = null;
-      this.capRoom();
-      this.focusTo(0);
+      if (left) this.capRoom();
+      if (this.flowQuiet) {
+        if (this.allQuiet) return;
+        this.allQuiet = true;
+        this.showField(left && u.uFocus.value > 0.05 ? left : NOWHERE, NOWHERE);
+        this.warmFocus();
+        this.focusTo(1);
+        if (this.warming && !this.renderer.info.render.frame) this.warm();
+      } else if (left || this.allQuiet) {
+        this.allQuiet = false;
+        this.focusTo(0);
+      }
       return;
     }
     const was = this.focusRoom;
@@ -1685,7 +1730,8 @@ export class FloorplanViewer {
     this.focusRoom = { id: room.id, floorId: fv.floor.id, outdoor: !!room.outdoor, top: room.ceiling_height ?? 0, b: this.building, geo, ground, front };
     this.capRoom();
     // from room to room on one floor the light glides over; else it comes up where it is needed
-    this.showField(was?.floorId === fv.floor.id && u.uFocus.value > 0.05 && was.id !== room.id ? was : this.focusRoom);
+    this.showField(u.uFocus.value <= 0.05 ? this.focusRoom : this.allQuiet ? NOWHERE : was?.floorId === fv.floor.id && was.id !== room.id ? was : this.focusRoom);
+    this.allQuiet = false;
     this.warmFocus();
     this.focusTo(1);
   }
@@ -1710,25 +1756,29 @@ export class FloorplanViewer {
     return [target.x + radius * Math.sin(phi) * Math.sin(theta), target.z + radius * Math.sin(phi) * Math.cos(theta)];
   }
 
-  /** The picture of the open room as it is, on its way from how `from` shows it. */
-  private showField(from: FieldRoom): void {
+  /** No room is in the light: the whole house is quiet (the power flow). */
+  private allQuiet = false;
+
+  /** The picture of the open room (or of none) as it is, on its way from how `from` shows it. */
+  private showField(from: FieldRoom, to: FieldRoom = this.focusRoom!): void {
     const u = this.focus3d.shared;
     const field = (this.roomField ??= new RoomField());
-    field.write(from, this.focusRoom!);
+    field.write(from, to);
     const { x0, z0, w, d } = field.box;
     u.uFMap.value = field.texture;
     u.uFBox.value.set(x0, z0, 1 / w, 1 / d);
-    u.uFMix.value = from === this.focusRoom ? 1 : 0;
+    u.uFMix.value = from === to ? 1 : 0;
   }
 
   /** "Room on its own": a room without its neighbours. A garden always keeps the house beside it, or it is a strip in the dark. */
   private get alone(): number {
-    return this.solo && !this.focusRoom?.outdoor ? 1 : 0;
+    return this.solo && this.focusRoom && !this.focusRoom.outdoor ? 1 : 0;
   }
 
   private focusTo(to: number, ms = FOCUS_MS): void {
     const u = this.focus3d.shared;
-    this.focusWay = { from: u.uFocus.value, to, ms, mix: u.uFMix.value, only0: to && !u.uFocus.value ? this.alone : u.uFOnly.value, only1: to ? this.alone : u.uFOnly.value, start: 0 };
+    const soft1 = to ? Number(this.allQuiet) : this.soft;
+    this.focusWay = { soft0: to && !u.uFocus.value ? soft1 : this.soft, soft1, from: u.uFocus.value, to, ms, mix: u.uFMix.value, only0: to && !u.uFocus.value ? this.alone : u.uFOnly.value, only1: to ? this.alone : u.uFOnly.value, start: 0 };
     this.invalidate();
   }
 
@@ -1759,12 +1809,14 @@ export class FloorplanViewer {
     // (they lie in the walls until these are half gone)
     if (this.caps) this.caps.visible = u.shared.uFocus.value > 0.5;
     u.shared.uFMix.value = way.mix + (1 - way.mix) * k;
+    this.soft = way.soft0 + (way.soft1 - way.soft0) * k;
+    this.soften();
     u.shared.uFOnly.value = way.only0 + (way.only1 - way.only0) * k;
     if (t < 1) return true;
     this.focusWay = null;
     if (!way.to) this.focusOn(false);
     // there: the picture is of this room alone again
-    else if (this.focusRoom) this.showField(this.focusRoom);
+    else if (this.focusRoom || this.allQuiet) this.showField(this.focusRoom ?? NOWHERE, this.focusRoom ?? NOWHERE);
     return false;
   }
 
@@ -1799,6 +1851,22 @@ export class FloorplanViewer {
     this.focus3d.shared.uFHaze.value.set(...look.haze);
     this.quietClear = -1;
     this.focus3d.shared.uFLook.value.set(look.keep, look.colour, look.lift);
+    this.roomKeep = look.keep;
+    this.roomColour = look.colour;
+    this.flowLook = look.flow ?? { keep: FLOW_KEEP, colour: look.colour };
+    this.soften();
+  }
+
+  /** How much more of the house the power flow leaves than an open room does (0..1, on its way between the two). */
+  private soft = 0;
+  private roomKeep = 0.3;
+  private roomColour = 0.4;
+  private flowLook = { keep: FLOW_KEEP, colour: 0.4 };
+  private soften(): void {
+    const u = this.focus3d.shared;
+    u.uFLook.value.x = this.roomKeep + (this.flowLook.keep - this.roomKeep) * this.soft;
+    u.uFLook.value.y = this.roomColour + (this.flowLook.colour - this.roomColour) * this.soft;
+    u.uFEdge.value = ROOM_EDGE + (FLOW_EDGE - ROOM_EDGE) * this.soft;
   }
 
   /**
@@ -1821,17 +1889,18 @@ export class FloorplanViewer {
       const turn = () => own.forEach((m) => (m.side = m.side === BackSide ? FrontSide : BackSide));
       return own.length ? (turn(), turn) : null;
     };
-    const focus: Dress = () => ((u.on = true), () => void (u.on = false));
-    const lit = (other: Dress): Dress => (mats) => {
+    // the other of the two: with the light on a room, or (the power flow was on from the start) without it
+    const turn: Dress = () => ((u.on = !u.on), () => void (u.on = !u.on));
+    const both = (other: Dress): Dress => (mats) => {
       const undo = other(mats);
-      return undo && ((u.on = true), () => ((u.on = false), undo()));
+      return undo && ((u.on = !u.on), () => ((u.on = !u.on), undo()));
     };
-    return [focus, fade, pit, lit(fade), lit(pit)];
+    return [turn, fade, pit, both(fade), both(pit)];
   }
 
   /** The programs of an open floor and room compile in slices, once the first picture stands and the page is idle; at once when a floor opens before that. */
   private warmFocus(urgent = true): void {
-    if (this.focus3d.on || this.disposed || !this.floors.length) return;
+    if (this.disposed || !this.floors.length) return;
     if (urgent) this.focusUrgent = true;
     const key = `${this.styleKey}|${this.themeUniform.zoom!.mode}|${this.lowQuality}`;
     if (this.focusWarm?.key === key && this.focusWarm.renderer === this.renderer) return;
@@ -1862,7 +1931,7 @@ export class FloorplanViewer {
       return { haze: pale ? screenColour(p.light) : dark, keep: 0.3, colour: 0.4, lift: pale ? 1 : 0.8 };
     }
     const dim = Math.max(night, this.style.dim ?? 0);
-    if (this.shownNatural()) return { haze: mix("#e6e2da", "#15120f", dim), keep: 0.3, colour: 0.35, lift: 1 - 0.25 * dim };
+    if (this.shownNatural()) return { haze: mix("#e6e2da", "#15120f", dim), keep: 0.3, colour: 0.35, lift: 1 - 0.25 * dim, flow: FLOW_REAL };
     if (base === "neon") return { haze: screenColour("#070b17"), keep: 0.3, colour: 0.4, lift: 0.75 };
     if (base === "blueprint") return { haze: screenColour("#0b2349"), keep: 0.3, colour: 0.3, lift: 0.85 };
     if (base === "day") return { haze: screenColour("#dfe7f0"), keep: 0.3, colour: 0.45, lift: 1 };
@@ -1870,7 +1939,7 @@ export class FloorplanViewer {
     const sky = this.weather?.sky;
     const grey = sky ? Math.min(1, Math.max(0, (205 - (sky[0] + sky[1] + sky[2]) / 3) / 60)) : 0;
     const dusk = Math.max(night, 0.8 * grey);
-    return { haze: mix("#d5dde3", "#0d121b", dusk), keep: 0.3, colour: 0.35, lift: 1 - 0.25 * dusk };
+    return { haze: mix("#d5dde3", "#0d121b", dusk), keep: 0.3, colour: 0.35, lift: 1 - 0.25 * dusk, flow: FLOW_REAL };
   }
 
   /** "Room on its own" (#500): the open room without the rest of the house. The house stays built, it is only not drawn. */
@@ -1958,7 +2027,7 @@ export class FloorplanViewer {
       seen.add(d.id);
       let pin = this.devicePins.get(d.id);
       if (!pin) {
-        pin = { el: this.makeDevicePin(d.id), icon: "", text: "", watt: "", label: "", active: false, sense: false, unavailable: false, glow: "", caption: "", health: "" };
+        pin = { el: this.makeDevicePin(d.id), icon: "", text: "", watt: "", label: "", active: false, sense: false, danger: false, unavailable: false, glow: "", caption: "", health: "" };
         this.devicePins.set(d.id, pin);
         this.labels.append(pin.el);
       }
@@ -1996,6 +2065,11 @@ export class FloorplanViewer {
       if (pin.sense !== sense) {
         pin.sense = sense;
         el.classList.toggle("fp3d-dev-sense", sense);
+      }
+      const danger = !!d.danger;
+      if (pin.danger !== danger) {
+        pin.danger = danger;
+        el.classList.toggle("fp3d-dev-danger", danger);
       }
       if (pin.unavailable !== d.unavailable) {
         pin.unavailable = d.unavailable;
@@ -2075,7 +2149,7 @@ export class FloorplanViewer {
    * The holograms' anchors: points on the solar fields with their normals (they ride up with the roof and
    * show in the house view only), and points over devices (shown on their floor as well).
    */
-  setAnchors(anchors: { p: [number, number, number]; floorId: string; size: number; roof: boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number; plan?: boolean; calm?: boolean }[]): void {
+  setAnchors(anchors: { p: [number, number, number]; floorId: string; size: number; roof: boolean; views: "house" | "all" | "floor"; room?: string | null; near?: number; plan?: boolean; calm?: boolean; lane?: readonly [number, number] }[]): void {
     this.anchors = anchors;
     this.labelsDirty = true;
     this.invalidate();
@@ -2180,8 +2254,41 @@ export class FloorplanViewer {
       next.set(key, { speed, offset: prev ? now * (prev.speed - speed) + prev.offset : 0 });
     }
     this.flowPhase = next;
-    this.flowActive = flows.some((f) => f.power > 0.5);
+    // nobody wants moving light: the cables stand still, and no frame is drawn for them (a module's lines go on as before)
+    this.flowActive = flows.some((f) => f.power > 0.5 && !(f.mix && (f.power < 5 || this.motionQuery?.matches)));
     for (const fv of this.floors) this.buildFlows(fv);
+    this.setCables();
+    this.invalidate();
+  }
+
+  /** The power flow (#871): its cables' layer, lent by the 3D view from a lazy chunk once the flow is switched on. */
+  private cables: FlowCables | null = null;
+  attachFlowCables(cables: FlowCables): void {
+    this.cables ??= cables;
+    this.setCables();
+    this.invalidate();
+  }
+
+  private setCables(): void {
+    this.cables?.set(this.flows.flatMap((f) => (f.mix ? [{ ...f, mix: f.mix, ...(this.flowPhase.get(flowKey(f)) ?? { speed: 0, offset: 0 }) }] : [])));
+  }
+
+  /** Where the cables run on the picture (px): the labels keep off them. */
+  flowLines(): CableLine[] {
+    return this.cables?.lines(this.camera, this.size.w, this.size.h) ?? [];
+  }
+
+  private stepCables(dt: number): boolean {
+    const { w, h } = this.size;
+    return !!this.cables?.step(dt, this.flowSeconds(), !!this.motionQuery?.matches, this.floorMap, { w, h, ratio: this.renderer.getPixelRatio(), pxPerMetre: h / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.controls.view.radius), theta: this.controls.view.theta, phi: this.controls.view.phi });
+  }
+
+  /** While the power flow shows the house steps back: as quiet as what lies around an open room (#806), and a roof one sees through. */
+  private flowQuiet = false;
+  setFlowQuiet(on: boolean): void {
+    if (on === this.flowQuiet) return;
+    this.flowQuiet = on;
+    this.aimFocus();
     this.invalidate();
   }
 
@@ -3720,6 +3827,7 @@ export class FloorplanViewer {
     this.nextRenderer = null;
     cancelAnimationFrame(this.frame);
     this.rest?.stop();
+    this.cables?.dispose();
     clearTimeout(this.flowTimer);
     clearTimeout(this.effectTimer);
     clearTimeout(this.robotTimer);
@@ -5023,6 +5131,7 @@ export class FloorplanViewer {
     const faces = new Map(roofFaces(this.building!).map((f) => [f.key, f]));
     const fields = this.building!.settings.roof?.solar ?? [];
     const live = solarLiveMaterial(this.flowTime);
+    live.userData.fp3dFocus = true;
     const lives: SolarLive[] = [];
     const group = new Group();
     const solid = themed(new MeshBasicMaterial({ vertexColors: true, transparent: true, side: DoubleSide }), this.themeUniform);
@@ -5138,6 +5247,11 @@ export class FloorplanViewer {
     const before = this.roofO;
     this.roofO += (target - this.roofO) * k;
     if (Math.abs(target - this.roofO) < 0.004) this.roofO = target;
+    // the power flow looks through it, where it is
+    const ghost = this.flowQuiet ? FLOW_ROOF : 1;
+    const ghosting = Math.abs(ghost - this.roofGhost) > 0.004;
+    this.roofGhost = ghosting ? this.roofGhost + (ghost - this.roofGhost) * k : ghost;
+    const seen = this.roofO * this.roofGhost;
     roof.group.visible = this.roofO > 0.02;
     // each part rides on its floor (pulled apart or stacked), lifted while it fades in or out
     for (const part of roof.parts) {
@@ -5173,13 +5287,14 @@ export class FloorplanViewer {
       w.win.position.y = fv.floor.elevation + fv.y;
       w.win.visible = fv.group.visible && fv.o > 0.5 && this.wallMode !== "cut";
     }
-    roof.solid.opacity = this.roofO;
-    roof.solid.depthWrite = this.roofO > 0.9;
-    roof.lines.opacity = this.roofO;
-    roof.glass.opacity = this.roofO * 0.28;
-    roof.roofWinGlass.opacity = this.roofO * 0.35;
-    roof.live.opacity = this.roofO;
-    return this.roofO !== before && this.roofO !== target;
+    roof.solid.opacity = seen;
+    roof.solid.depthWrite = seen > 0.9;
+    roof.lines.opacity = seen;
+    roof.glass.opacity = seen * 0.28;
+    roof.roofWinGlass.opacity = seen * 0.35;
+    // working panels stay lit: the sun's cables begin on them
+    roof.live.opacity = this.roofO * (this.flowQuiet ? FLOW_PANELS : 1);
+    return ghosting || (this.roofO !== before && this.roofO !== target);
   }
 
   /**
@@ -6203,11 +6318,11 @@ export class FloorplanViewer {
     return (performance.now() - this.flowStart) / 1000;
   }
 
-  /** Energy cables of a floor as flat glowing ribbons (vertical pieces as two crossed ribbons). */
+  /** A module's lines on a floor as flat glowing ribbons (vertical pieces as two crossed ribbons). */
   private buildFlows(fv: FloorView): void {
     this.buildPipeLines(fv);
     const layout = this.flows
-      .filter((f) => f.floorId === fv.floor.id && !f.pipe)
+      .filter((f) => f.floorId === fv.floor.id && !f.pipe && !f.mix)
       .map(flowKey)
       .join(";");
     const p: number[] = [];
@@ -6215,19 +6330,11 @@ export class FloorplanViewer {
     const uv: number[] = [];
     const sp: number[] = [];
     const off: number[] = [];
-    // the dots' colours, up to three: rgb + where its share ends, rgb + where its share ends, rgb
-    const d1: number[] = [];
-    const d2: number[] = [];
-    const d3: number[] = [];
     for (const f of this.flows) {
-      if (f.floorId !== fv.floor.id || f.pipe) continue;
+      if (f.floorId !== fv.floor.id || f.pipe || f.mix) continue;
       const phase = this.flowPhase.get(flowKey(f)) ?? { speed: flowSpeed(f.power), offset: 0 };
       const level = f.power > 0.5 ? Math.min(1, 0.5 + f.power / 2500) : 0.22;
       const col = f.color.map((v) => v * level);
-      const dots = f.dots?.length ? f.dots : [{ color: f.color, share: 1 }];
-      const dc = [0, 1, 2].map((i) => dots[Math.min(i, dots.length - 1)].color.map((v) => v * level));
-      const end1 = dots.length > 1 ? dots[0].share : 1;
-      const end2 = dots.length > 2 ? end1 + dots[1].share : 1;
       const len = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1], f.b[2] - f.a[2]);
       if (len < 1e-4) continue;
       const dir = [(f.b[0] - f.a[0]) / len, (f.b[1] - f.a[1]) / len, (f.b[2] - f.a[2]) / len];
@@ -6246,7 +6353,7 @@ export class FloorplanViewer {
           ];
       for (const [width, strength] of layers) {
         for (const n of sides) {
-          const h = (width * (f.width ?? 1) * (f.thick ?? 1)) / 2;
+          const h = (width * (f.width ?? 1)) / 2;
           const v = (q: number[], k: number) => [q[0] + n[0] * h * k, q[1] + n[1] * h * k, q[2] + n[2] * h * k];
           const quad = [
             [v(f.a, -1), f.dist, 0],
@@ -6261,9 +6368,6 @@ export class FloorplanViewer {
             uv.push(u, w);
             sp.push(phase.speed);
             off.push(phase.offset);
-            d1.push(dc[0][0] * strength, dc[0][1] * strength, dc[0][2] * strength, end1);
-            d2.push(dc[1][0] * strength, dc[1][1] * strength, dc[1][2] * strength, end2);
-            d3.push(dc[2][0] * strength, dc[2][1] * strength, dc[2][2] * strength);
           }
         }
       }
@@ -6276,9 +6380,6 @@ export class FloorplanViewer {
         ["color", c],
         ["flowSpeed", sp],
         ["flowOffset", off],
-        ["flowDot1", d1],
-        ["flowDot2", d2],
-        ["flowDot3", d3],
       ] as const) {
         const attr = old.getAttribute(name) as Float32BufferAttribute;
         (attr.array as Float32Array).set(data);
@@ -6294,9 +6395,6 @@ export class FloorplanViewer {
     g.setAttribute("uv", new Float32BufferAttribute(uv, 2));
     g.setAttribute("flowSpeed", new Float32BufferAttribute(sp, 1));
     g.setAttribute("flowOffset", new Float32BufferAttribute(off, 1));
-    g.setAttribute("flowDot1", new Float32BufferAttribute(d1, 4));
-    g.setAttribute("flowDot2", new Float32BufferAttribute(d2, 4));
-    g.setAttribute("flowDot3", new Float32BufferAttribute(d3, 3));
     fv.flowMesh.geometry.dispose();
     fv.flowMesh.geometry = g;
     fv.flowMesh.visible = p.length > 0;
@@ -6593,9 +6691,18 @@ export class FloorplanViewer {
     const roof = this.floorId === null && this.floors.length > 1 && this.roof && this.roofO > ROOF_OPACITY * 0.6 ? this.roof : null;
     const tiles = new Map(roof?.parts.flatMap((p) => p.group.children.filter((c): c is Mesh => c instanceof Mesh && c.material === roof.solid).map((c) => [c as unknown, p.floorId] as const)) ?? []);
     if (tiles.size) meshes.push(...([...tiles.keys()] as Mesh[]));
+    // a robot vacuum answers wherever it drives, not at its dock alone (#871)
+    const bots = new Map([...this.robots].flatMap(([id, r]) => (floors.some((f) => f.group === r.group.parent) ? r.group.children.map((c) => [c as unknown, id] as const) : [])));
+    if (bots.size) meshes.push(...([...bots.keys()] as Mesh[]));
     for (const hit of ray.intersectObjects(meshes, false)) {
       const under = tiles.get(hit.object);
       if (under) return { floorId: under, roomId: null };
+      const bot = bots.get(hit.object);
+      if (bot) {
+        const entity = this.pickFurniture.get(bot);
+        if (entity) return { entity };
+        continue;
+      }
       // an item drawn from an own model (#633): its device, else the tap goes on through it like other furniture
       const own = hit.object.userData.modelItem as string | undefined;
       if (own) {
@@ -6932,9 +7039,9 @@ export class FloorplanViewer {
     this.selectDevice(id);
   }
 
-  private asked: { id: string; el: HTMLElement } | null = null;
+  private asked: { id: string; el: HTMLElement; said?: string } | null = null;
 
-  /** The device whose sheet is open (#809): a ring stands on it, whether it has a pin or not. */
+  /** The device whose sheet is open (#809): a ring stands on it, whether it has a pin or not; one with words has it round them. */
   setAsked(id: string | null): void {
     if (id === (this.asked?.id ?? null)) return;
     this.asked?.el.remove();
@@ -6958,6 +7065,18 @@ export class FloorplanViewer {
     const d = this.devices.find((x) => x.id === a.id);
     const fv = d && this.floorMap.get(d.floorId);
     if (!d || !fv || fv.to < 0.99 || this.otherFloor(fv)) return this.place(a.el, null);
+    const pin = this.devicePins.get(a.id)?.el;
+    const at = pin && !pin.hidden ? this.placed.get(pin) : undefined;
+    // (measured only when the words change)
+    const said = at ? `${pin!.className}|${pin!.textContent}` : "";
+    if (said !== a.said) {
+      a.said = said;
+      const box = at ? ringSize(pin!.offsetWidth, pin!.offsetHeight) : null;
+      a.el.style.width = box ? `${box.w}px` : "";
+      a.el.style.height = box ? `${box.h}px` : "";
+      a.el.style.borderRadius = box ? "999px" : "";
+    }
+    if (at) return this.place(a.el, at);
     const v = new Vector3(d.x, fv.floor.elevation + fv.y + d.y, d.z).project(this.camera);
     const off = v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1;
     this.place(a.el, off ? null : `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`);
@@ -7293,7 +7412,12 @@ export class FloorplanViewer {
   /** Robot vacuums and their states; robots that clean drive lanes through their room. */
   setRobots(list: RobotInfo[]): void {
     const seen = new Set<string>();
-    for (const info of list) {
+    for (const told of list) {
+      // a stairwell is no floor to clean: it lies in the way like a cupboard
+      const floors = told.mode === "cleaning" ? (this.building?.floors ?? []) : [];
+      const floor = floors.find((f) => f.id === told.floorId);
+      const wells = floor ? stairHoleParts(floors, floor) : [];
+      const info = wells.length ? { ...told, obstacles: [...(told.obstacles ?? []), ...wells] } : told;
       seen.add(info.id);
       let r = this.robots.get(info.id);
       // a pack's robot is rebuilt when its pack arrives (or goes) or the dock's size changes
@@ -7317,7 +7441,9 @@ export class FloorplanViewer {
       r.info = info;
       if (info.mode === "cleaning" && (was !== "cleaning" || moved || !r.motion.path.length)) {
         // start the lanes at the point nearest to where the robot is
-        const path = info.room ? cleaningPath(info.room, undefined, undefined, info.obstacles) : circlePath(info.rest);
+        const way = info.room ? freeWay(info.room, info.obstacles) : null;
+        const path = info.room && way ? roundTrip(cleaningPath(info.room, undefined, undefined, info.obstacles), way.clear) : circlePath(info.rest);
+        r.motion.clear = way?.clear;
         const path2 = path.length ? path : circlePath(info.rest);
         let best = 0;
         path2.forEach((p, i) => {
@@ -7735,6 +7861,7 @@ export class FloorplanViewer {
       for (const fv of this.floors) if (touched.has(fv.floor.id)) this.buildLamps(fv);
     }
     const roofMoving = this.placeRoof(dt);
+    const cablesMoving = this.stepCables(dt);
     const robotsMoving = this.stepRobots(now);
     // the small live effects ride on the fans' slow frames (and the tablet level's shared ones, #622)
     const extraMoving = !!this.fxExtra?.step(now, this.floorMap, this.wallMode === "cut", reduced);
@@ -7746,7 +7873,7 @@ export class FloorplanViewer {
     const festive = this.festive.active ? this.festive.step(dt, now, this.nightFactor(), this.roofO / ROOF_OPACITY, !still, this.lowQuality, this.renderer.getPixelRatio()) : { moving: false, twinkling: false };
     // underfloor heating (#664): it warms up and cools down over a moment, then lies still and draws nothing more
     const warming = !!this.warmth?.step(dt, this.floors, this.floorHeat, this.shownBase() === "neon" && !this.shownNatural(), still);
-    const moving = cameraMoving || floorsMoving || openingsMoving || flashing || roofMoving || zoomMoving || warming || festive.moving || focusMoving;
+    const moving = cameraMoving || floorsMoving || openingsMoving || flashing || roofMoving || zoomMoving || warming || festive.moving || focusMoving || cablesMoving;
     const busy: string[] = [];
     // a finger or the mouse turning the view draws frames too, though no inertia runs yet
     if (cameraMoving || this.controls.busy) busy.push("camera");
@@ -8004,6 +8131,8 @@ export class FloorplanViewer {
         // the roof lifts and fades when the camera comes close: an anchor on it rides up with it
         // (in a floor view the roof is gone: its cards stay where the roof would be, #193)
         const p = new Vector3(a.p[0], a.p[1] + (fv?.y ?? 0) + (a.roof && (this.floorId === null || this.floors.length <= 1) ? this.roofLift() : 0), a.p[2]);
+        // on a cable beside another one: where that one lies now
+        if (a.lane && this.cables) (p.x += a.lane[0] * this.cables.lane[0]), (p.z += a.lane[1] * this.cables.lane[1]);
         const dist = this.camera.position.distanceTo(p);
         // a small card that only shows close up (a waste bin's): hidden while the camera is farther away
         if (a.near !== undefined && dist > a.near) {
@@ -8050,6 +8179,7 @@ export class FloorplanViewer {
     }
     this.placeSpot(w, h);
     this.updateQuiet(quiet, names, w, h);
+    this.placeAsked(w, h);
     // names that would sit on each other: the smaller room's gives way until zooming in makes room (#263)
     const keep = clearLabels(names.map((n) => n.box));
     names.forEach((n, i) => this.place(n.pin, keep[i] ? `translate(${n.box.x}px, ${n.box.y}px) translate(-50%, -50%)` : null));
@@ -8203,7 +8333,6 @@ export class FloorplanViewer {
       const off = v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05;
       this.place(pin, off ? null : `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h0}px) translate(-50%, -50%)`);
     }
-    this.placeAsked(w, h0);
     const quiet: QuietEl[] = [];
     const open: { el: HTMLElement; pin: RoomPin }[] = [];
     for (const d of this.devices) {
@@ -8275,6 +8404,9 @@ export class FloorplanViewer {
     }
   }
 }
+
+/** How large the ring round a device's label is (px); null: an icon has the usual one. */
+export const ringSize = (w: number, h: number): { w: number; h: number } | null => (w > h * 1.4 ? { w: w + 16, h: h + 16 } : null);
 
 /** The GPU's name as WebGL tells it (unmasked where the browser allows), or null. */
 function gpuNameOf(renderer: WebGLRenderer): string | null {
@@ -8501,16 +8633,16 @@ function pipeLineMaterial(time: { value: number }): MeshBasicMaterial {
   return m;
 }
 
-/** Glowing cable with stripes running along it (uv.x = metres along the cable, uv.y = across). */
+/** A module's glowing line with drops of light running along it (uv.x = metres along it, uv.y = across). */
 function flowMaterial(time: { value: number }): MeshBasicMaterial {
   const m = new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, side: DoubleSide, forceSinglePass: true });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uFlowTime = time;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float flowSpeed;\nattribute float flowOffset;\nattribute vec4 flowDot1;\nattribute vec4 flowDot2;\nattribute vec3 flowDot3;\nvarying vec4 vFlowDot1;\nvarying vec4 vFlowDot2;\nvarying vec3 vFlowDot3;\nvarying float vFlowSpeed;\nvarying float vFlowOffset;\nvarying vec2 vFlowUv;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFlowSpeed = flowSpeed;\nvFlowOffset = flowOffset;\nvFlowUv = uv;\nvFlowDot1 = flowDot1;\nvFlowDot2 = flowDot2;\nvFlowDot3 = flowDot3;");
+      .replace("#include <common>", "#include <common>\nattribute float flowSpeed;\nattribute float flowOffset;\nvarying float vFlowSpeed;\nvarying float vFlowOffset;\nvarying vec2 vFlowUv;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFlowSpeed = flowSpeed;\nvFlowOffset = flowOffset;\nvFlowUv = uv;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uFlowTime;\nvarying vec4 vFlowDot1;\nvarying vec4 vFlowDot2;\nvarying vec3 vFlowDot3;\nvarying float vFlowSpeed;\nvarying float vFlowOffset;\nvarying vec2 vFlowUv;")
+      .replace("#include <common>", "#include <common>\nuniform float uFlowTime;\nvarying float vFlowSpeed;\nvarying float vFlowOffset;\nvarying vec2 vFlowUv;")
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
@@ -8518,14 +8650,10 @@ function flowMaterial(time: { value: number }): MeshBasicMaterial {
         float fp3dMoving = step(0.001, abs(vFlowSpeed));
         // light dots every third of a metre, each a comet: a bright head and a tail fading out behind it,
         // so the direction (from a to b) is plain even on a still picture
-        float fp3dRun = (vFlowUv.x - uFlowTime * abs(vFlowSpeed) - vFlowOffset) * 3.0;
-        float fp3dPhase = fract(fp3dRun);
+        float fp3dPhase = fract((vFlowUv.x - uFlowTime * abs(vFlowSpeed) - vFlowOffset) * 3.0);
         float fp3dDot = exp(-(1.0 - fp3dPhase) * 7.0) * fp3dMoving;
         float fp3dCore = fp3dAcross * fp3dAcross;
-        // a blended cable: each dot keeps one source's colour all along its way, the sources in their shares (#28)
-        float fp3dPick = fract(floor(fp3dRun) * 0.6180339887);
-        vec3 fp3dDotColor = fp3dPick < vFlowDot1.w ? vFlowDot1.rgb : (fp3dPick < vFlowDot2.w ? vFlowDot2.rgb : vFlowDot3);
-        diffuseColor.rgb = (diffuseColor.rgb * 0.3 + fp3dDotColor * 1.7 * fp3dDot) * (0.2 + 0.8 * fp3dCore);`,
+        diffuseColor.rgb *= (0.3 + 1.7 * fp3dDot) * (0.2 + 0.8 * fp3dCore);`,
       );
   };
   m.customProgramCacheKey = () => "fp3d-flow";

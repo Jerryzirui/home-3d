@@ -10,6 +10,7 @@ import voluptuous as vol
 
 from custom_components.home_3d.schema import (
     BUILDING_SCHEMA,
+    CABLE_SCHEMA,
     ENERGY_SCHEMA,
     FREE_WALL_SCHEMA,
     FURNITURE_SCHEMA,
@@ -945,6 +946,33 @@ def test_plug_keeps_the_circuit_it_hangs_on() -> None:
         FURNITURE_SCHEMA({**item, "circuit": "x" * 256})
 
 
+def test_boards_circuits_and_what_hangs_on_them() -> None:
+    """Consumer units feed one another, circuits are theirs, and devices hang on either (#871)."""
+    size = {"rotation": 0, "w": 0.4, "d": 0.1, "h": 0.6, "variant": None}
+    unit = {"id": "sub", "type": "meter", "x": 1, "z": 1, **size}
+    kept = FURNITURE_SCHEMA({**unit, "fed_by": "main", "feed_invert": True, "power": "sensor.sub_feed"})
+    assert (kept["fed_by"], kept["feed_invert"]) == ("main", True)
+    for name in ("fed_by", "feed_invert", "board"):
+        assert name not in FURNITURE_SCHEMA(unit)
+    plug = {"entity_id": "switch.kettle", "x": 1, "z": 1, "y": None, "board": "sub"}
+    assert PLACEMENT_SCHEMA(plug)["board"] == "sub"
+    circuit = {"id": "c1", "name": "Sockets", "power": "sensor.sockets", "board": "sub", "rooms": ["kitchen"]}
+    assert ENERGY_SCHEMA({"circuits": [circuit]})["circuits"] == [circuit]
+    assert "circuits" not in ENERGY_SCHEMA({})
+    for bad in ({"id": ""}, {"id": "c1", "rooms": "kitchen"}, {"name": "no id"}):
+        with pytest.raises(vol.Invalid):
+            ENERGY_SCHEMA({"circuits": [bad]})
+
+
+def test_a_cable_may_change_its_height_on_the_way() -> None:
+    """Down from the roof and along a lower one: a point has its own height, the others the cable's (#871)."""
+    cable = {"id": "feed:sub", "floor_id": "ground", "points": [[1, 1], [2, 1]], "height": 0.5}
+    assert CABLE_SCHEMA({**cable, "heights": [5.2, None]})["heights"] == [5.2, None]
+    assert "heights" not in CABLE_SCHEMA(cable)
+    with pytest.raises(vol.Invalid):
+        CABLE_SCHEMA({**cable, "heights": [99]})
+
+
 def test_cheap_rate_and_wire_end_energy_sensor() -> None:
     """The cheap rate is an entity or a daily window; an item keeps the energy sensor of its wire end (#29)."""
     energy = ENERGY_SCHEMA({"cheap_rate": "binary_sensor.off_peak", "cheap_from": "23:30", "cheap_to": "05:30"})
@@ -1281,6 +1309,7 @@ def _with_tiles(tiles: object) -> object:
         [{"ref": "light.sample", "value": "sensor.other", "attribute": "level", "button": False, "confirm": True}],
         [{"tap": {"action": "service", "target": "script.film", "data": {"entity_id": "light.sample"}}}],
         [{"tap": {"action": "navigate", "target": "/lovelace/garden"}}, {"tap": {"action": "none"}}],
+        ["view:flows", {"ref": "light.sample", "tap": {"action": "none", "view": "saved:v1"}}],
         ["lights"] * 24,
     ],
 )
@@ -1303,6 +1332,9 @@ def test_the_tiles_of_the_first_screen(tiles: object) -> None:
         [{"ref": "lights", "wide": "yes"}],
         [{"tap": {"action": "fire_dom_event"}}],
         [{"tap": {"target": "/x"}}],
+        [{"tap": {"action": "view", "view": "flows"}}],
+        [{"tap": {"action": "none", "view": ""}}],
+        [{"tap": {"action": "none", "view": 5}}],
         [{"tap": {"action": "navigate", "target": "https://example.org"}}],
         [{"tap": {"action": "navigate", "target": "//example.org"}}],
         [{"tap": {"action": "navigate", "target": "/\\example.org"}}],

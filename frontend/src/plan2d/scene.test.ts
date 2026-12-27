@@ -131,8 +131,6 @@ test("points on the plan (the energy cables' ends, #29) sit where the plan shows
     { on: false, x: 0, y: 0 },
     { on: false, x: 0, y: 0 },
   ]);
-  // a device's pin sits on the very point: the cable's end steps just below it, so the pin keeps its taps
-  assert.deepEqual(anchorSpots([at(2, 3, "g", true)], "g", { k: 40, tx: 10, ty: 20 }, 26)[0], { on: true, x: 90, y: 166 });
 });
 
 test("a radiator or cylinder that shades with its temperature is filled with its colour in the plan (#10)", () => {

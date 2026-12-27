@@ -164,7 +164,7 @@ export function placeParts({ view, stage, taken, menu, past, sheet }: PlaceInput
   const corner = root.querySelector<HTMLElement>(".fp3d-corner");
   const clock = root.querySelector<HTMLElement>(".fp3d-clockrow, .fp3d-clock:not(.fp3d-clockrow > *)");
   const tile = clock?.querySelector<HTMLElement & { pos?: string }>("fp3d-weather-tile");
-  const scale = root.querySelector<HTMLElement>("fp3d-heat-scale");
+  const scale = root.querySelector<HTMLElement>(".fp3d-legend");
   // the forecast is a menu of the clock itself
   const forecast = !!tile?.shadowRoot?.querySelector(".pop");
   const rest = (el: HTMLElement | null | undefined, away: boolean) => el && el.toggleAttribute("data-away", away);

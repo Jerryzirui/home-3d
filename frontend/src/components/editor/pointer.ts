@@ -227,7 +227,7 @@ export class PointerPart {
           if (this.doubleTap(e, `cable:${pt}`)) {
             this.change((d) => {
               const c = d.settings.roof.cables?.find((x) => x.id === id);
-              if (c && c.points.length > 1) c.points.splice(index, 1);
+              if (c && c.points.length > 1) c.points.splice(index, 1), c.heights?.splice(index, 1);
             });
             this.drag = { kind: "pan", last: local };
             return;
@@ -242,7 +242,8 @@ export class PointerPart {
           const base = this._doc;
           this.change((d) => {
             const c = d.settings.roof.cables?.find((x) => x.id === line);
-            if (c) c.points.splice(index, 0, [round(world[0]), round(world[1])]);
+            // (at the height of the point before it)
+            if (c) c.points.splice(index, 0, [round(world[0]), round(world[1])]), c.heights?.splice(index, 0, c.heights[index - 1] ?? null);
           });
           this.drag = { kind: "cablept", id: line, index, base, moved: true };
           return;

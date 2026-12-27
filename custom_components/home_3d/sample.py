@@ -1,9 +1,10 @@
 """The sample home that ships with Home 3D (#54): a furnished two-storey house to try the panel with.
 
-The data is `sample/sample-home.json` (the building only). It was built by hand in the editor from bundled pack items
-only (their recipe copies travel in the file). Every device links a generic placeholder entity
-(`<domain>.sample_<what>`, #101) that no real Home Assistant has, so the home is a demo (#100): the viewer shows fixed
-demo states for them until an editor links real entities. Loading it adds a new home, it never touches an existing
+The data is `sample/sample-home.json` (the building only), the same house as on the website:
+`tools/demo-scene.mjs` makes both from one source, from bundled pack items only (their recipe copies travel in the
+file). Do not edit it by hand. Every device links a generic placeholder entity (`<domain>.sample_<what>`, #101) that no
+real Home Assistant has, so the home is a demo (#100): the viewer shows fixed demo states for them until an editor
+links real entities. Loading it adds a new home, it never touches an existing
 one, and it never offers to import this install's own areas (#61).
 """
 

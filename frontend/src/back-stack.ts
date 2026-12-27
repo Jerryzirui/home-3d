@@ -63,7 +63,7 @@ function nav(): Nav {
 /** On `window`, detail boolean: the first menu, sheet or dialog opened over the view, or the last one closed. */
 export const MENU_EVENT = "home3d-menu";
 /** Panes that are a place or a way to look, not something that lies over the picture. */
-const PLACES = new Set(["panel:floor", "panel:room", "panel:time", "panel:clean", "view3d:walk", "view3d:asked"]);
+const PLACES = new Set(["panel:floor", "panel:room", "panel:time", "panel:clean", "view3d:walk", "view3d:asked", "view3d:flow", "flow-board:spot"]);
 
 /** Whether a menu, a sheet, a dialog or a list to choose from is open (the clock and the weather make way for it). */
 export function menuOpen(): boolean {

@@ -423,6 +423,12 @@ export interface Furniture {
   holo?: boolean;
   /** The power sensor of the circuit it hangs on (a circuit monitor's channel): its watts are inside that one's (#43). */
   circuit?: EntityRef;
+  /** The board (a consumer unit's item) it hangs on when no circuit says so (none: the main one) – #871. */
+  board?: string | null;
+  /** Consumer unit, meter: what feeds it: another board's item, "grid", or "none": no part of the power flow (an isolator). Left out: the first one is the main board – #871. */
+  fed_by?: string | null;
+  /** Its `power` sensor on the feed counts what leaves the board as positive. */
+  feed_invert?: boolean;
   /** The energy sensor (kWh) its wire end shows today's use of (null = found on the device, "none" = none) – #29. */
   energy?: EntityRef;
   /** Energy, inverter: false hides the plant's card over its field. */
@@ -549,6 +555,8 @@ export interface Placement {
   holo?: boolean;
   /** The power sensor of the circuit it hangs on (a circuit monitor's channel): its watts are inside that one's (#43). */
   circuit?: string | null;
+  /** The board (a consumer unit's item) it hangs on when no circuit says so (none: the main one) – #871. */
+  board?: string | null;
   /** The energy sensor (kWh) its wire end shows today's use of (null = found on the device, "none" = none) – #29. */
   energy?: string | null;
   /** Retired (#137): cameras no longer draw a field-of-view wedge; kept so saved plans load. */
@@ -815,13 +823,15 @@ export const DEFAULT_HOLOGRAM: HologramSettings = { field: null, size: 1, right:
 
 /**
  * Energy: a cable laid by hand. Its id names the cable ("solar:<field>", "inv:<inverter>", "bat:<battery>",
- * "grid"); the points are its way in the plan, run at `height` above the given floor.
+ * "feed:<board>", "grid"); the points are its way in the plan, run at `height` above the given floor.
  */
 export interface CableRoute {
   id: string;
   floor_id: string;
   points: Vec2[];
   height: number;
+  /** A point's own height above that floor (null: the cable's), as far up or down as another floor or a lower roof – #871. */
+  heights?: (number | null)[];
   /** Fixed: its points cannot be moved by accident. */
   locked?: boolean;
 }
@@ -891,7 +901,7 @@ export const TILE_SHOWS = ["text", "value", "both"] as const;
  * text in the list: its `ref`.
  */
 export interface TileSpec {
-  /** "lights", "door", "climate", "night", "covers", "room:<id>", "button:<id>", "chip:<id>" or an entity; none: a tile that only does something. */
+  /** "lights", "door", "climate", "night", "covers", "room:<id>", "button:<id>", "chip:<id>", "view:<id>" (a part of the view) or an entity; none: a tile that only does something. */
   ref?: string;
   name?: string;
   /** Material Design icon name without "mdi:". */
@@ -907,6 +917,8 @@ export interface TileSpec {
     target?: string;
     /** service: the data sent with it. */
     data?: Record<string, unknown>;
+    /** A part of Home 3D's own view that the tap switches or opens (view-parts.ts), beside the action "none": a Home 3D that does not know it does nothing. */
+    view?: string;
   };
   /** A second tap starts it ("Ask first"). */
   confirm?: true;
@@ -1062,6 +1074,11 @@ export interface BuildingSettings {
   style_evening_at?: string | null;
   style_night_at?: string | null;
   style_entity?: string | null;
+  /**
+   * The styles of a screen that follows Home Assistant's theme and has no style of its own (#869): `light` under a light
+   * theme, `dark` under a dark one, each a style id. Empty: Day and Neon. The Sample Home names Cozy and Evening.
+   */
+  theme_styles?: { light?: string | null; dark?: string | null } | null;
   /** Own styles (#441, ported from NeonPlan 3D 3.1, MIT): up to 40, ids `my_*`; every style list and a spoken name resolve them (looks.ts cleans what is read). */
   styles_custom?: CustomStyle[] | null;
   /** The background behind the 3D house (null: the look's own sky): a colour, a gradient or a picture. */
@@ -1707,7 +1724,24 @@ export interface EnergyChip {
 }
 
 /** Energy flow: meter position and power sensors (W). Grid positive = import, battery positive = discharging. */
+/**
+ * A circuit of a consumer unit (#871). A device hangs on it by its `circuit`: the circuit's id, or its power sensor (as
+ * plans from before the list say it).
+ */
+export interface Circuit {
+  id: string;
+  name?: string | null;
+  /** Its power sensor (a circuit monitor's channel). */
+  power?: string | null;
+  /** The consumer unit's item (none: the main one). */
+  board?: string | null;
+  /** Rooms whose devices hang on it unless they say otherwise. */
+  rooms?: string[];
+}
+
 export interface EnergySettings {
+  /** The circuits of the boards (#871); those only a device names need no entry. */
+  circuits?: Circuit[];
   meter: { floor_id: string; x: number; z: number } | null;
   grid: string | null;
   grid_invert: boolean;

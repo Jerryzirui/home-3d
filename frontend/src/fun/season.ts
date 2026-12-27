@@ -19,6 +19,8 @@ export interface SeasonContext {
   effect?: () => SeasonEffectMode | null | undefined;
   /** Controls the greeting must not cover (the energy values, the Walk button): it moves below them when they meet. */
   avoid?: () => HTMLElement[];
+  /** The floating cards: they move with the camera, so the greeting steps beside them, or stays away where there is no room. */
+  cards?: () => HTMLElement[];
   /** How much (px) of the top is taken: a phone's own row, the first row of the page. */
   from?: () => number;
   /** Width (px) at the right that an open room panel takes. */
@@ -44,6 +46,17 @@ export function pillTop(pill: { left: number; right: number; height: number }, o
     top = Math.max(...hit.map((o) => o.bottom)) + gap;
   }
   return top;
+}
+
+/**
+ * Where the greeting's left edge goes in its row so that no box covers it: as near to `left` as it can between 0 and
+ * `width`, or null when the row has no room for it (then it stays away).
+ */
+export function pillLeft(pill: { left: number; top: number; width: number; height: number }, boxes: Box[], width: number, gap = 8): number | null {
+  const row = boxes.filter((o) => o.bottom > pill.top && o.top < pill.top + pill.height);
+  const free = (x: number) => x >= 0 && x + pill.width <= width && !row.some((o) => o.right > x && o.left < x + pill.width);
+  const spots = [pill.left, ...row.flatMap((o) => [o.left - gap - pill.width, o.right + gap])].filter(free);
+  return spots.length ? spots.reduce((a, b) => (Math.abs(b - pill.left) < Math.abs(a - pill.left) ? b : a)) : null;
 }
 
 /** How high the sleigh flies: near the top, but its swing never touches the greeting above it. */
@@ -172,6 +185,7 @@ export function startSeason(ctx: SeasonContext): SeasonController {
   let raf = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pillTimer: ReturnType<typeof setTimeout> | undefined;
+  let follow: ReturnType<typeof setInterval> | undefined;
   let disposed = false;
   let shownText = "";
   /** When the effect stops (performance.now()); the mode it was worked out for. */
@@ -201,16 +215,24 @@ export function startSeason(ctx: SeasonContext): SeasonController {
     pillEnd = pill.offsetTop + pill.offsetHeight;
     if (!ctx.avoid) return;
     const at = host.getBoundingClientRect();
-    const boxes = (ctx.avoid?.() ?? []).filter((e) => e.isConnected && !e.hidden).map((e) => {
+    const boxesOf = (els: HTMLElement[]) => els.filter((e) => e.isConnected && !e.hidden).map((e) => {
       const r = e.getBoundingClientRect();
       return { left: r.left - at.left, right: r.right - at.left, top: r.top - at.top, bottom: r.bottom - at.top };
     });
-    for (const e of ctx.avoid?.() ?? []) obstacleObs?.observe(e);
+    const controls = ctx.avoid();
+    const boxes = boxesOf(controls);
+    for (const e of controls) obstacleObs?.observe(e);
     const pw = pill.offsetWidth;
+    const height = pill.offsetHeight;
     // beside an open room panel: the middle of what is left of it
-    const mid = (at.width - (ctx.beside?.() ?? 0)) / 2;
-    pill.style.left = `${mid}px`;
-    pill.style.top = `${pillTop({ left: mid - pw / 2, right: mid + pw / 2, height: pill.offsetHeight }, boxes, Math.max(12, (ctx.from?.() ?? 0) + 8))}px`;
+    const width = at.width - (ctx.beside?.() ?? 0);
+    const left = (width - pw) / 2;
+    const top = pillTop({ left, right: left + pw, height }, boxes, Math.max(12, (ctx.from?.() ?? 0) + 8));
+    const cards = boxesOf(ctx.cards?.() ?? []);
+    const x = cards.length ? pillLeft({ left, top, width: pw, height }, [...boxes, ...cards], width) : left;
+    pill.style.left = `${(x ?? left) + pw / 2}px`;
+    pill.style.top = `${top}px`;
+    pill.style.visibility = x === null ? "hidden" : "";
     pillEnd = pill.offsetTop + pill.offsetHeight;
   };
   const resizeObs = typeof ResizeObserver === "function" ? new ResizeObserver(() => (size(), place())) : null;
@@ -240,7 +262,13 @@ export function startSeason(ctx: SeasonContext): SeasonController {
     place();
     pill.style.opacity = "1";
     clearTimeout(pillTimer);
-    pillTimer = setTimeout(() => (pill.style.opacity = "0"), ms);
+    clearInterval(follow);
+    // the cards move with the camera: while it shows, the greeting looks where they are
+    if (ctx.cards) follow = setInterval(place, 500);
+    pillTimer = setTimeout(() => {
+      pill.style.opacity = "0";
+      setTimeout(() => clearInterval(follow), 1000);
+    }, ms);
   };
 
   /** A new holiday (or none): the glow, the greeting and the pieces of the effect. */
@@ -397,6 +425,7 @@ export function startSeason(ctx: SeasonContext): SeasonController {
       clearInterval(poll);
       clearTimeout(timer);
       clearTimeout(pillTimer);
+      clearInterval(follow);
       cancelAnimationFrame(raf);
       resizeObs?.disconnect();
       obstacleObs?.disconnect();

@@ -19,7 +19,7 @@ import type { TilesSave } from "./components/tile-editor.ts";
 import { leftPart, loadHomeSwitcher, loadLeftPart, loadMirrorPage, loadRestView, loadRoomPanel, loadStylesDialog, loadViewBar } from "./load-parts.ts";
 import { need } from "./lazy-part.ts";
 import { keyFor } from "./key-for.ts";
-import { devicePrefs } from "./device-prefs.ts";
+import { devicePrefs, setPrefQuietly } from "./device-prefs.ts";
 import { PREFS_EVENT } from "./change-note.ts";
 import { mirrorId } from "./mirror-link.ts";
 import type { PacksAsk } from "./pack-kinds.ts";
@@ -70,7 +70,7 @@ import type { SunHeight } from "./sun-path.ts";
 import type { HistorySpec } from "./timetravel/types.ts";
 import type { FloorStack, Quality, WallMode } from "./viewer/viewer3d.ts";
 import { UndoHistory } from "./undo-history.ts";
-import { showsDemo, withDemo } from "./demo.ts";
+import { showsDemo, withDemo, DEMO_EVENT } from "./demo.ts";
 import { forwardHass, HASS_CHILDREN, HassWatch } from "./hass-watch.ts";
 import { loadSampleHome } from "./api.ts";
 import { tell } from "./ask.ts";
@@ -567,7 +567,7 @@ export class Floorplan3dPanel extends LitElement {
     if (b && !this.data.canEdit && this.data.home !== undefined) this.openHome(undefined);
     if (b !== this.seenBuilding) this.dropStaleSelection(b);
     // the flat plan always shows one floor: it is the chosen one, never "Whole house" beside a drawing of the ground floor
-    if (this._plan2d && b && !this._floorId && b.floors.length > 1) this._floorId = shownFloor(b, null)?.id ?? null;
+    if (this._plan2d && b && !this._floorId && b.floors.length > 1) this._floorId = this.planOfHouse = shownFloor(b, null)?.id ?? null;
     if (b && this.hass && this.addAsked && languageReady(this.hass.language)) this.openAddLink();
   }
 
@@ -987,7 +987,14 @@ export class Floorplan3dPanel extends LitElement {
     return !!this._roomId && this._menuRoom === this._roomId && !this._walking;
   }
 
+  /** The flat plan came from the whole house: the floor it took by itself. The house keeps its tiles, and the 3D view is the whole house again. */
+  private planOfHouse: string | null = null;
+
   private setPlan2d(on: boolean): void {
+    if (on !== this._plan2d) {
+      if (!on && this.planOfHouse && this._floorId === this.planOfHouse && !this._roomId) this._floorId = null;
+      this.planOfHouse = null;
+    }
     this._plan2d = on;
     prefs.set("plan2d", on ? "1" : "0");
   }
@@ -1381,9 +1388,13 @@ export class Floorplan3dPanel extends LitElement {
     this.viewBar()?.renderRoot.querySelectorAll<LitElement>("fp3d-view-more *, fp3d-view-more").forEach((el) => el.requestUpdate?.());
   };
 
+  /** A device of a demo home did what it was told (demo.ts). */
+  private readonly onDemo = (): void => this.requestUpdate();
+
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener(PREFS_EVENT, this.onPrefs);
+    window.addEventListener(DEMO_EVENT, this.onDemo);
     this.leftView?.follow(true);
     // the 3D view's code is a chunk of its own (#179); what the panel asks of it waits until it is there. The 3D bundle
     // it starts is fetched alongside (run 6 speed)
@@ -1420,6 +1431,7 @@ export class Floorplan3dPanel extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener(PREFS_EVENT, this.onPrefs);
+    window.removeEventListener(DEMO_EVENT, this.onDemo);
     this.leftView?.follow(false);
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener(PART_EVENT, this.onLatePart);
@@ -1477,6 +1489,7 @@ export class Floorplan3dPanel extends LitElement {
       camerasOn: this.wallInFront,
       cards: this._cards,
       plan2d: this._plan2d,
+      planOfHouse: this._plan2d && !!this.planOfHouse,
       timeTravel: this.tt.active,
       look: shownStyle(this._theme, this.hass, b.settings as StylePlan | undefined),
       canEdit: this.canEdit && !this._tablet,
@@ -1572,13 +1585,17 @@ export class Floorplan3dPanel extends LitElement {
     else if (what === "notices") this._noticesHidden = "";
     else if (what === "solo") saveSolo((this._solo = value === "1"));
     else if (what === "clean") this.setClean(true);
-    else (this.view3d() as unknown as { barDo(what: string, value: string | null): void } | null)?.barDo(what, value);
+    else if (what === "walk" && this._plan2d) {
+      // from the flat plan: the 3D view first
+      this.setPlan2d(false);
+      void this.updateComplete.then(() => (this.view3d() as unknown as { barDo(what: string, value: null): void } | null)?.barDo("walk", null));
+    } else (this.view3d() as unknown as { barDo(what: string, value: string | null): void } | null)?.barDo(what, value);
     // the 3D view draws first; then the bar reads what changed
     setTimeout(() => this.viewBar()?.requestUpdate(), 60);
   };
 
   /** What lies over the 3D view: its cards and windows keep clear of it (#762). */
-  private readonly overView = (): (Element | null)[] => [...(this.viewBar()?.plates() ?? []), this.renderRoot.querySelector("fp3d-room-panel"), this.renderRoot.querySelector("fp3d-time-bar")];
+  private readonly overView = (): (Element | null)[] => [...(this.viewBar()?.plates() ?? []), this.renderRoot.querySelector("fp3d-room-panel"), this.renderRoot.querySelector("fp3d-time-bar"), this.renderRoot.querySelector(".fp3d-demo-chip")];
 
   private freeTimer: ReturnType<typeof setTimeout> | undefined;
   private stageSeen: ResizeObserver | null = null;
@@ -1672,7 +1689,7 @@ export class Floorplan3dPanel extends LitElement {
     if (!this._clean) {
       this.places(view, box, edge, past);
       // a phone's scale is a row of its own: the house begins below it
-      if (onPhone() && !this._roomId) over.scale = view.shadowRoot?.querySelector<HTMLElement>("fp3d-heat-scale")?.offsetHeight ?? 0;
+      if (onPhone() && !this._roomId) over.scale = view.shadowRoot?.querySelector<HTMLElement>(".fp3d-legend")?.offsetHeight ?? 0;
       this.barOver = over;
     }
     free.top += (kept ?? over).scale;
@@ -2211,7 +2228,16 @@ export class Floorplan3dPanel extends LitElement {
           @clean-toggle=${this.onEye}
           .weather=${this._weather}
           .flows=${this._flows}
+          @flow-key-foot=${(e: CustomEvent<string>) => this.style.setProperty("--flow-foot", `${+e.detail - Math.round(this.getBoundingClientRect().top)}px`)}
           .holograms=${this._holos && !this.rest.resting}
+          @flows-set=${(e: CustomEvent<boolean>) => {
+            this._flows = e.detail;
+            // what had the focus goes with the flow: back to what opened it (#871)
+            const at = (this.renderRoot as ShadowRoot).activeElement;
+            if (!e.detail && (!at || at === this.view3d())) void this.updateComplete.then(() => this.viewBar()?.focusPower());
+            setPrefQuietly("flows", e.detail ? "1" : "0");
+          }}
+          @flow-setup=${(e: CustomEvent<string | undefined>) => this.openEditorAt(e.detail === "board" ? "energy:board" : "energy")}
           @holos-set=${(e: CustomEvent<boolean>) => {
             this._holos = e.detail;
             prefs.set("holos", e.detail ? "1" : "0");
@@ -2309,7 +2335,7 @@ export class Floorplan3dPanel extends LitElement {
             ></fp3d-room-panel>`)
           : nothing}
         ${this.tt.session ? html`<fp3d-time-bar .session=${this.tt.session} ?demo=${showsDemo(hass)}></fp3d-time-bar>` : nothing}
-        ${showsDemo(hass) && !this.tt.session ? html`<div class="fp3d-demo-chip" title=${this.t("demo_hint")}>${this.t("demo_chip")}</div>` : nothing}
+        ${showsDemo(hass) && !this.tt.session ? html`<div class="fp3d-demo-chip" ?data-low=${this._flows} title=${this.t("demo_hint")}>${this.t("demo_chip")}</div>` : nothing}
         <fp3d-view-bar
               .bare=${this._clean}
               ?room=${this.roomPanelShown && !check}
@@ -2680,6 +2706,9 @@ export class Floorplan3dPanel extends LitElement {
       }
       /* compact (#246 size classes): a short save line */
       @media (max-width: ${unsafeCSS(String(COMPACT_MAX_PX))}px) {
+        .fp3d-save {
+          padding-inline-end: 8px;
+        }
         .fp3d-header {
           gap: 8px;
           padding-right: 8px;
@@ -2750,6 +2779,19 @@ export class Floorplan3dPanel extends LitElement {
         border: 1px solid var(--fp3d-s-line, rgba(120, 200, 255, 0.35));
         pointer-events: auto;
         cursor: help;
+      }
+      /* a phone's own row stands at the top of the whole house: the chip below it, beside the holiday greeting */
+      @media ${unsafeCSS(PHONE_MEDIA)} {
+        .fp3d-shelf > .fp3d-demo-chip {
+          top: calc(86px + env(safe-area-inset-top, 0px));
+          left: auto;
+          inset-inline-start: 14px;
+          transform: none;
+        }
+        /* the power flow's key has that place (#871) */
+        .fp3d-shelf > .fp3d-demo-chip[data-low] {
+          top: calc(var(--flow-foot, 150px) + 6px);
+        }
       }
       /* the height of the view bar's line at the foot, or of a phone's tab bar (#754, #813, components/view-bar.ts). What
          floats over the house keeps clear of it with the same numbers. They never change while one uses the page (#804). */

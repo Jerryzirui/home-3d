@@ -19,15 +19,16 @@ const w = (x: number) => `${Math.round(x)} W`;
 
 test("the five largest and the rest add up to the house", () => {
   const names = Object.fromEntries(["Kettle", "Fridge", "Desk", "Pump", "Oven", "Radio", "Clock"].map((n) => [`switch.${n.toLowerCase()}`, n]));
-  const now = powerUsers(hass(names), plan(), Object.keys(names).map((id, i) => use(id, 100 * (i + 1))), sum({ consumption: 3000 }));
+  const now = powerUsers(hass(names), plan(), Object.keys(names).map((id, i) => use(id, 100 * (i + 1))), sum({ grid: 3000, consumption: 3000 }));
   assert.deepEqual(now.users.map((u) => u.name), ["Clock", "Radio", "Oven", "Pump", "Desk"]);
-  assert.equal(now.users.reduce((n, u) => n + u.watts, 0) + now.rest!, 3000);
+  assert.equal(now.users.reduce((n, u) => n + u.watts, 0) + now.others!.watts + now.rest!, 3000);
+  assert.deepEqual([now.others!.n, now.others!.watts, now.rest], [2, 300, 200], "what is known and what nothing measures stand apart");
 });
 
 test("a plug behind a measured circuit counts once, also when the circuit is not in the plan", () => {
   const h = hass({ "switch.heater": "Heater", "sensor.sockets": "Upstairs sockets" }, { "sensor.sockets": 900 });
   for (const placed of [true, false]) {
-    const now = powerUsers(h, plan(), [use("switch.heater", 700, { circuit: "sensor.sockets" }), ...(placed ? [use("sensor.sockets", 900, { powerEntity: "sensor.sockets" })] : [])], sum({ consumption: 1000 }));
+    const now = powerUsers(h, plan(), [use("switch.heater", 700, { circuit: "sensor.sockets" }), ...(placed ? [use("sensor.sockets", 900, { powerEntity: "sensor.sockets" })] : [])], sum({ grid: 1000, consumption: 1000 }));
     assert.deepEqual(now.users.map((u) => [u.name, u.watts]), [["Heater", 700], ["Upstairs sockets, other", 200]], `placed: ${placed}`);
     assert.equal(now.rest, 100);
   }
@@ -52,6 +53,8 @@ test("an inverted grid sensor and a home without a battery sensor say the right 
     const battery = batteryNow(e, true);
     return [powerSentence(h, e, battery), batteryWord(h, battery, w)];
   };
+  // a battery that gives no reading may give the rest: it is not said that all comes from the grid
+  assert.equal(powerSentence(hass({}, {}), { solar: null, battery: null, grid: 500, soc: 60, unread: [{ source: "battery", dead: true }] } as never, null), "");
   // this meter counts what the house buys as a minus
   assert.deepEqual(at(-1200, 0, 1158, 4), ["All of it comes from the grid, the battery is empty", ""]);
   assert.deepEqual(at(0, 0, 600, 60), ["The house runs on the battery", "gives 600 W"]);
@@ -81,7 +84,7 @@ function garage(v: { garage: number; house: number; battery: number; grid: numbe
     use("sensor.zappi_status", 6714, { powerEntity: "sensor.zappi_ct_grid" }),
   ];
   const now = powerUsers(h, b, list, energySummary(h, b, list));
-  return { ...now, garage: now.users.find((u) => u.name.startsWith("Garage"))?.watts ?? 0, all: now.users.reduce((n, u) => n + u.watts, 0) + (now.rest ?? 0) };
+  return { ...now, garage: now.users.find((u) => u.name.startsWith("Garage"))?.watts ?? 0, all: now.users.reduce((n, u) => n + u.watts, 0) + (now.others?.watts ?? 0) + (now.rest ?? 0) };
 }
 
 test("the battery's charge is not the garage's use, with its circuit named or found; the charger's grid clamp is no car", () => {
@@ -106,15 +109,16 @@ test("a battery that gives into the circuit does not hide what the circuit uses"
   assert.equal(Math.round(garage({ garage: -1895, house: 1900, battery: 2180, grid: 100, pump: 1402 }, null).garage), 105, "without a named circuit");
 });
 
-test("no row is more than the house, and a circuit without the battery stays as it is", () => {
-  assert.ok(garage({ garage: 3859, house: 2894, battery: 0, grid: -2894 }, null).garage <= 2894);
+test("a sensor is never cut to fit: the house is at least what is measured, and a circuit without the battery stays as it is", () => {
+  const now = garage({ garage: 3859, house: 2894, battery: 0, grid: -2894 }, null);
+  assert.deepEqual([now.garage, now.house, now.rest], [3859, 3859, null]);
   assert.equal(garage({ garage: 900, house: 2894, battery: -3435, grid: -6610, pump: 1402 }, null).garage, 900);
 });
 
 test("what a machine tells of its processor is not a second user beside the plug that feeds it", () => {
   const h = hass({ "switch.server": "Server", "sensor.server_cpu_power": "Server CPU power", "sensor.box_package_0_power": "Box package 0 power", "switch.gpu": "GPU bench", "sensor.cellar_power": "Cellar" });
   const own = (id: string, watts: number) => use(id, watts, { powerEntity: id });
-  const now = powerUsers(h, plan(), [use("switch.server", 90), own("sensor.server_cpu_power", 63), own("sensor.box_package_0_power", 40), use("switch.gpu", 30), own("sensor.cellar_power", 20)], sum({ consumption: 200 }));
+  const now = powerUsers(h, plan(), [use("switch.server", 90), own("sensor.server_cpu_power", 63), own("sensor.box_package_0_power", 40), use("switch.gpu", 30), own("sensor.cellar_power", 20)], sum({ grid: 200, consumption: 200 }));
   assert.deepEqual(now.users.map((u) => u.id), ["switch.server", "switch.gpu", "sensor.cellar_power"]);
   assert.equal(now.rest, 60);
 });

@@ -83,6 +83,8 @@ export function planParts(before: Building, after: Building, rooms: boolean): Pa
   const out: Part[] = differences(before.settings, after.settings, ["settings"]).filter((p) => !DRAWING.has(p.path[1]!) || p.path[2] === "hologram");
   if (out.some((p) => "path" in p && BY_DRAWING.has(p.path[2] ?? p.path[1]!)) && !same(before.floors, after.floors)) out.splice(0, out.length, ...out.filter((p) => "path" in p && !BY_DRAWING.has(p.path[2] ?? p.path[1]!)));
   for (const k of ["energy", "card_templates"] as const) out.push(...differences(before[k], after[k], [k]));
+  // the circuits are drawn like the plan (#871): the editor says what happened to them and has their Undo
+  out.splice(0, out.length, ...out.filter((p) => !("path" in p && p.path[0] === "energy" && p.path[1] === "circuits")));
   if (!rooms) return out;
   type Item = Record<string, unknown> & { id?: string; entity_id?: string };
   const lists: [string, (i: Item) => string | undefined, string[]][] = [

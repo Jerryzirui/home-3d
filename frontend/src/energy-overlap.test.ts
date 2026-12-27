@@ -3,7 +3,8 @@
 // only while it charges, never a consumer on top of that.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { energySummary, findConsumers, flowSegments, isLoad, sourceMix } from "./energy.ts";
+import { energySummary, findConsumers, isLoad } from "./energy.ts";
+import { flowPlan, flowSegments } from "./energy-routes.ts";
 import type { Building, Room } from "./model.ts";
 import { emptyBuilding, newFloor } from "./model.ts";
 import { setPacks, type PackItem } from "./packs.ts";
@@ -82,7 +83,7 @@ test("a battery's power sensor placed on its own as well is no consumer: dischar
   assert.equal(summary.battery, 900);
   assert.equal(summary.consumption, 900);
   // the loads run on the battery: all green
-  assert.deepEqual(sourceMix("consumer", summary), { solar: 0, battery: 1, grid: 0 });
+  assert.deepEqual(flowPlan({ building: b, consumers, summary })!.tree.boards.get("meter")!.mix, { solar: 0, battery: 1, grid: 0 });
 });
 
 const packItem = (id: string, family: string): PackItem => ({ id, name: { en: id }, size: [0.5, 0.2, 0.6], group: "energy", family, electric: true, parts: [{ shape: "box", x: 0, z: 0, w: 1, d: 1, y: 0, h: 1, color: "white" }] });
@@ -110,11 +111,14 @@ test("a cable shared by loads and a battery: a discharging battery takes its wat
 });
 
 test("source mix: a charging battery is a load on the pool, a discharging one a green share of it", () => {
-  const at = (grid: number, solar: number, battery: number) => ({ grid, solar, battery, soc: null, tariff: null, consumption: null });
+  const b = withBattery();
+  const run = (grid: number, solar: number, battery: number) => {
+    const plan = flowPlan({ building: b, consumers: [], summary: { grid, solar, battery, soc: null, tariff: null, consumption: null } })!;
+    return [plan.tree.boards.get("meter")!.mix, plan.segments.find((s) => s.kind === "battery")!.mix];
+  };
   // 1000 W of sun and 300 W import, 500 W into the battery: the battery is no source, the charge runs on sun and grid
-  assert.deepEqual(sourceMix("consumer", at(300, 1000, -500)), { solar: 1000 / 1300, battery: 0, grid: 300 / 1300 });
-  assert.deepEqual(sourceMix("battery", at(300, 1000, -500)), { solar: 1000 / 1300, battery: 0, grid: 300 / 1300 });
+  const pool = { solar: 1000 / 1300, battery: 0, grid: 300 / 1300 };
+  assert.deepEqual(run(300, 1000, -500), [pool, pool]);
   // 600 W out of the battery and 200 W import at night: three quarters green
-  assert.deepEqual(sourceMix("consumer", at(200, 0, 600)), { solar: 0, battery: 0.75, grid: 0.25 });
-  assert.deepEqual(sourceMix("battery", at(200, 0, 600)), { solar: 0, battery: 1, grid: 0 });
+  assert.deepEqual(run(200, 0, 600), [{ solar: 0, battery: 0.75, grid: 0.25 }, { solar: 0, battery: 1, grid: 0 }]);
 });

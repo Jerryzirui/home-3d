@@ -3,7 +3,8 @@
 
 import type { NowLabels } from "./components/now-list.ts";
 import { callServiceSafe } from "./failure.ts";
-import { formatNumber, translate, type I18nKey } from "./i18n.ts";
+import { formatPower } from "./format-power.ts";
+import { translate, type I18nKey } from "./i18n.ts";
 import type { NowAction, NowWords } from "./now.ts";
 import type { HomeAssistant } from "./types.ts";
 
@@ -29,7 +30,7 @@ export function nowWords(hass: HomeAssistant): NowWords {
     carAway: t("now_car_away"),
     calm: t("now_calm"),
     calmDetail: t("now_calm_detail"),
-    watts: (w) => (Math.abs(w) >= 1000 ? `${formatNumber(hass, w / 1000, 1)} kW` : `${Math.round(w)} W`),
+    watts: (w) => formatPower(hass, w),
     health: n("now_health_one", "now_health"),
   };
 }

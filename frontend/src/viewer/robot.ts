@@ -29,6 +29,55 @@ export interface RobotInfo {
 export const ROBOT_SPEED = 0.3;
 export const ROBOT_TURN = 2.6;
 
+/** Where a robot may be in a room (`inset` from its walls and from what stands in its way), and whether a straight way from p to q stays there. */
+export function freeWay(room: Vec2[], obstacles: readonly Vec2[][] = [], inset = 0.22): { free: (p: Vec2) => boolean; clear: (p: Vec2, q: Vec2) => boolean } {
+  const d = inset * 0.7071;
+  const free = (p: Vec2) => {
+    const around: Vec2[] = [p, [p[0] + inset, p[1]], [p[0] - inset, p[1]], [p[0], p[1] + inset], [p[0], p[1] - inset]];
+    // the diagonals too, so the robot keeps clear of furniture corners
+    const near: Vec2[] = [...around, [p[0] + d, p[1] + d], [p[0] - d, p[1] + d], [p[0] + d, p[1] - d], [p[0] - d, p[1] - d]];
+    return around.every((q) => pointInPolygon(q, room)) && !obstacles.some((o) => near.some((q) => pointInPolygon(q, o)));
+  };
+  const clear = (p: Vec2, q: Vec2) => {
+    const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.05);
+    for (let i = 1; i < n; i++) if (!free([p[0] + ((q[0] - p[0]) * i) / n, p[1] + ((q[1] - p[1]) * i) / n])) return false;
+    return true;
+  };
+  return { free, clear };
+}
+
+/** The lanes as a round trip: where the way from the last point to the first is not free (a stairwell lies there), it drives back as it came. */
+export function roundTrip(path: Vec2[], clear: (p: Vec2, q: Vec2) => boolean): Vec2[] {
+  return path.length < 3 || clear(path[path.length - 1], path[0]) ? path : [...path, ...path.slice(1, -1).reverse()];
+}
+
+/** The way back to the dock: along the lanes to the point nearest to it, cut short where the straight way is free. Never over a stairwell, as the lanes do not cross one. */
+export function wayHome(m: RobotMotion, rest: Vec2): Vec2[] {
+  const n = m.path.length;
+  if (!n) return [rest];
+  const len = (p: Vec2, q: Vec2) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+  let goal = 0;
+  m.path.forEach((p, i) => {
+    if (len(p, rest) < len(m.path[goal], rest)) goal = i;
+  });
+  const walk = (from: number, step: number) => {
+    const way = [m.path[from]];
+    for (let i = from; i !== goal; ) way.push(m.path[(i = (i + step + n) % n)]);
+    return way;
+  };
+  const far = (way: Vec2[]) => way.reduce((sum, p, i) => sum + len(i ? way[i - 1] : m.pos, p), 0);
+  const [on, back] = [walk(m.next % n, 1), walk((m.next - 1 + n) % n, -1)];
+  const way = far(on) <= far(back) ? on : back;
+  const out: Vec2[] = [];
+  for (let at = m.pos, i = 0; i < way.length; ) {
+    let k = way.length - 1;
+    while (k > i && !m.clear?.(at, way[k])) k--;
+    out.push((at = way[k]));
+    i = k + 1;
+  }
+  return [...out, rest];
+}
+
 /**
  * Lanes through a room, back and forth along its longer side, keeping `inset` from the walls and
  * from furniture in the way. Each lane takes the longest free stretch; a lane that cannot be reached
@@ -43,20 +92,8 @@ export function cleaningPath(room: Vec2[], lane = 0.32, inset = 0.22, obstacles:
   const z1 = Math.max(...zs);
   // lanes run along the longer side (fewer turns)
   const alongZ = z1 - z0 >= x1 - x0;
-  const d = inset * 0.7071;
-  const free = (p: Vec2) => {
-    const around: Vec2[] = [p, [p[0] + inset, p[1]], [p[0] - inset, p[1]], [p[0], p[1] + inset], [p[0], p[1] - inset]];
-    // the diagonals too, so the robot keeps clear of furniture corners
-    const near: Vec2[] = [...around, [p[0] + d, p[1] + d], [p[0] - d, p[1] + d], [p[0] + d, p[1] - d], [p[0] - d, p[1] - d]];
-    return around.every((q) => pointInPolygon(q, room)) && !obstacles.some((o) => near.some((q) => pointInPolygon(q, o)));
-  };
+  const { free, clear } = freeWay(room, obstacles, inset);
   const inside = (a: number, b: number) => free(alongZ ? [a, b] : [b, a]);
-  // a straight drive from p to q stays free
-  const clear = (p: Vec2, q: Vec2) => {
-    const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.05);
-    for (let i = 1; i < n; i++) if (!free([p[0] + ((q[0] - p[0]) * i) / n, p[1] + ((q[1] - p[1]) * i) / n])) return false;
-    return true;
-  };
   const [a0, a1, b0, b1] = alongZ ? [x0, x1, z0, z1] : [z0, z1, x0, x1];
   const out: Vec2[] = [];
   let forward = true;
@@ -174,6 +211,10 @@ export interface RobotMotion {
   heading: number;
   path: Vec2[];
   next: number;
+  /** Whether a straight way stays free in the room of these lanes. */
+  clear?: (p: Vec2, q: Vec2) => boolean;
+  /** What is left of the way back to its dock. */
+  home?: Vec2[] | null;
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -186,9 +227,11 @@ export function stepRobot(m: RobotMotion, info: RobotInfo, dt: number): boolean 
   let target: Vec2 | null = null;
   if (info.mode === "cleaning") {
     if (!m.path.length) return false;
+    m.home = null;
     target = m.path[m.next % m.path.length];
   } else if (info.mode === "returning" || info.mode === "docked") {
-    target = info.rest;
+    m.home ??= wayHome(m, info.rest);
+    target = m.home[0] ?? info.rest;
   } else return false;
   const dx = target[0] - m.pos[0];
   const dz = target[1] - m.pos[1];
@@ -196,6 +239,10 @@ export function stepRobot(m: RobotMotion, info: RobotInfo, dt: number): boolean 
   if (dist < 0.02) {
     if (info.mode === "cleaning") {
       m.next = (m.next + 1) % m.path.length;
+      return true;
+    }
+    if (m.home && m.home.length > 1) {
+      m.home.shift();
       return true;
     }
     // home: turn to face away from the dock

@@ -183,6 +183,9 @@
           "export": "text",
           "holo": true,
           "circuit": "text",
+          "board": "text",
+          "fed_by": "text",
+          "feed_invert": true,
           "energy": "text",
           "plant_card": true,
           "plant_right": -15,
@@ -519,6 +522,7 @@
           "glow_scale": 0.44999999999999996,
           "holo": true,
           "circuit": "text",
+          "board": "text",
           "energy": "text",
           "cone": true,
           "detect_pins": true,
@@ -858,7 +862,8 @@
         "tap": {
           "action": "service",
           "target": "script.turn_on",
-          "data": {}
+          "data": {},
+          "view": "text"
         },
         "confirm": true,
         "button": false,
@@ -1054,6 +1059,10 @@
             ]
           ],
           "height": 7.5,
+          "heights": [
+            2.5,
+            null
+          ],
           "locked": true
         }
       ],
@@ -1142,6 +1151,10 @@
     "style_evening_at": "18:00",
     "style_night_at": "23:00",
     "style_entity": "input_select.sample_style",
+    "theme_styles": {
+      "light": "cozy",
+      "dark": "evening"
+    },
     "styles_custom": [
       {
         "id": "my_sample",
@@ -1414,6 +1427,17 @@
     }
   },
   "energy": {
+    "circuits": [
+      {
+        "id": "text",
+        "name": "text",
+        "power": "text",
+        "board": "text",
+        "rooms": [
+          "text"
+        ]
+      }
+    ],
     "meter": {
       "floor_id": "text",
       "x": -500,

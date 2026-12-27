@@ -136,7 +136,6 @@ test("the Sample Home's car, radiators and label printer show part names, also f
     "pack:amluto.outdoor:nissan_leaf": ["Paint", "Details", "Wheels", "Tyres and trim", "Windows"],
     "pack:amluto.devices:radiator_trv_600": ["Panels", "Valves", "Grille", "Details"],
     "pack:amluto.office:label_printer": ["Case", "Details", "Glass", "Buttons"],
-    "pack:amluto.living:fabric_sofa_2_seater": ["Fabric", "Cushions", "Legs"],
   };
   for (const [type, names] of Object.entries(want)) {
     assert.ok(placed.has(type), `the Sample Home has ${type}`);

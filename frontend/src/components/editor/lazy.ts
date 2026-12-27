@@ -45,6 +45,10 @@ export const tvChunk = () => tvPart;
 let faultsPart: typeof import("./plan-faults-form.ts") | null = null;
 export const loadPlanFaults = once(() => import("./plan-faults-form.ts").then((m) => void (faultsPart = m)));
 export const faultsChunk = () => faultsPart;
+/** The energy tool's boards and circuits (#871): a chunk of its own, drawn when the tool or a consumer unit is open. */
+let boardsPart: typeof import("./boards-form.ts") | null = null;
+export const loadBoards = once(() => import("./boards-form.ts").then((m) => void (boardsPart = m)));
+export const boardsChunk = () => boardsPart;
 /** What only the Settings page shows of the editor (topic-parts.ts): a chunk of its own. */
 let topicParts: typeof import("./topic-parts.ts") | null = null;
 export const loadTopics = once(() => import("./topic-parts.ts").then((m) => void (topicParts = m)));

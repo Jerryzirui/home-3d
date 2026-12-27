@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { batteryCharge, deviceSensors, energySummary, pvWithStrings, stringsPower, fieldPowers, findConsumers, flowColor, FLOW_COLORS, flowDots, flowSegments, sourceMix, type EnergySummary, gridPoint, meterPosition, powerSensorFor, proposeEnergySensors, readPower, solarCurvePath, solarDayFromStats, wattsPerUnit, fetchSolarRows } from "./energy.ts";
+import { batteryCharge, deviceSensors, energySummary, pvWithStrings, stringsPower, fieldPowers, findConsumers, type EnergySummary, meterPosition, powerSensorFor, proposeEnergySensors, readPower, solarCurvePath, solarDayFromStats, wattsPerUnit, fetchSolarRows } from "./energy.ts";
+import { flowPlan, flowSegments, gridPoint } from "./energy-routes.ts";
+import { PURE } from "./power-tree.ts";
 import { proposeField, roofFaces } from "./solar.ts";
 import type { Building, Room } from "./model.ts";
 import { emptyBuilding, newFloor } from "./model.ts";
@@ -75,7 +77,7 @@ test("summary: exporting 300 W while the sun gives 1200 W means 900 W consumptio
   assert.equal(s.solar, 1200);
   assert.equal(s.consumption, 900);
   // all consumption comes from the sun
-  assert.deepEqual(flowColor("consumer", s), flowColor("solar", s));
+  assert.ok(flowSegments({ building: b, consumers: findConsumers(hass, b), summary: s }).every((x) => x.mix.solar === 1));
 });
 
 test("cables run from the meter through the shared wall and add up where they share a path", () => {
@@ -141,7 +143,7 @@ test("the placed devices bring their sensors: meter = grid, inverters add up, ba
     { id: "i2", type: "inverter", x: 3, z: 0.2, rotation: 0, w: 0.5, d: 0.2, h: 0.65, variant: null, power: "sensor.pv2" },
     { id: "bat", type: "home_battery", x: 3, z: 1, rotation: 0, w: 0.6, d: 0.25, h: 1.1, variant: null, power: "sensor.bat", soc: "sensor.soc" },
   );
-  assert.deepEqual(deviceSensors(b), { grid: "sensor.grid", gridExport: null, solar: ["sensor.pv1", "sensor.pv2"], battery: ["sensor.bat"], charge: [], batteries: [{ power: "sensor.bat", charge: null }], soc: ["sensor.soc"] });
+  assert.deepEqual(deviceSensors(b), { grid: "sensor.grid", gridExport: null, solar: ["sensor.pv1", "sensor.pv2"], battery: ["sensor.bat"], charge: [], batteries: [{ id: "bat", power: "sensor.bat", charge: null }], suns: [{ id: "i1", power: "sensor.pv1" }, { id: "i2", power: "sensor.pv2" }], feeds: [], soc: ["sensor.soc"] });
   assert.deepEqual(meterPosition(b), { floor_id: "ground", x: 1, z: 0.2 });
   const hass = hassWith([power("sensor.grid", "-300"), power("sensor.pv1", "800"), power("sensor.pv2", "400"), power("sensor.bat", "-250"), st("sensor.soc", "64", { device_class: "battery" }), power("sensor.house", "1000")]);
   const s = energySummary(hass, b, []);
@@ -213,13 +215,13 @@ test("Pro cables: roof field → inverter, inverter → meter and battery, meter
   const segs = flowSegments({ building: b, consumers, summary, battery: { floorId: "ground", x: 6, z: 0.3 }, fieldPower: fieldPowers(hass, b, summary.solar) });
   const kinds = new Set(segs.map((s) => s.kind));
   assert.deepEqual([...kinds].sort(), ["battery", "consumer", "export", "inverter", "solar", "wallbox"]);
-  // the roof cable starts on the upper floor at the field and ends at the inverter's top on the ground floor
+  // the roof cable starts on the upper floor at the field and ends at the foot of the inverter on the ground floor
   const solar = segs.filter((s) => s.kind === "solar");
   assert.equal(solar[0].floorId, "upper");
   assert.equal(solar[0].power, 1200);
   const last = solar[solar.length - 1];
   assert.equal(last.floorId, "ground");
-  assert.deepEqual(last.b, [7, 1.75, 0.3]);
+  assert.deepEqual(last.b, [7, 0.03, 0.3]);
   // the inverter feeds the meter with what the sun gives beyond charging the battery
   const feed = segs.filter((s) => s.kind === "inverter");
   assert.equal(feed[0].power, 950);
@@ -233,9 +235,7 @@ test("Pro cables: roof field → inverter, inverter → meter and battery, meter
   assert.ok(segs.some((s) => s.kind === "wallbox" && s.power === 400));
   assert.equal(segs.find((s) => s.kind === "export")!.power, 300);
   // the sun covers everything: the car, the export and the charging battery all run on solar (#28)
-  assert.deepEqual(flowColor("wallbox", summary), FLOW_COLORS.solar);
-  assert.deepEqual(flowColor("export", summary), FLOW_COLORS.solar);
-  assert.deepEqual(flowColor("battery", summary), FLOW_COLORS.solar);
+  assert.ok(segs.every((s) => s.mix.solar === 1));
 });
 
 test("field powers: own sensor first, then the string's shared by modules, the rest from the plant", () => {
@@ -386,27 +386,19 @@ test("two lights on one device each take their own meter: PowerCalc's by its nam
 
 const at = (grid: number | null, solar: number | null, battery: number | null): EnergySummary => ({ grid, solar, battery, soc: null, tariff: null, consumption: null });
 
+/** What the house runs on, with everything on one board. */
+const houseMix = (e: EnergySummary) => flowPlan({ building: house(), consumers: [], summary: e })!.tree.boards.get("meter")!.mix;
+
 test("source mix: a load on solar only is all solar, on grid only all grid", () => {
   // the sun covers the house and 300 W go out
-  assert.deepEqual(sourceMix("consumer", at(-300, 1200, null)), { solar: 1, battery: 0, grid: 0 });
+  assert.deepEqual(houseMix(at(-300, 1200, null)), PURE.solar);
   // night, no battery: everything comes from the grid
-  assert.deepEqual(sourceMix("consumer", at(800, 0, null)), { solar: 0, battery: 0, grid: 1 });
-  assert.deepEqual(flowColor("consumer", at(800, 0, null)), FLOW_COLORS.grid);
-  assert.deepEqual(flowColor("consumer", at(-300, 1200, null)), FLOW_COLORS.solar);
+  assert.deepEqual(houseMix(at(800, 0, null)), PURE.grid);
 });
 
-test("source mix: a heat pump on part sun, part grid is a blend of both", () => {
+test("source mix: a heat pump on part sun, part grid keeps both in their shares", () => {
   // 1.5 kW of sun and 500 W import: three quarters solar, a quarter grid
-  const mix = sourceMix("consumer", at(500, 1500, 0));
-  assert.deepEqual(mix, { solar: 0.75, battery: 0, grid: 0.25 });
-  // the cable's colour lies between yellow and blue, its dots keep the pure colours in those shares
-  const c = flowColor("consumer", at(500, 1500, 0));
-  assert.notDeepEqual(c, FLOW_COLORS.solar);
-  assert.notDeepEqual(c, FLOW_COLORS.grid);
-  assert.deepEqual(flowDots(mix), [
-    { color: FLOW_COLORS.solar, share: 0.75 },
-    { color: FLOW_COLORS.grid, share: 0.25 },
-  ]);
+  assert.deepEqual(houseMix(at(500, 1500, 0)), { solar: 0.75, battery: 0, grid: 0.25 });
 });
 
 test("further inverter setups add up in the totals and keep their own readings (#285)", () => {

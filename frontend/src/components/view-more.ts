@@ -27,6 +27,8 @@ import type { Fp3dResults, SearchCommand } from "./search-results.ts";
 import { controls, tokens } from "../styles.ts";
 import type { HomeAssistant } from "../types.ts";
 import { need } from "../lazy-part.ts";
+import { devicePrefs } from "../device-prefs.ts";
+import { partsById, runPart, viewParts, type ViewParts } from "../view-parts.ts";
 import { loadRecentChanges, loadTileEditor, loadViewPanel } from "../load-parts.ts";
 import type { SavedView } from "../saved-views.ts";
 import { offerUndo, switchUndo } from "../undo-bar.ts";
@@ -191,22 +193,33 @@ export class Fp3dViewMore extends LitElement {
     (field ?? this.renderRoot.querySelector<HTMLElement>(".panel"))?.focus({ preventScroll: true });
   }
 
+  /** The parts of the view, as the tiles of the first screen have them (view-parts.ts). */
+  private parts(): ViewParts {
+    return this.hass && this.building ? partsById(viewParts({ hass: this.hass, building: this.building, ctx: this.ctx, info: this.info, prefs: devicePrefs })) : new Map();
+  }
+
   /** Everything one can do from the view, for the search. */
   private commands(): Command[] {
     const c = this.ctx;
     const i = this.info;
+    const parts = this.parts();
+    // what opens something of the view
+    const go = (id: string): Command[] => {
+      const p = parts.get(id);
+      return p ? [cmd(id, ICON[p.sign], p.name)] : [];
+    };
     const cmd = (id: string, sign: TemplateResult, label: string, run = () => this.run(id)): Command => ({ id, icon: sign, label, run });
     return [
-      ...(c.cameras ? [cmd("cameras", ICON.camera, this.t("cameras_short"))] : []),
+      ...go("cameras"),
       ...(i?.central ? [cmd("central", ICON.star, this.t("home_favs"), () => (this.favs().length ? this.show("favs") : this.run("central")))] : []),
       ...(this.lit.length ? [cmd("night", ICON.moon, this.t("home_night"), () => this.show("night")), cmd("lights", ICON.bulb, this.t("home_lights_on"), () => this.show("lights"))] : []),
       ...(this.hasCovers() ? [cmd("covers", ICON.covers, this.t("nav_covers"), () => this.show("covers"))] : []),
       cmd("rooms", ICON.rooms, this.t("home_all_rooms"), () => this.show("rooms")),
-      ...(i?.walk ? [cmd("walk", ICON.walk, this.t("walk_title"))] : []),
-      ...(c.tablet ? [] : [cmd("tt", ICON.time, this.t("tt_chip"))]),
+      ...go("walk"),
+      ...go("tt"),
       ...(c.share ? [cmd("share", ICON.share, this.t("share_btn"))] : []),
       ...(i?.canSave ? [cmd("save-view", ICON.plus, this.t("view_save"))] : []),
-      cmd("clean", ICON.eye, this.t("bar_hide")),
+      ...go("clean"),
       cmd("shows", ICON.sliders, this.t("view_btn"), () => this.show("shows")),
       ...(c.canEdit ? [cmd("editor", ICON.pencil, this.t("editor_short")), cmd("extensions", ICON.puzzle, this.t("ext_tab")), cmd("tile", ICON.rooms, this.t("home_first_screen"), () => this.tile())] : []),
       ...(c.tablet ? [] : [cmd("settings", ICON.gear, this.t("settings")), cmd("this-device", ICON.phone, this.t(this.phone ? "home_this_phone" : "home_this_screen"))]),
@@ -280,6 +293,15 @@ export class Fp3dViewMore extends LitElement {
   private views() {
     const c = this.ctx;
     const i = this.info;
+    const parts = this.parts();
+    const go = (id: string) => {
+      const p = parts.get(id);
+      return p ? this.rowOf(ICON[p.sign], p.name, () => this.run(id)) : nothing;
+    };
+    const flip = (id: string) => {
+      const p = parts.get(id);
+      return p ? menuSwitch(icon(ICON[p.sign], 22), !!p.on, p.name, () => runPart(p, this, { hass: this.hass!, prefs: devicePrefs })) : nothing;
+    };
     const { total, hidden } = c.cards;
     return html`<div class="seg" role="group" aria-label=${this.t("plan_view")}>
         <button aria-pressed=${!c.plan2d} @click=${() => this.do("plan2d", "0")}>${this.t("view_3d")}</button>
@@ -298,13 +320,11 @@ export class Fp3dViewMore extends LitElement {
           })
         : nothing}
       <div class="list">
-        ${i?.walk ? this.rowOf(ICON.walk, this.t("walk_title"), () => this.run("walk")) : nothing}
-        ${c.tablet ? nothing : this.rowOf(ICON.time, this.t("tt_chip"), () => this.run("tt"))}
-        ${menuSwitch(icon(ICON.solo, 22), c.solo, this.t("nav_solo"), () => this.do("solo", c.solo ? "0" : "1"))}
+        ${go("walk")} ${go("tt")} ${flip("solo")}
         ${total && !c.plan2d
           ? this.rowOf(ICON.card, this.t("holos"), () => this.show("cards"), hidden ? `${total - hidden}/${total}` : "")
           : nothing}
-        ${this.rowOf(ICON.sliders, this.t("view_btn"), () => this.show("shows"))} ${this.rowOf(ICON.eye, this.t("bar_hide"), () => this.run("clean"))}
+        ${this.rowOf(ICON.sliders, this.t("view_btn"), () => this.show("shows"))} ${go("clean")}
       </div>
       ${this.phone ? html`<p class="none">${this.t("home_hint_hide")}</p>` : nothing}`;
   }
@@ -501,6 +521,7 @@ export class Fp3dViewMore extends LitElement {
             .lit=${this.lit}
             .guarded=${this.guarded}
             .chips=${this.info?.chips ?? []}
+            .parts=${[...this.parts().values()]}
             .open=${this.slotAt}
             .back=${!!this.parent}
             .phone=${this.phone}

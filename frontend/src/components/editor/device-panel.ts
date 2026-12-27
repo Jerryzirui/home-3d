@@ -84,7 +84,7 @@ export class DevicePanelPart {
     const open = this._unplacedOpen;
     const hiddenN = (b.settings.unplaced_hidden ?? []).length;
     const icon = (id: string) =>
-      html`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${iconPath(kindOf(id) ?? "sensor")} /></svg>`;
+      html`<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${iconPath(kindOf(id) ?? "sensor", hass.states[id])} /></svg>`;
     const body = () => {
       if (this._unplacedHiddenView) {
         const hidden = hiddenUnplaced(hass, b);
@@ -252,7 +252,7 @@ export class DevicePanelPart {
       return svg`<g data-device=${pl.entity_id} class=${cls} transform="translate(${x} ${y})">
         <title>${entityName(this.hass, pl.entity_id)}</title>
         <circle r="18" class="fp3d-hit" /><circle r="12" />
-        <path d=${iconPath(kind)} transform="translate(-7.2 -7.2) scale(0.6)" />
+        <path d=${iconPath(kind, this.hass?.states[pl.entity_id])} transform="translate(-7.2 -7.2) scale(0.6)" />
         ${pile.length > 1 ? svg`<text class="fp3d-pile-n" x="10" y="-8">${pile.length}</text>` : nothing}
       </g>
       ${sel && pl.locked ? svg`<text class="fp3d-lock" x=${x + 16} y=${y - 12}>🔒</text>` : nothing}`;
@@ -393,7 +393,7 @@ export class DevicePanelPart {
       return html`<div class="fp3d-row fp3d-dev-row ${extra || sub ? "fp3d-dev-extra" : ""} ${hidden.has(id) ? "fp3d-dev-hidden" : ""}">
         <button class="fp3d-dev-name ${placed ? "" : "fp3d-muted"}" ?disabled=${!placed} @click=${() => this.selectItem("device", id)}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d=${iconPath(kindOf(id)!)} />
+            <path d=${iconPath(kindOf(id)!, hass.states[id])} />
           </svg>
           <span>${entityName(hass, id, nameArea)}${elsewhere ? html`<small class="fp3d-muted"> · ${this.t("devices_placed_in", { room: elsewhere })}</small>` : nothing}</span>
         </button>

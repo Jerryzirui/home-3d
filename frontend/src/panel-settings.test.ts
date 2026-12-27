@@ -152,3 +152,30 @@ test("Settings leads to the page of the styles, over the 3D view (#861)", () => 
   assert.equal(p._mode, "view");
   assert.equal(p._stylesOpen, true);
 });
+
+test("the flat plan opened from the whole house keeps the house's tiles, and leads back to the whole house (#880)", () => {
+  at("");
+  const p = panel(true);
+  const b = p.data.building;
+  p.data.building = { ...b, floors: [b.floors[0], { ...b.floors[0], id: "f1", name: "First", elevation: 2.6 }] };
+  const ctx = () => (p.willUpdate(new Map()), p.barContext(p.data.building));
+  const tap = (what: string, value: string | null) => p.onBarDo({ detail: { what, value } });
+  p.view3d = () => ({ resetView: () => undefined });
+  p._floorId = null;
+  tap("plan2d", "1");
+  assert.deepEqual([ctx().floorId, ctx().planOfHouse], ["f0", true]);
+  tap("plan2d", "0");
+  assert.deepEqual([ctx().floorId, ctx().planOfHouse], [null, false], "the whole house again");
+  // a floor chosen on the plan: the tile that switches it off stays, the floor too
+  tap("plan2d", "1");
+  ctx();
+  tap("floor", "f1");
+  assert.deepEqual([ctx().floorId, ctx().planOfHouse], ["f1", true]);
+  tap("plan2d", "0");
+  assert.equal(ctx().floorId, "f1");
+  // opened on a floor: that floor's own tiles, and the same floor afterwards
+  tap("plan2d", "1");
+  assert.deepEqual([ctx().floorId, ctx().planOfHouse], ["f1", false]);
+  tap("plan2d", "0");
+  assert.equal(ctx().floorId, "f1");
+});

@@ -400,6 +400,8 @@ export interface StylePlan {
   style_night_at?: string | null;
   /** An input_select / input_text whose state names a style: it wins while it names one. */
   style_entity?: string | null;
+  /** What this home shows under a light and a dark theme of Home Assistant while a screen has no style of its own (#869). */
+  theme_styles?: { light?: string | null; dark?: string | null } | null;
 }
 
 export type Phase = "day" | "evening" | "night";
@@ -493,8 +495,10 @@ export function resolveStyle(i: StyleInputs): string {
     const p = i.plan;
     return byPhase(valid(p?.style_day), valid(p?.style_evening), valid(p?.style_night), p);
   }
-  // "theme", and a choice this version doesn't know (an own style the plan no longer has): follow HA's theme
-  const own = valid(choice) ?? (i.darkMode === false ? "day" : "neon");
+  // "theme", and a choice this version doesn't know (an own style the plan no longer has): follow HA's theme,
+  // in the home's own pair of styles where the plan names one (the Sample Home, #869)
+  const pair = i.plan?.theme_styles;
+  const own = valid(choice) ?? (i.darkMode === false ? (valid(pair?.light) ?? "day") : (valid(pair?.dark) ?? "neon"));
   const evening = valid(i.evening);
   const night = valid(i.night);
   return evening || night ? byPhase(own, evening, night, i.plan) : own;

@@ -145,6 +145,17 @@ test("the greeting drops below controls it would cover and stays put when they a
   assert.equal(pillTop(pill, [energy, { left: 400, right: 500, top: 58, bottom: 90 }]), 98, "and clear of a second control under the first");
 });
 
+test("the greeting steps beside a floating card, or stays away when its row has no room (#869)", async () => {
+  const { pillLeft } = await import("./season.ts");
+  const pill = { left: 420, top: 12, width: 160, height: 32 };
+  const card = { left: 500, right: 730, top: 10, bottom: 210 };
+  assert.equal(pillLeft(pill, [], 990), 420, "nothing there: the middle");
+  assert.equal(pillLeft(pill, [{ ...card, top: 60 }], 990), 420, "a card below it does not matter");
+  assert.equal(pillLeft(pill, [card], 990), 332, "to the near side of the card");
+  assert.equal(pillLeft(pill, [card, { left: 0, right: 380, top: 0, bottom: 60 }], 990), 738, "the near side is taken: the far side");
+  assert.equal(pillLeft(pill, [{ ...card, left: 100, right: 900 }], 990), null, "no room: it stays away");
+});
+
 test("the sleigh flies under the greeting, not through it", async () => {
   const { sleighTop } = await import("./season.ts");
   assert.equal(sleighTop(800, 48), 96, "room enough: near the top");

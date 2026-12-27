@@ -34,3 +34,9 @@ test("what is going on: a person nothing is known of is neither home nor out", (
   assert.equal(say([p("Ana", false)]).title, "Nobody is home");
   assert.equal(say([p("Ana", true), p("Ben", false)]).detail, "Out: Ben");
 });
+
+test("\"What's going on?\" says the watts as every other place does", () => {
+  const words = nowWords(ha({}));
+  assert.equal(words.watts(2000), "2.0 kW");
+  assert.equal(words.watts(450), "450 W");
+});

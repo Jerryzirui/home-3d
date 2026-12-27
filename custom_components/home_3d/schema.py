@@ -43,6 +43,9 @@ _LENGTH = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
 _POINT = vol.All([_COORD], vol.Length(min=2, max=2))
 _ENTITY_REF = vol.Any(None, vol.All(str, vol.Length(max=255)))
 
+# what feeds a consumer unit, or the one a thing hangs on (#871): an item's id or a word; one that is gone: the main one
+_BOARD_REF = vol.Any(None, vol.All(str, vol.Length(max=64)))
+
 _SENSOR_REF = vol.Any(None, vol.All(str, vol.Length(max=255)))
 
 # what a module keeps on an item of the plan, by the module's id (plain JSON the module reads itself)
@@ -643,6 +646,12 @@ FURNITURE_SCHEMA = vol.Schema(
         vol.Optional("holo", default=False): bool,
         # the power sensor of the circuit it is inside (a circuit monitor's channel): not counted twice (#43)
         vol.Optional("circuit"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+        # the consumer unit (an item's id) it hangs on when no circuit says so (left out: the main one, #871)
+        vol.Optional("board"): _BOARD_REF,
+        # consumer unit, meter: what feeds it: another unit's id, "grid", or "none" (no part of the power flow, #871);
+        # and whether its power sensor counts what leaves the unit as positive
+        vol.Optional("fed_by"): _BOARD_REF,
+        vol.Optional("feed_invert"): bool,
         # the energy sensor (kWh) its wire end shows today's use of (#29; left out = found on the device)
         vol.Optional("energy"): vol.Any(None, vol.All(str, vol.Length(max=255))),
         # Energy, inverter: False hides the plant's card over its field
@@ -873,6 +882,8 @@ PLACEMENT_SCHEMA = vol.Schema(
         vol.Optional("holo", default=False): bool,
         # the power sensor of the circuit it is inside (a circuit monitor's channel): not counted twice (#43)
         vol.Optional("circuit"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+        # the consumer unit (an item's id) it hangs on when no circuit says so (left out: the main one, #871)
+        vol.Optional("board"): _BOARD_REF,
         # the energy sensor (kWh) its wire end shows today's use of (#29; left out = found on the device)
         vol.Optional("energy"): vol.Any(None, vol.All(str, vol.Length(max=255))),
         # retired: the field-of-view wedge is gone (#137); kept so saved plans still load
@@ -1143,6 +1154,10 @@ CABLE_SCHEMA = vol.Schema(
         vol.Required("floor_id"): _ID,
         vol.Required("points"): vol.All([_POINT], vol.Length(min=1, max=60)),
         vol.Optional("height", default=0.03): vol.All(vol.Coerce(float), vol.Range(min=0, max=30)),
+        # a point's own height above (or below) that floor, None: the cable's (#871)
+        vol.Optional("heights"): vol.All(
+            [vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=-30, max=30)))], vol.Length(max=60)
+        ),
         vol.Optional("locked", default=False): bool,
     },
     extra=vol.ALLOW_EXTRA,
@@ -1404,11 +1419,11 @@ def _tile_tap(tap: dict[str, Any]) -> dict[str, Any]:
     return tap
 
 
-# what a tile is about: "lights", "door", "climate", "night", "covers", "room:<id>", "button:<id>", "chip:<id>" or an
-# entity
+# what a tile is about: "lights", "door", "climate", "night", "covers", "room:<id>", "button:<id>", "chip:<id>",
+# "view:<id>" (a part of Home 3D's own view) or an entity
 _TILE_REF = vol.All(str, vol.Length(min=1, max=255))
 # the whole list is new to an older Home 3D, which keeps it unread: so no new PLAN_VERSION. One more word in
-# these two needs it
+# these two needs it. So a tap that changes the view is a "view" beside the action "none": an older Home 3D does nothing
 _TILE_SHOW = vol.Match(r"^(text|value|both)$")
 _TILE_ACTION = vol.Match(r"^(more_info|toggle|navigate|service|none)$")
 # a tile: only what it is about ("auto" left a place to Home 3D in the first lists), or that with choices of its own
@@ -1428,6 +1443,7 @@ HOME_TILE = vol.Any(
                         vol.Required("action"): _TILE_ACTION,
                         vol.Optional("target"): vol.All(str, vol.Length(max=255)),
                         vol.Optional("data"): vol.All(dict, _tile_data),
+                        vol.Optional("view"): _TILE_REF,
                     },
                     extra=vol.ALLOW_EXTRA,
                 ),
@@ -1625,6 +1641,18 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional("style_evening_at"): _TIME,
         vol.Optional("style_night_at"): _TIME,
         vol.Optional("style_entity"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+        # the styles of a screen that follows Home Assistant's theme and has none of its own (#869, the Sample Home):
+        # under a light theme and under a dark one (None = Day and Neon)
+        vol.Optional("theme_styles"): vol.Any(
+            None,
+            vol.Schema(
+                {
+                    vol.Optional("light"): vol.Any(None, vol.All(str, vol.Length(max=64))),
+                    vol.Optional("dark"): vol.Any(None, vol.All(str, vol.Length(max=64))),
+                },
+                extra=vol.ALLOW_EXTRA,
+            ),
+        ),
         # own styles (#441): up to 40, ids `my_*`; a style's settings (palette or natural materials, ao, dim, floors,
         # cut tops, background) are read loosely and clamped by the frontend, so a newer version may add keys (no
         # PLAN_VERSION bump)
@@ -1864,6 +1892,21 @@ METER_SCHEMA = vol.Schema(
     {vol.Required("floor_id"): _ID, vol.Required("x"): _COORD, vol.Required("z"): _COORD}, extra=vol.ALLOW_EXTRA
 )
 
+# Energy: a circuit of a consumer unit (#871); a device names it by its id, or by its power sensor as before
+CIRCUIT_SCHEMA = vol.Schema(
+    {
+        vol.Required("id"): _ID,
+        vol.Optional("name"): vol.Any(None, _NAME),
+        vol.Optional("power"): _ENTITY,
+        # the consumer unit's item (left out: the main one)
+        vol.Optional("board"): _BOARD_REF,
+        # the rooms whose devices hang on it unless they say otherwise
+        vol.Optional("rooms"): vol.All([_ID], vol.Length(max=100)),
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+MAX_CIRCUITS = 200
+
 ENERGY_DEFAULTS: dict[str, Any] = {
     "meter": None,
     "grid": None,
@@ -1979,6 +2022,8 @@ ENERGY_SCHEMA = vol.Schema(
         # own chips in the header bar and whether the energy chips hide (#621); optional, so the plan format stays
         vol.Optional("chips"): vol.All([ENERGY_CHIP_SCHEMA], vol.Length(max=MAX_ENERGY_CHIPS)),
         vol.Optional("hide_energy_chips"): bool,
+        # the circuits of the consumer units (#871); optional, so the plan format stays
+        vol.Optional("circuits"): vol.All([CIRCUIT_SCHEMA], vol.Length(max=MAX_CIRCUITS)),
     },
     extra=vol.ALLOW_EXTRA,
 )

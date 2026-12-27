@@ -30,6 +30,9 @@ export const loadFind = once(() => import("./components/find.ts"));
 export const loadDeviceSheet = once(() => import("./components/device-sheet.ts"));
 /** The card's floor tabs (<fp3d-floor-tabs>, #548): loaded when a card shows tabs in place of the floor pictures. */
 export const loadFloorTabs = once(() => import("./components/floor-tabs.ts"));
+/** The power flow (<fp3d-flow-key>, <fp3d-flow-layer>, #871) with its cables and labels: loaded when it is switched on. `flowKit`: its code, once it is here. */
+export let flowKit: typeof import("./flow-kit.ts") | null = null;
+export const loadFlow = once(async () => void ([flowKit] = await Promise.all([import("./flow-kit.ts"), import("./components/flow-layer.ts")])));
 /** The colour scale of the floors (<fp3d-heat-scale>, #822): loaded with the first coloured floor. */
 export const loadHeatScale = once(() => import("./components/heat-scale.ts"));
 /** The weather tile by the clock (<fp3d-weather-tile>, #333): loaded when the option is on and the clock shows. */
@@ -50,6 +53,9 @@ export const loadViewBar = once(() => import("./components/view-bar.ts"));
 export const loadRestView = once(() => import("./components/rest-view.ts"));
 /** The tiles of a phone's first screen (<fp3d-home-tiles>, #813), with what a home gets on them. */
 export const loadHomeTiles = once(() => import("./components/home-tiles.ts"));
+/** The parts of the view a tile can switch (view-parts.ts, #880): loaded for a home that has such a tile. `viewKit`: its code, once it is here. */
+export let viewKit: typeof import("./view-parts.ts") | null = null;
+export const loadViewParts = once(async () => void (viewKit = await import("./view-parts.ts")));
 /** The page that arranges the tiles of the first screen (<fp3d-tile-editor>, #860). First the texts only it shows: its code makes the page draw itself at once. */
 export const loadTileEditor = once(() => lateTextsReady().then(() => import("./components/tile-editor.ts")));
 /** The column of rooms beside the view bar's line (<fp3d-room-column>, #813): only a wide window with a mouse draws it. */

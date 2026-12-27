@@ -11,6 +11,7 @@ import { wallViewStyles } from "./editor/styles/wall-view.ts";
 import { menuStyles } from "./editor/styles/menus.ts";
 import { wallsRoofStyles } from "./editor/styles/walls-roof.ts";
 import { formStyles } from "./editor/styles/forms.ts";
+import { boardStyles } from "./editor/styles/boards.ts";
 import { ruleStyles } from "./editor/styles/rules.ts";
 import { phoneStyles } from "./editor/styles/phone.ts";
 import { typeCardStyles } from "./editor/styles/type-cards.ts";
@@ -20,7 +21,7 @@ import { nextPick } from "../geometry/pick.ts";
 import "./item-list-view.ts";
 import type { ConnectVia } from "../pool-runs.ts";
 import { labOn } from "../features.ts";
-import type { FlowSegment } from "../energy.ts";
+import type { FlowSegment } from "../energy-routes.ts";
 import type { SurfaceGrab } from "../viewer/viewer3d.ts";
 import type { FreeWall } from "../model.ts";
 import { generateWalls } from "../geometry/walls.ts";
@@ -168,6 +169,7 @@ export class Fp3dEditor extends LitElement {
     _roofWinId: { state: true },
     _energyNote: { state: true },
     _cableId: { state: true },
+    _boardSel: { state: true },
     _expanded: { state: true },
     _notice: { state: true },
     _resize: { state: true },
@@ -385,6 +387,8 @@ export class Fp3dEditor extends LitElement {
   declare _energyNote: string | null;
   /** The cable picked in the energy tool (its key), shown with its points in the plan. */
   declare _cableId: string | null;
+  /** The open row of "Boards and circuits" (#871). */
+  declare _boardSel: string | null;
   /** The cables' ways for the plan, computed once per document. */
   cableCache: { doc: Building; segs: FlowSegment[] } | null = null;
   /** Furniture library: the search text, and which sections are open (built-in groups and packs). */
@@ -641,6 +645,7 @@ export class Fp3dEditor extends LitElement {
     this._roofWinId = null;
     this._energyNote = null;
     this._cableId = null;
+    this._boardSel = null;
     this._expanded = new Set();
     this._notice = null;
     this._openingNote = null;
@@ -1325,7 +1330,7 @@ export class Fp3dEditor extends LitElement {
         <div class="fp3d-main">
           <div class="fp3d-stage-pair ${this._split ? "fp3d-split" : ""} ${this._sheeted && this._sheet === "peek" ? `fp3d-over-peek ${this._deviceId ? "fp3d-peek-tall" : ""}` : ""}" style=${this._split && !this.narrow ? `--fp3d-split:${Math.round(this._splitRatio * 100)}%` : ""}>
           <div class="fp3d-canvas-wrap">
-            ${this.houseTool ? html`<div class="fp3d-tool-note">${this.t(this._tool === "energy" ? "energy_only_note" : "roof_only_note")}</div>` : nothing}
+            ${this.houseTool && this.hintKeyNow() !== "hint_energy_boards" ? html`<div class="fp3d-tool-note">${this.t(this._tool === "energy" ? "energy_only_note" : "roof_only_note")}</div>` : nothing}
             <svg
               class="fp3d-plan fp3d-tool-${this._tool}"
               @pointerdown=${this.onPointerDown}
@@ -1477,6 +1482,7 @@ export class Fp3dEditor extends LitElement {
     menuStyles,
     wallsRoofStyles,
     formStyles,
+    boardStyles,
     ruleStyles,
     typeCardStyles,
     phoneStyles,

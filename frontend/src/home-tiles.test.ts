@@ -240,3 +240,11 @@ test("the heating's tile takes the largest room when two say the same, whatever 
   assert.deepEqual(f.climates.map((c) => c.id), ["climate.lounge", "climate.store"]);
   assert.equal(tileView(hass, b, { slot: 0, ref: "climate", auto: true }, f, rooms, []).name, "Lounge");
 });
+
+test("the heating's tile says what the room's line says, when a sensor of the room is warmer than its valve (#871)", () => {
+  const b = home({ placements: [at("climate.lounge", 5), at("sensor.lounge_temperature", 5)] });
+  const hass = ha({ "climate.lounge": ["heat", { current_temperature: 21.5, temperature: 21 }], "sensor.lounge_temperature": ["17.5", { device_class: "temperature", unit_of_measurement: "°C" }] });
+  const { rooms, f } = facts(hass, b);
+  assert.equal(rooms.find((r) => r.name === "Lounge")!.temp, 17.5);
+  assert.match(tileView(hass, b, { slot: 0, ref: "climate", auto: true }, f, rooms, []).value, /17\.5/);
+});

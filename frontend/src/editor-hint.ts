@@ -25,6 +25,8 @@ export interface HintState {
   /** A pool is chosen for the pipes. */
   poolArea?: boolean;
   pipeDraft?: boolean;
+  /** The energy tool's list of consumer units is open. */
+  boards?: boolean;
   /** Pool technology (ports, devices, pipes) is available. */
   poolTech?: boolean;
 }
@@ -41,6 +43,7 @@ export function hintKey(s: HintState): I18nKey {
     if (s.pipeMode) return !s.poolArea ? "hint_pipe_pool" : s.pipeDraft ? "hint_pipe_next" : "hint_pipe_start";
     return s.poolTech ? "hint_pool_tech" : "hint_pool";
   }
+  if (s.tool === "energy" && s.boards) return "hint_energy_boards";
   if (s.tool === "select") {
     if (!s.rooms) return "hint_first_room";
     if (s.selected === "furniture") return "hint_sel_furniture";
@@ -71,6 +74,7 @@ export const TOUCH_HINTS: Partial<Record<I18nKey, I18nKey>> = {
   multi_hint: "multi_hint_touch",
   hint_furniture: "hint_furniture_touch",
   hint_opening: "hint_opening_touch",
+  cable_points_hint: "cable_points_hint_touch",
 };
 
 /** A hint for the device in hand: reworded for touch where there is a text for it, else without its key parts. */

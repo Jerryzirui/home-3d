@@ -210,7 +210,7 @@ export function buildMarkers(hass: HomeAssistant, building: Building, now = Date
         reach: pl.reach ?? undefined,
         tilt: pl.tilt ?? undefined,
         rotation: pl.rotation ?? 0,
-        icon: pl.icon ? mdiIcon(pl.icon) : iconSvg(kind),
+        icon: pl.icon ? mdiIcon(pl.icon) : iconSvg(kind, st),
         name: pl.name || entityName(hass, pl.entity_id, areaName),
         ownName: pl.name || undefined,
         showName: !!pl.show_name,

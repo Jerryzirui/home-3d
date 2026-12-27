@@ -18,6 +18,8 @@ export const shellStyles = css`
         justify-content: space-between;
         align-items: center;
         gap: 4px 10px;
+        /* a full side bar scrolls, it does not press this flat */
+        flex: none;
         width: 100%;
         min-height: 40px;
         margin: 6px 0;

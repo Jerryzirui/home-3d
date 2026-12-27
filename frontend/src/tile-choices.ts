@@ -4,13 +4,14 @@
 
 import type { ChipView } from "./energy-chips.ts";
 import { entityAreaId, hiddenInHa, isUnavailable } from "./devices.ts";
-import { CHIP, OWN_TILES, tileFacts, type OwnTile, type TileRef } from "./home-tiles.ts";
+import { CHIP, OWN_TILES, tileFacts, VIEW, type OwnTile, type TileRef } from "./home-tiles.ts";
 import type { I18nKey } from "./i18n.ts";
 import type { Building } from "./model.ts";
 import { cleanName, planName } from "./names.ts";
 import { favouriteRefs } from "./own-buttons.ts";
 import type { RoomTile } from "./room-tiles.ts";
 import type { HomeAssistant } from "./types.ts";
+import type { ViewPart } from "./view-parts.ts";
 
 type T = (key: I18nKey, vars?: Record<string, string | number>) => string;
 
@@ -51,7 +52,7 @@ export function entityIndex(hass: HomeAssistant, b: Building): Found[] {
 }
 
 /** Everything a tile can be about: Home 3D's own first, then the home's buttons, values and rooms, then the entities. */
-export function tileIndex(hass: HomeAssistant, b: Building, rooms: readonly RoomTile[], chips: readonly ChipView[], t: T): Found[] {
+export function tileIndex(hass: HomeAssistant, b: Building, rooms: readonly RoomTile[], chips: readonly ChipView[], t: T, parts: readonly ViewPart[] = []): Found[] {
   const f = tileFacts(hass, b, rooms);
   const there: Record<OwnTile, boolean> = { lights: f.lights > 0, night: f.lights > 0, door: !!f.door, climate: f.climates.length > 0, covers: f.covers.length > 0 };
   const named = (ref: TileRef, name: string, where: string, rank: number): Found => ({ ref, name, where, names: low(name), hay: low(`${name} ${where}`), rank });
@@ -61,8 +62,16 @@ export function tileIndex(hass: HomeAssistant, b: Building, rooms: readonly Room
     ...liked.map((r) => named(r, b.settings.buttons!.find((x) => `button:${x.id}` === r)!.label, t("home_favs"), 1)),
     ...chips.map((c) => named(CHIP + c.id, c.label, c.value, 1)),
     ...rooms.map((r) => named(`room:${r.roomId}`, r.name, t("rooms"), 2)),
+    // (found when somebody looks for them; the page has them together behind one row)
+    ...viewIndex(parts, t).map((x) => ({ ...x, ref: VIEW + x.ref, rank: 3 })),
     ...entityIndex(hass, b),
   ];
+}
+
+/** The parts of the view, by their ids: the switches first, then what opens or goes somewhere. */
+export function viewIndex(parts: readonly ViewPart[], t: T): Found[] {
+  const where: Record<ViewPart["group"], string> = { switch: t("card_view_3d"), go: t("card_view_3d"), view: t("views_bar"), floor: t("floors"), style: t("home_look_of") };
+  return parts.map((p) => ({ ref: p.id, name: p.name, where: where[p.group], names: low(p.name), hay: low(`${p.name} ${where[p.group]} ${t("card_view_3d")}`), rank: 1 }));
 }
 
 /** Those that have every word typed: first those named so, of them what begins with it, then by rank; without a word the first of the list. */
@@ -81,10 +90,11 @@ export function findIn(index: readonly Found[], typed: string, limit: number): F
 }
 
 /** What a tile's thing is called, there or not. */
-export function refName(hass: HomeAssistant, b: Building, ref: TileRef, chips: readonly ChipView[], t: T): string {
+export function refName(hass: HomeAssistant, b: Building, ref: TileRef, chips: readonly ChipView[], t: T, parts: readonly ViewPart[] = []): string {
   const own = OWN_NAME[ref as OwnTile];
   if (own) return t(own);
   if (ref.startsWith(CHIP)) return chips.find((c) => CHIP + c.id === ref)?.label ?? ref.slice(CHIP.length);
+  if (ref.startsWith(VIEW)) return parts.find((p) => VIEW + p.id === ref)?.name ?? t("card_view_3d");
   if (ref.startsWith("button:")) return b.settings.buttons?.find((x) => `button:${x.id}` === ref)?.label ?? ref.slice(7);
   if (ref.startsWith("room:")) return b.floors.flatMap((f) => [...f.rooms, ...(f.outdoor ?? [])]).find((r) => `room:${r.id}` === ref)?.name ?? ref.slice(5);
   if (hass.states[ref]) return cleanName(hass, ref, { plan: b });

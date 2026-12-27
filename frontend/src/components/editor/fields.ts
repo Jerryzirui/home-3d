@@ -338,7 +338,8 @@ export class FieldsPart {
   /** What an entity reports now, short (#396: "78 %", "On"), for its picker; "" for none or an unknown one. */
   liveValue(this: Fp3dEditor, id: string | null): string {
     const st = id && id !== "none" ? this.hass?.states?.[id] : undefined;
-    return st ? stateText(this.hass, st) : "";
+    // (the Sample Home's sensors have their readings in the house only)
+    return st && !(st.state === "unavailable" && this._doc.settings?.demo) ? stateText(this.hass, st) : "";
   }
 
   /** `domains`: the link's likely entity domains, best first (#132); with the room's area they lead the list. */

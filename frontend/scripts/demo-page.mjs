@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { HOUSES } from "../../tools/demo-scene.mjs";
 import { bigHome, cardsHome, hebrewHome, oneFloorHome, tvHome, wideHome } from "../src/big-home.fixture.ts";
 
 const front = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -20,6 +21,7 @@ const FORECAST = `case "energy/get_prefs":
         return { fc: { wh_hours: Object.fromEntries(Array.from({ length: 48 }, (_, h) => [new Date(day + h * 36e5).toISOString(), Math.max(0, 2600 * Math.sin((((h % 24) - 7) / 10) * Math.PI))])) } };
       }
       `;
+const PRINTER = "pack:amluto.makers:bambu_p1s_3d_printer_ams";
 const PACK = { de: "de", ar: "ar", pl: "pl", fr: "fr" };
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".json": "application/json", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
 const server = createServer((req, res) => {
@@ -28,10 +30,13 @@ const server = createServer((req, res) => {
   let file = null;
   // the home of this page: the Sample Home, or one of the test homes on its walls
   const home = /home=(\w+)/.exec(req.headers.cookie ?? "")?.[1] ?? "sample";
-  if (home !== "sample" && /^\/(plan\.json|fake-hass\.js)$/.test(path)) {
-    const plan = JSON.parse(readFileSync(join(root, "demo/plan.json"), "utf8"));
+  if (home === "sample" && path === "/scene.json") return send(200, JSON.stringify(HOUSES["demo/scene.json"]()), TYPES[".json"]);
+  if (home !== "sample" && /^\/(scene\.json|fake-hass\.js)$/.test(path)) {
+    const plan = HOUSES["demo/scene.json"]();
+    // the printer of the test home with every card: its pack does not come with Home 3D, so the house has none
+    plan.recipes[PRINTER] = { pack: "amluto.makers", item: PRINTER.split(":")[2], release: "1", recipe: JSON.parse(readFileSync(join(root, "packs/amluto.makers/tech", `${PRINTER.split(":")[2]}.json`), "utf8")) };
     const { plan: made, states, entities = {} } = home === "big" ? bigHome(plan) : home === "cards" ? cardsHome(plan) : home === "tv" ? tvHome(plan) : home === "hebrew" ? hebrewHome(plan) : { plan: { wide: wideHome, one: oneFloorHome, empty: (p) => oneFloorHome(p, false) }[home](plan), states: {} };
-    if (path === "/plan.json") return send(200, JSON.stringify(made), TYPES[".json"]);
+    if (path === "/scene.json") return send(200, JSON.stringify(made), TYPES[".json"]);
     return send(200, readFileSync(join(root, "demo/fake-hass.js"), "utf8").replace("const initial =", `for (const [id, st] of Object.entries(${JSON.stringify(states)})) states[id] = st.state ? st : { ...states[id], attributes: { ...states[id]?.attributes, ...st.attributes } };\n  const initial =`).replace("let revision = 1;", `Object.assign(entities, ${JSON.stringify(entities)});\n  $&`).replace("get lastAnswer()", "patch,\n    $&").replace('case "recorder/statistics_during_period":', home === "cards" ? `${FORECAST}$&` : "$&"), TYPES[".js"]);
   }
   if (path === "/" || path === "/index.html") file = join(root, "demo/index.html");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pointInPolygon, type Vec2 } from "../model.ts";
-import { cleaningPath, crossesOutline, lawnFor, mowerMode, stepRobot, type RobotInfo, type RobotMotion } from "./robot.ts";
+import { cleaningPath, crossesOutline, freeWay, lawnFor, mowerMode, roundTrip, stepRobot, type RobotInfo, type RobotMotion } from "./robot.ts";
 
 const room: Vec2[] = [[0, 0], [4, 0], [4, 3], [0, 3]];
 
@@ -112,4 +112,24 @@ test("a table on the lawn does not cut the mower off from the lanes behind it (#
       assert.ok(pointInPolygon(p, lawn) && !obstacles.some((o) => pointInPolygon(p, o)), `stretch ${i} at ${p}`);
     }
   }
+});
+
+test("a robot never drives over a stairwell: not from lane to lane, not on its way home", () => {
+  const landing: Vec2[] = [[0, 0], [3, 0], [3, 3.5], [0, 3.5]];
+  const well: Vec2[] = [[0, 0], [1.5, 0], [1.5, 2.55], [0, 2.55]];
+  const { clear } = freeWay(landing, [well]);
+  const path = roundTrip(cleaningPath(landing, 0.32, 0.22, [well]), clear);
+  assert.ok(path.some((p) => p[0] < 1 && p[1] > 2.6), "it reaches the strip behind the stairs");
+  const over = (p: Vec2) => pointInPolygon(p, well);
+  for (const mode of ["returning", "docked"] as const)
+    for (let start = 1; start < path.length; start++) {
+      const info: RobotInfo = { id: "r", floorId: "f", rest: [2.6, 1.4], restHeading: 0, mode, room: landing };
+      const m: RobotMotion = { pos: [...path[start - 1]!] as Vec2, heading: 0, path, next: start, clear };
+      let n = 0;
+      for (; n < 4000 && stepRobot(m, info, 0.05); n++) assert.ok(!over(m.pos), `from ${start}: ${m.pos}`);
+      assert.ok(n < 4000 && Math.hypot(m.pos[0] - 2.6, m.pos[1] - 1.4) < 0.03, `home from ${start}`);
+    }
+  const m: RobotMotion = { pos: [...path[0]!] as Vec2, heading: 0, path, next: 1, clear };
+  const info: RobotInfo = { id: "r", floorId: "f", rest: [2.6, 1.4], restHeading: 0, mode: "cleaning", room: landing };
+  for (let i = 0; i < 6000; i++) stepRobot(m, info, 0.05), assert.ok(!over(m.pos), `cleaning at ${m.pos}`);
 });

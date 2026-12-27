@@ -6,6 +6,8 @@ import { emptyBuilding, newFloor } from "./model.ts";
 import type { HassEntity, HomeAssistant } from "./types.ts";
 import { readFileSync } from "node:fs";
 import { useLanguage } from "./i18n.ts";
+import { formatPower, saysPower } from "./format-power.ts";
+import { iconPath, iconSvg } from "./icons.ts";
 
 // these tests read the French texts, which a page fetches from its language pack (#134)
 const fr = JSON.parse(readFileSync(new URL("../../custom_components/home_3d/bundled_languages/amluto.lang-fr/strings.json", import.meta.url), "utf8"));
@@ -168,4 +170,29 @@ test("a camera's red hold counts from when this browser saw the sensor go off, n
   fresh.states["binary_sensor.yard_motion"].last_changed = new Date(real + 100_000 + 5 * 60_000).toISOString();
   const until = cameraRedUntil({ ...fresh, entities: { ...fresh.entities, "binary_sensor.yard_motion": { entity_id: "binary_sensor.yard_motion", device_id: "cam3" }, "camera.yard": { entity_id: "camera.yard", device_id: "cam3" } } } as HomeAssistant, "camera.yard", 30_000, real + 100_000);
   assert.ok(until === null || until <= real + 130_000);
+});
+
+test("a leak or smoke sensor's pin has its own sign, not the door of the other sensors", () => {
+  const floor = newFloor("f", "Erdgeschoss", 0);
+  const door = st("binary_sensor.a", "on");
+  const leak = st("binary_sensor.leak", "on", { device_class: "moisture" });
+  floor.placements = [door, leak].map((s) => ({ entity_id: s.entity_id, x: 1, z: 1 })) as never;
+  const b = { ...emptyBuilding(), floors: [floor] } as Building;
+  const [a, wet] = buildMarkers(hassWith([door, leak]), b);
+  assert.equal(a!.icon, iconSvg("binary"));
+  assert.notEqual(wet!.icon, a!.icon);
+  assert.ok(wet!.icon.includes(iconPath("binary", leak)));
+  for (const c of ["smoke", "window", "motion"]) assert.notEqual(iconPath("binary", st("binary_sensor.b", "on", { device_class: c })), iconPath("binary"), c);
+  // a sensor with numbers keeps its kind's sign
+  assert.equal(iconPath("sensor", st("sensor.a", "20", { device_class: "moisture" })), iconPath("sensor"));
+});
+
+test("a pin says its watts once", () => {
+  const hass = { ...hassWith([]), language: "en" };
+  assert.equal(formatPower(hass, 2000), "2.0 kW");
+  assert.equal(saysPower(hass, "450 W", 450), true);
+  assert.equal(saysPower(hass, "1/2 · 2.0 kW", 2000), true);
+  assert.equal(saysPower(hass, "1450 W", 450), false);
+  assert.equal(saysPower(hass, "On", 450), false);
+  assert.equal(saysPower(hass, "On", null), false);
 });

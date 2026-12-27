@@ -19,7 +19,8 @@ export interface CardStyle {
 }
 
 /**
- * The style a device shows for a chosen look (#435): "theme" by HA's theme (Day under a light one, else Neon), "auto" by
+ * The style a device shows for a chosen look (#435): "theme" by HA's theme (Day under a light one, else Neon, or the
+ * two styles the plan names for them, `theme_styles`), "auto" by
  * the sun (Day while it is up, else Neon), a style as it is, "house" by the house's style plan (the sun, the clock or its helper entity). An own style the plan no longer has follows HA's theme.
  */
 export function shownStyle(look: Look, hass: HomeAssistant | null | undefined, plan?: StylePlan | null, now: Date = new Date(), card?: CardStyle | null): string {

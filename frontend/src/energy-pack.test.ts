@@ -2,7 +2,8 @@
 // and solar panel take part in the energy flow like the built-in meter, inverter, battery and wallbox.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deviceSensors, energySummary, flowSegments, meterPosition } from "./energy.ts";
+import { deviceSensors, energySummary, meterPosition } from "./energy.ts";
+import { flowSegments } from "./energy-routes.ts";
 import type { HassEntity, HomeAssistant } from "./types.ts";
 import { emptyBuilding, newFloor, type Building, type Furniture } from "./model.ts";
 import { setPacks, type PackItem } from "./packs.ts";
@@ -60,8 +61,10 @@ test("pack energy devices bring their sensors like the built-in ones: consumer u
     solar: ["sensor.pv"],
     battery: ["sensor.bat", "sensor.station"],
     charge: ["sensor.station_in"],
-    batteries: [{ power: "sensor.bat", charge: null }, { power: "sensor.station", charge: "sensor.station_in" }],
+    batteries: [{ id: "bat", power: "sensor.bat", charge: null }, { id: "ps", power: "sensor.station", charge: "sensor.station_in" }],
+    suns: [{ id: "inv", power: "sensor.pv" }],
     soc: ["sensor.soc", "sensor.station_soc"],
+    feeds: [],
   });
   assert.deepEqual(meterPosition(b), { floor_id: "ground", x: 1, z: 0.2 });
 });

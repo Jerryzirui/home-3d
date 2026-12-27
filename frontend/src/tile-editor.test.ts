@@ -117,6 +117,34 @@ test("a tile that only does something: an administrator starts with an action, a
   assert.doesNotMatch(flat(guest.render()), /<option value=service/, "not offered");
 });
 
+test("the view: a row of its own leads to its parts; for a tile, or for the tap of any tile (#880)", () => {
+  const part = (id: string, name: string, on: boolean | null, group = "switch") => ({ id, name, sign: "grid", group, on, steps: [] });
+  const el = editor(["light.a", "view:gone"]);
+  Object.assign(el, { parts: [part("flows", "Power flow", false), part("tt", "Time travel", null, "go"), part("floor:f0", "Ground", null, "floor")] });
+  el.willUpdate(new Map([["parts", []]]));
+  assert.match(flat(el.render()), /Not there any more/, "a tile whose part is gone says so");
+  el.go(null, "add");
+  assert.match(flat(el.render()), /<span>3D view<\/span><small>Power flow, time travel, saved views …/);
+  el.pickView("add");
+  const list = flat(el.render());
+  assert.match(list, /Power flow<\/span><small>Off<.*Time travel<\/span>.*Ground<\/span><small>Floors</s);
+  assert.equal(el.up(), true);
+  assert.equal(el._pick, "add", "one step back");
+  el.pickView("add");
+  el.took("view", "flows");
+  assert.deepEqual(el.saved[0].tiles.at(-1), "view:flows");
+  assert.equal(el.saved[0].say, "Power flow added");
+  // the tap of the lamp's tile
+  el.go(0);
+  assert.match(flat(el.render()), /<option value=view[^>]*>Change the 3D view</);
+  el.pickView("tap");
+  el.took("view", "tt");
+  assert.deepEqual(el.saved.at(-1).tiles[0], { ref: "light.a", tap: { action: "none", view: "tt" } });
+  assert.match(flat(el.render()), /<b>Time travel<\/b>/, "the row under it says which one");
+  el.up();
+  assert.equal(el._at, null);
+});
+
 test("an administrator's action is shown to another editor, locked", () => {
   const el = editor(["light.a", { name: "Film", tap: { action: "service", target: "script.film" }, confirm: true }], false);
   el.go(1);

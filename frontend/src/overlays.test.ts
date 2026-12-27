@@ -302,6 +302,7 @@ const OWNED: Record<string, [number, string]> = {
   "components/room-strip.ts": [1, "view3d:scenes"],
   "components/view3d.ts": [4, "view3d:bin, view3d:central, view3d:sheet, view3d:rack"],
   "components/energy-sheet.ts": [1, "view3d:energy"],
+  "components/flow-layer.ts": [1, "its own hook, flow-board:board"],
   "components/view-more.ts": [1, "bar:sheet"],
   "components/styles-dialog.ts": [1, "panel:styles"],
   "components/packs-page.ts": [1, "panel:packs"],

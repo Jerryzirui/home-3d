@@ -113,7 +113,7 @@ export const SEARCH_WORDS: Readonly<Record<string, readonly string[]>> = {
   // favourites
   favorites: ["favorite", "favourite", "bookmark", "shortcut", "pinned", "saved", "scripts", "scenes", "automations", "routines", "list"],
   tiles_on: ["desktop", "fold", "foldable", "laptop", "ipad", "screen", "large", "first"],
-  home_tiles: ["tiles", "mobile", "start", "screen", "buttons", "grid", "layout", "cards"],
+  home_tiles: ["tiles", "mobile", "start", "screen", "buttons", "grid", "layout", "cards", "power", "flow", "time", "travel", "view", "saved", "walk", "switch"],
   buttons: ["shortcuts", "links", "actions", "tiles", "custom", "tap", "scripts", "scenes", "automations", "service"],
   media_presets: ["music", "sound", "cinema", "alexa", "sonos", "streaming", "speakers", "radio", "spotify", "song", "playlist"],
   // look

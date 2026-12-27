@@ -53,6 +53,8 @@ export interface QuietLook {
   colour: number;
   /** The open room's own light: 1 as it is, less lifts what lies in the dark of an unlit room. */
   lift: number;
+  /** What the power flow keeps, where that is not the usual. */
+  flow?: { keep: number; colour: number };
 }
 
 /** The numbers every material of a view shares. `on`: the programs carry the focus (they compile with it). */
@@ -69,6 +71,8 @@ export function makeFocusUniforms() {
       uFCam: { value: new Vector3() },
       uFHaze: { value: new Vector3() },
       uFLook: { value: new Vector3(0.4, 0.5, 1) },
+      /** What is left of the lines of the quiet part. */
+      uFEdge: { value: 0.1 },
       /** 1: the room on its own, nothing else of the house is drawn. */
       uFOnly: { value: 0 },
     },
@@ -121,6 +125,7 @@ uniform vec3 uFY;
 uniform vec3 uFCam;
 uniform vec3 uFHaze;
 uniform vec3 uFLook;
+uniform float uFEdge;
 uniform float uFOnly;
 // how far a spot of the ground is from the open room with its walls, and from those of its walls that stand in front of
 // it (metres; negative in it); from one room to the next, and from one side of a room to the next, it glides
@@ -213,7 +218,7 @@ const END: Record<Role, string> = {
   // several lamps in one room add up to plain white: seen alone it needs less of it (by day least), and the floor keeps its colour
   light: "gl_FragColor.rgb *= (1.0 - mix(0.2, 0.6, uFHaze.r) * uFocus) * (1.0 - 0.9 * fp3dQ);",
   shade: "gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), fp3dQ);",
-  line: "gl_FragColor.a *= 1.0 - 0.9 * fp3dQ;",
+  line: "gl_FragColor.a *= mix(1.0, uFEdge, fp3dQ);",
 };
 
 /**

@@ -4,19 +4,23 @@
 import { html, nothing, svg } from "lit";
 import { entityName, furnitureEntities } from "../../devices.ts";
 import { snapToWall } from "../../geometry/snap.ts";
-import { deviceSensors, energySummary, flowSegments, gridPoint, mainSolarSensor, proposeEnergySensors, type EnergyPrefs, type FlowSegment, proposeMeters } from "../../energy.ts";
+import { numbered } from "../../board-names.ts";
+import { asksWhere, boardsOf } from "../../boards.ts";
+import { deviceSensors, energySummary, mainSolarSensor, proposeEnergySensors, type EnergyPrefs, proposeMeters } from "../../energy.ts";
+import { flowSegments, gridPoint, type FlowSegment } from "../../energy-routes.ts";
 import { energySensorFor } from "../../wire-ends.ts";
 import { ON_OFF_RATE, ratesFromSensors, tariffStates } from "../../cheap-rate.ts";
 import { prefsRates, type EnergyInfo, type RatePrefs } from "../../energy-rates.ts";
 import { formatNumber } from "../../i18n-core.ts";
 import { energyChipsHidden, moveChip, MAX_ENERGY_CHIPS } from "../../energy-chips.ts";
-import { need, loadMultiSelect } from "./lazy.ts";
+import { boardsChunk, loadBoards, need, loadMultiSelect } from "./lazy.ts";
 import type { EntityOption } from "../../entity-options.ts";
 import { type I18nKey } from "../../i18n.ts";
-import { centroid, ENERGY_DEVICES, DEFAULT_HOLOGRAM, type HologramSettings, signedArea, pointInPolygon, uid, type Building, type EnergyChip, type EnergySystem, MAX_ENERGY_SYSTEMS, type Floor, type Furniture, type SolarField, type Room, type Vec2 } from "../../model.ts";
+import { centroid, labelPoint, ENERGY_DEVICES, DEFAULT_HOLOGRAM, type HologramSettings, signedArea, pointInPolygon, uid, type Building, type EnergyChip, type EnergySystem, MAX_ENERGY_SYSTEMS, type Floor, type Furniture, type SolarField, type Room, type Vec2 } from "../../model.ts";
 import { itemKind } from "../../item-kind.ts";
 import { energyRole, furnitureSize, packInfo, packItemName } from "../../packs.ts";
 import { round, isEnergyDevice, numberish } from "./helpers.ts";
+import { touchOnly, touchWording } from "../../editor-hint.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { iso } from "../../text-direction.ts";
 
@@ -30,6 +34,70 @@ export const SIGN_CHOICES = {
 function numberOrUndefined(raw: string): number | undefined {
   const n = raw.trim() === "" ? NaN : Number(raw);
   return Number.isFinite(n) ? n : undefined;
+}
+
+/** Points of a laid cable are at least this far apart (m), and none stands on the straight way between two others. */
+const POINT_GAP = 0.8;
+const POINT_OFF = 0.12;
+
+/** What is left of an automatic way to drag: its corners, without its ends. */
+export function fewPoints(pts: readonly Vec2[]): Vec2[] {
+  const out: Vec2[] = [pts[0]!];
+  const end = pts[pts.length - 1]!;
+  pts.slice(1, -1).forEach((p, i) => {
+    const [a, b] = [out[out.length - 1]!, pts[i + 2]!];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const off = l < 1e-6 ? 0 : Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / l;
+    if (off > POINT_OFF && Math.hypot(p[0] - a[0], p[1] - a[1]) > POINT_GAP && Math.hypot(end[0] - p[0], end[1] - p[1]) > POINT_GAP) out.push(p);
+  });
+  return out.length > 1 ? out.slice(1) : [pts[Math.floor(pts.length / 2)]!];
+}
+
+/** Round a cable that is shown stays so much of the plan free, under its buttons more (px); less height than `least` shows nothing. */
+const CABLE_ROOM = { side: 28, top: 64, least: 120 };
+
+/** Round markers that would lie on one another are pushed apart (px). */
+const MARKER = 38;
+export function apart(at: readonly (readonly [number, number])[]): [number, number][] {
+  const out = at.map(([x, y]): [number, number] => [x, y]);
+  for (let n = 0; n < 12; n++)
+    for (let i = 0; i < out.length; i++)
+      for (let j = i + 1; j < out.length; j++) {
+        const [dx, dy] = [out[j]![0] - out[i]![0], out[j]![1] - out[i]![1]];
+        const d = Math.hypot(dx, dy);
+        if (d >= MARKER) continue;
+        const [ux, uy, push] = [d ? dx / d : 1, d ? dy / d : 0, (MARKER - d) / 2];
+        (out[i]![0] -= ux * push), (out[i]![1] -= uy * push), (out[j]![0] += ux * push), (out[j]![1] += uy * push);
+      }
+  return out;
+}
+
+/** A box on the screen: left, top, right, bottom (px). */
+type Box = readonly [number, number, number, number];
+/** Roughly how wide a text of the plan is (px): enough to keep two of them apart. */
+const textWidth = (text: string, size: number) => text.length * size * 0.58;
+
+/**
+ * Where a marker's name stands: under it, beside it or over it, wherever it covers least of the other markers (`spots`)
+ * and of the rooms' names (`taken`), and nothing is cut off by the plan's edges.
+ */
+export function nameSpot(at: readonly [number, number], name: string, spots: readonly (readonly [number, number])[], taken: readonly Box[], w: number): { x: number; y: number; anchor: "start" | "middle" | "end" } {
+  const wide = textWidth(name, 11) + 10;
+  const [x, y] = at;
+  const ways = [
+    { x, y: y + 32, anchor: "middle" as const },
+    { x: x + 26, y: y + 4, anchor: "start" as const },
+    { x: x - 26, y: y + 4, anchor: "end" as const },
+    { x, y: y - 26, anchor: "middle" as const },
+  ];
+  const solid: Box[] = [...taken, ...spots.filter((s) => s[0] !== x || s[1] !== y).map(([a, b]): Box => [a - 19, b - 19, a + 19, b + 19])];
+  const cost = (s: (typeof ways)[number]) => {
+    const x0 = s.anchor === "start" ? s.x - 5 : s.anchor === "end" ? s.x - wide + 5 : s.x - wide / 2;
+    const [y0, y1] = [s.y - 12, s.y + 5];
+    const over = solid.reduce((n, [a, b, c, d]) => n + Math.max(0, Math.min(c, x0 + wide) - Math.max(a, x0)) * Math.max(0, Math.min(d, y1) - Math.max(b, y0)), 0);
+    return over + 17 * (Math.max(0, -x0) + Math.max(0, x0 + wide - w));
+  };
+  return ways.reduce((best, s) => (cost(s) < cost(best) - 1 ? s : best));
 }
 
 /** EnergyPart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
@@ -51,33 +119,64 @@ export class EnergyPart {
     return segs;
   }
 
-  /** The cables by key, in order: solar fields, inverters, batteries, the grid. */
+  /** The cables by key, in order: solar fields, inverters, batteries, the feeds between consumer units, the grid. */
   cableKeys(this: Fp3dEditor): string[] {
     const keys = [...new Set(this.cableSegments().map((x) => x.key!))];
-    const rank = (k: string) => (k.startsWith("solar:") ? 0 : k.startsWith("inv:") ? 1 : k.startsWith("bat:") ? 2 : 3);
+    const rank = (k: string) => (k.startsWith("solar:") ? 0 : k.startsWith("inv:") ? 1 : k.startsWith("bat:") ? 2 : k.startsWith("feed:") ? 3 : 4);
     return keys.sort((p, q) => rank(p) - rank(q) || p.localeCompare(q));
   }
 
   /** What a cable key means to the user: "Solar field 1 → Inverter north". */
   cableLabel(this: Fp3dEditor, key: string): string {
-    const furn = (id: string) => {
-      const m = this._doc.floors.flatMap((f) => f.furniture).find((x) => x.id === id);
-      return m ? m.name || this.typeName(m.type) : "?";
-    };
-    const meter = this._doc.floors.flatMap((f) => f.furniture).find((x) => energyRole(x.type) === "meter");
-    const meterName = meter ? meter.name || this.t("furn_meter") : this.t("energy_meter");
-    if (key === "grid") return `${meterName} → ${this.t("furn_grid_point")}`;
+    const names = this.energyNames();
+    const furn = (id: string | undefined) => (id && names.get(id)) || "?";
+    const things = this._doc.floors.flatMap((f) => f.furniture.map((m) => ({ m, floor: f.id })));
+    const inverters = things.filter(({ m }) => energyRole(m.type) === "inverter");
+    const inverter = (id: string | null | undefined) => names.get(id ?? "") ?? (inverters.length === 1 ? furn(inverters[0]!.m.id) : this.t("furn_inverter"));
+    const boards = boardsOf(this._doc);
+    const boardName = (board: string | null | undefined) => (boards.some((b) => b.id === board && b.item) ? furn(board!) : boards[0]?.item ? furn(boards[0].id) : this.t("energy_meter"));
+    const meterName = boardName(null);
+    if (key === "grid") return `${this.t("boards_fed_grid")} → ${meterName}`;
     const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
     if (kind === "solar") {
       const fields = this._doc.settings.roof.solar ?? [];
       const i = fields.findIndex((f) => f.id === id);
       // a solar panel placed as an item (#22)
-      if (i < 0 && this._doc.floors.some((fl) => fl.furniture.some((m) => m.id === id))) return `${furn(id)} → ${this.t("furn_inverter")}`;
+      if (i < 0 && this._doc.floors.some((fl) => fl.furniture.some((m) => m.id === id))) return `${furn(id)} → ${inverter(null)}`;
       const f = fields[i];
-      return `${f?.name || `${this.t("solar_field")} ${i + 1}`} → ${this.t("furn_inverter")}`;
+      return `${f?.name || `${this.t("solar_field")} ${i + 1}`} → ${inverter((this._doc.settings.roof.strings ?? []).find((x) => x.id === f?.string)?.inverter)}`;
     }
-    if (kind === "inv") return `${furn(id)} → ${meterName}`;
-    return `${this.t("furn_inverter")} ↔ ${furn(id)}`;
+    if (kind === "feed") return `${boardName(boards.find((b) => b.id === id)?.parent)} ↔ ${furn(id)}`;
+    if (kind === "inv") return `${furn(id)} → ${boardName(this._doc.floors.flatMap((f) => f.furniture).find((x) => x.id === id)?.board)}`;
+    // a battery hangs on the inverter nearest to it on its floor
+    const me = things.find(({ m }) => m.id === id);
+    const far = (x: Furniture) => Math.hypot(x.x - me!.m.x, x.z - me!.m.z);
+    const near = me && inverters.filter((x) => x.floor === me.floor).sort((p, q) => far(p.m) - far(q.m))[0];
+    return `${inverter(near?.m.id)} ↔ ${furn(id)}`;
+  }
+
+  /** What every energy device is called in this tool: its name, equal ones counted. */
+  energyNames(this: Fp3dEditor): Map<string, string> {
+    return numbered(this._doc.floors.flatMap((f) => f.furniture).filter((m) => isEnergyDevice(m.type)), (m) => m.name?.trim() || this.typeName(m.type));
+  }
+
+  /** The whole of a cable in what the panel leaves free of the plan (a phone's sheet lies over its lower part). */
+  async showCable(this: Fp3dEditor, key: string): Promise<void> {
+    if (this._sheeted && this._sheet === "full") this._sheet = "half";
+    await this.updateComplete;
+    const pts = this.cableSegments().filter((x) => x.key === key && x.floorId === this._floorId).flatMap((x) => [x.a, x.b]);
+    if (!pts.length || this._cableId !== key) return;
+    const sheet = this._sheeted && this._sheet !== "closed" ? (this.renderRoot.querySelector<HTMLElement>(".fp3d-sheet")?.offsetHeight ?? 0) : 0;
+    const [w, h] = [this._size.w, this._size.h - sheet];
+    if (h < CABLE_ROOM.least) return;
+    const { side, top } = CABLE_ROOM;
+    const at = pts.map((p) => this.toScreen([p[0], p[2]]));
+    if (at.every(([x, y]) => x > side && x < w - side && y > top && y < h - side)) return;
+    const [xs, zs] = [pts.map((p) => p[0]), pts.map((p) => p[2])];
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const scale = Math.max(8, Math.min(this._view.scale, (w - 2 * side) / Math.max(1, x1 - x0), (h - top - side) / Math.max(1, z1 - z0)));
+    this.commitPan();
+    this._view = { scale, ox: w / 2 - ((x0 + x1) / 2) * scale, oy: (top + h - side) / 2 - ((z0 + z1) / 2) * scale };
   }
 
   /** Lay a cable by hand: its automatic way (on the plan) becomes points to drag. */
@@ -92,7 +191,7 @@ export class EnergyPart {
       }
     }
     // the ends are the devices themselves: only the way between them is laid
-    const inner = pts.length > 2 ? pts.slice(1, -1) : pts;
+    const inner = pts.length > 2 ? fewPoints(pts) : pts;
     const floorId = this._floorId;
     this.change((d) => {
       d.settings.roof.cables = [...(d.settings.roof.cables ?? []).filter((c) => c.id !== key), { id: key, floor_id: floorId, points: inner.length ? inner : [pts[0] ?? [0, 0]], height: 0.03 }];
@@ -127,54 +226,51 @@ export class EnergyPart {
       const pieces = chain.slice(0, -1).map((p, i) => svg`<line class="fp3d-cable-piece" data-cable-line=${key} data-cable-seg=${i} x1=${p[0]} y1=${p[1]} x2=${chain[i + 1][0]} y2=${chain[i + 1][1]} />`);
       const handles = laid.points.map((p, i) => {
         const q = this.toScreen(p);
-        return svg`<g class="fp3d-vertex" data-cable-pt=${`${key}:${i}`}><circle cx=${q[0]} cy=${q[1]} r="16" class="fp3d-hit" /><circle cx=${q[0]} cy=${q[1]} r="6" /></g>`;
+        return svg`<g class="fp3d-vertex" data-cable-pt=${`${key}:${i}`}><circle cx=${q[0]} cy=${q[1]} r="16" class="fp3d-hit" /><circle cx=${q[0]} cy=${q[1]} r="6" /><text x=${q[0] + 9} y=${q[1] - 7} class="fp3d-cable-no">${i + 1}</text></g>`;
       });
       return svg`<g class=${cls} data-cable=${key}>${lines}${pieces}${handles}</g>`;
     })}</g>`;
+  }
+
+  /** The fields of the picked cable, under its row. */
+  cableForm(this: Fp3dEditor, key: string) {
+    const admin = this.isEditor;
+    const sel = this._doc.settings.roof.cables?.find((c) => c.id === key);
+    const edit = (go: (c: NonNullable<typeof sel>) => void) => this.change((d) => {
+      const c = d.settings.roof.cables?.find((x) => x.id === key);
+      if (c) go(c);
+    });
+    if (!sel) return html`<div class="fp3d-actions"><button class="fp3d-btn fp3d-primary" ?disabled=${!admin || !this._floorId} @click=${() => this.layCable(key)}>${this.t("cable_lay")}</button></div>`;
+    return html`<p class="fp3d-sub">${sel.floor_id === this._floorId ? touchWording(touchOnly(), "cable_points_hint", (k, p) => this.t(k, p)) : this.t("cable_other_floor", { floor: this._doc.floors.find((f) => f.id === sel.floor_id)?.name ?? "" })}</p>
+      <div class="fp3d-form" data-cable-form>
+        ${this.len(this.t("cable_height"), sel.height, (v) => edit((c) => (c.height = Math.min(30, Math.max(0, round(v))))), 0.05, 0)}
+      </div>
+      ${this.sideFold("cable-heights", "", false, this.t("more"), this.t("cable_point_height", { n: `1–${sel.points.length}` }), (sel.heights ?? []).filter((h) => h !== null).length, () => html`<div class="fp3d-form">
+        ${sel.points.map((_, i) => this.len(this.t("cable_point_height", { n: i + 1 }), sel.heights?.[i] ?? sel.height, (v) => edit((c) => (c.heights = c.points.map((_, k) => (k === i ? Math.min(30, Math.max(-30, round(v))) : (c.heights?.[k] ?? null))))), 0.05))}
+      </div>`)}
+      <div class="fp3d-actions">
+        <button class="fp3d-btn fp3d-fix" aria-pressed=${!!sel.locked} title=${this.t("fix_hint")} ?disabled=${!admin} @click=${() => edit((c) => (c.locked = !c.locked))}>${sel.locked ? `🔒 ${this.t("cable_unlock")}` : `🔓 ${this.t("cable_lock")}`}</button>
+        <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.change((d) => (d.settings.roof.cables = (d.settings.roof.cables ?? []).filter((c) => c.id !== key)))}>${this.t("cable_auto")}</button>
+      </div>`;
   }
 
   /** The energy panel's Cables fold (#418, MANY-7): each cable a 44 px row to pick, then lay it by hand with points and a height. */
   renderCableSettings(this: Fp3dEditor) {
     const keys = this.cableKeys();
     if (!keys.length) return nothing;
-    const admin = this.isEditor;
     const cables = this._doc.settings.roof.cables ?? [];
-    const sel = this._cableId ? cables.find((c) => c.id === this._cableId) : undefined;
     const laidN = keys.filter((k) => cables.some((c) => c.id === k)).length;
     return this.sideFold("energy-cables", "", !!this._cableId, `〰 ${this.t("cables_title")} (${keys.length})`, laidN ? this.t("cables_laid_n", { n: laidN }) : this.t("cables_auto_all"), 0, () => html`
       <div class="fp3d-with-info"><p class="fp3d-sub">${this.t("cables_hint_short")}</p>${this.infoButton("cables_hint", this.t("cables_title"))}</div>
       <div class="fp3d-pick-list">
-        ${keys.map((key) =>
-          this.pickRow(this.cableLabel(key), cables.some((c) => c.id === key) ? this.t("cable_laid") : "", key === this._cableId, () => {
+        ${keys.map((key) => html`${this.pickRow(this.cableLabel(key), cables.some((c) => c.id === key) ? this.t("cable_laid") : "", key === this._cableId, () => {
             this._cableId = key === this._cableId ? null : key;
             // a laid cable lives on its floor: the plan goes there so its points can be dragged
             const laid = cables.find((c) => c.id === key);
             if (this._cableId && laid && this._doc.floors.some((f) => f.id === laid.floor_id)) this._floorId = laid.floor_id;
-          }),
-        )}
-      </div>
-      ${this._cableId
-        ? html`<div class="fp3d-actions">
-              ${sel
-                ? html`<button class="fp3d-btn fp3d-fix" aria-pressed=${!!sel.locked} title=${this.t("fix_hint")} ?disabled=${!admin} @click=${() => this.change((d) => {
-                      const c = d.settings.roof.cables?.find((x) => x.id === sel.id);
-                      if (c) c.locked = !c.locked;
-                    })}>
-                      ${sel.locked ? `🔒 ${this.t("unfix")}` : `🔓 ${this.t("fix")}`}
-                    </button>
-                    <button class="fp3d-btn" ?disabled=${!admin} @click=${() => this.change((d) => (d.settings.roof.cables = (d.settings.roof.cables ?? []).filter((c) => c.id !== this._cableId)))}>${this.t("cable_auto")}</button>`
-                : html`<button class="fp3d-btn fp3d-primary" ?disabled=${!admin || !this._floorId} @click=${() => this.layCable(this._cableId!)}>${this.t("cable_lay")}</button>`}
-            </div>
-            ${sel
-              ? html`<div class="fp3d-form">
-                    ${this.len(this.t("cable_height"), sel.height, (v) => this.change((d) => {
-                      const c = d.settings.roof.cables?.find((x) => x.id === sel.id);
-                      if (c) c.height = Math.min(30, Math.max(0, round(v)));
-                    }), 0.05, 0)}
-                  </div>
-                  <p class="fp3d-sub">${sel.floor_id === this._floorId ? this.t("cable_points_hint") : this.t("cable_other_floor", { floor: this._doc.floors.find((f) => f.id === sel.floor_id)?.name ?? "" })}</p>`
-              : nothing}`
-        : nothing}`);
+            if (this._cableId) void this.showCable(key);
+          })}${key === this._cableId ? html`<div class="fp3d-tree-open">${this.cableForm(key)}</div>` : nothing}`)}
+      </div>`);
   }
 
   renderEnergyMarkers(this: Fp3dEditor) {
@@ -183,6 +279,22 @@ export class EnergyPart {
     const icons: Record<string, string> = { inverter: "⚡", home_battery: "🔋", wallbox: "🔌", meter: "📟", grid_point: "🏁", solar: "☀" };
     const h = this._doc.settings.roof.hologram;
     const holoPt = h?.place === "free" && Number.isFinite(h.x) && Number.isFinite(h.z) ? this.toScreen([h.x!, h.z!]) : null;
+    // the units the power runs through: by name, and the one whose row is open stands out
+    const units = new Set(boardsOf(this._doc).map((b) => b.id));
+    const devices = floor.furniture.filter((m) => isEnergyDevice(m.type));
+    const names = this.energyNames();
+    const spots = apart(devices.map((m) => this.toScreen([m.x, m.z])));
+    const labels = this.planLabels(floor);
+    const rooms = floor.rooms.filter((r) => labels.has(`r:${r.id}`)).map((r): Box => {
+      const [x, y] = this.toScreen(labelPoint(r));
+      const half = textWidth(r.name, 13) / 2;
+      return [x - half, y - 13, x + half, y + 2];
+    });
+    const name = (m: Furniture, x: number, y: number) => {
+      const text = names.get(m.id) ?? "";
+      const s = nameSpot([x, y], text, spots, rooms, this._size.w);
+      return svg`<text x=${s.x} y=${s.y} class="fp3d-energy-name" style=${`text-anchor: ${s.anchor}`}>${text}</text>`;
+    };
     return svg`<g class="fp3d-energy-markers">${
       holoPt
         ? svg`<g data-holo-pt="1" class="fp3d-energy-marker fp3d-holo-pt">
@@ -192,18 +304,27 @@ export class EnergyPart {
           <title>${this.t("holo_place_free")}</title>
         </g>`
         : nothing
-    }${floor.furniture
-      .filter((m) => isEnergyDevice(m.type))
-      .map((m) => {
-        const [x, y] = this.toScreen([m.x, m.z]);
-        const sel = m.id === this._furnitureId;
+    }${devices.map((m, i) => {
+        const [x, y] = spots[i]!;
+        const [px, py] = this.toScreen([m.x, m.z]);
+        const sel = m.id === this._furnitureId || this._boardSel === `b:${m.id}`;
         return svg`<g data-energy-device=${m.id} class=${`fp3d-energy-marker${sel ? " fp3d-energy-marker-sel" : ""}`}>
+          ${Math.hypot(px - x, py - y) > 3 ? svg`<line x1=${px} y1=${py} x2=${x} y2=${y} />` : nothing}
           <circle cx=${x} cy=${y} r="17" />
           <text x=${x} y=${y + 6} class="fp3d-energy-icon">${icons[energyRole(m.type) ?? m.type] ?? "⚡"}</text>
-          ${sel ? svg`<text x=${x} y=${y + 32} class="fp3d-energy-name">${this.typeName(m.type)}</text>` : nothing}
+          ${sel || units.has(m.id) ? name(m, x, y) : nothing}
           <title>${this.typeName(m.type)}</title>
         </g>`;
-      })}</g>`;
+      })}${this.shownMark(rooms)}</g>`;
+  }
+
+  /** Where the device is that somebody asked for in "Boards and circuits" (#871). */
+  shownMark(this: Fp3dEditor, rooms: readonly Box[] = []) {
+    const at = this.live.shown;
+    if (!at || at.floorId !== this.floor?.id || !this._boardSel) return nothing;
+    const [x, y] = this.toScreen([at.x, at.z]);
+    const s = nameSpot([x, y], at.name, [], rooms, this._size.w);
+    return svg`<g class="fp3d-energy-marker fp3d-energy-marker-sel fp3d-energy-shown" data-shown=${at.key}><circle cx=${x} cy=${y} r="17" /><text x=${s.x} y=${s.y} class="fp3d-energy-name" style=${`text-anchor: ${s.anchor}`}>${at.name}</text></g>`;
   }
 
   /** Sidebar of the energy tool: the selected solar field, or the overview (fields, strings). */
@@ -214,7 +335,7 @@ export class EnergyPart {
     if (device)
       return html`<button class="fp3d-btn fp3d-back" @click=${() => this.selectItem("furniture", null)}>‹ ${this.t("tool_energy")}</button>
         ${this.renderFurnitureForm(device)}`;
-    return html`${this.renderEnergyChecklist()}${this.renderSolarList()}${this.renderEnergyDevices()}${this.renderCableSettings()}
+    return html`${this.renderEnergyChecklist()}${this.lazyPart(boardsChunk(), loadBoards, (m) => m.renderBoards(this))}${this.renderSolarList()}${this.renderEnergyDevices()}${this.renderCableSettings()}
       ${this.renderSettingsLink("energy", null, "settings_moved_energy")}`;
   }
 
@@ -354,7 +475,7 @@ export class EnergyPart {
       { state: fields.length ? "ok" : "todo", label: this.t(fields.length ? "chk_solar" : "chk_solar_add"), action: fields.length ? () => (this._solarId = fields[0].id) : () => this.addSolarField() },
       meters.length
         ? { state: meterOk ? "ok" : "todo", label: this.t(meterOk ? "chk_meter" : "chk_meter_sensor"), action: () => goTo(meters[0]) }
-        : { state: "todo", label: this.t("chk_meter_add"), action: () => this.addEnergyDevice("meter") },
+        : { state: "todo", label: this.t("flow_add_meter"), action: () => this.addBoard() },
       inverters.length
         ? { state: inverterOk ? "ok" : "todo", label: this.t(inverterOk ? "chk_inverter" : "chk_inverter_sensor"), action: () => goTo(inverters.find((x) => !this.devicePower(x.m, links)) ?? inverters[0]) }
         : { state: "todo", label: this.t("chk_inverter_add"), action: () => this.addEnergyDevice("inverter") },
@@ -375,13 +496,18 @@ export class EnergyPart {
     </section>`;
   }
 
+  /** The next consumer unit (#871): the first one feeds all, a further one hangs on it. */
+  addBoard(this: Fp3dEditor): void {
+    void loadBoards().then(() => boardsChunk()!.newBoard(this));
+  }
+
   /**
    * Add an energy device where it belongs: a wallbox in the garage (or carport), an inverter or a battery in a
    * utility room (or the garage), else in the selected room; against the nearest wall, and the plan goes there.
    */
-  addEnergyDevice(this: Fp3dEditor, type: string): void {
+  addEnergyDevice(this: Fp3dEditor, type: string, more: Partial<Furniture> = {}, open = true): string | null {
     const floor = this.floor;
-    if (!floor || !this.isEditor) return;
+    if (!floor || !this.isEditor) return null;
     if (type === "grid_point") {
       // the grid connection goes where the cable would reach the street by itself; then it can be dragged
       const auto = gridPoint(this._doc);
@@ -391,7 +517,7 @@ export class EnergyPart {
       this.change((_, f) => f.furniture.push(point));
       this.selectItem("furniture", point.id);
       this.showPoint(point.x, point.z);
-      return;
+      return point.id;
     }
     const areaName = (r: Room) => `${r.name} ${(r.area_id && this.hass?.areas?.[r.area_id]?.name) || ""} ${r.area_id ?? ""}`.toLowerCase();
     const rooms = floor.rooms.filter((r) => r.points.length >= 3);
@@ -400,7 +526,7 @@ export class EnergyPart {
     const garage = find(/garage|carport/) ?? parked;
     const utility = find(/utility|basement|cellar|boiler|plant ?room/);
     const hall = find(/hall|entr|lobby/);
-    const room = (type === "wallbox" ? garage : type === "meter" ? (utility ?? hall ?? garage) : (utility ?? garage)) ?? this.room ?? rooms.sort((a, b) => Math.abs(signedArea(b.points)) - Math.abs(signedArea(a.points)))[0];
+    const room = (type === "wallbox" ? garage : energyRole(type) === "meter" ? (utility ?? hall ?? garage) : (utility ?? garage)) ?? this.room ?? rooms.sort((a, b) => Math.abs(signedArea(b.points)) - Math.abs(signedArea(a.points)))[0];
     const [w, d, h] = furnitureSize(type);
     let [x, z] = room ? centroid(room.points) : this.toWorld(this._size.w / 2, this._size.h / 2);
     if (room) {
@@ -425,13 +551,14 @@ export class EnergyPart {
       const b = best as { mx: number; mz: number; nx: number; nz: number; l: number } | null;
       if (b) [x, z] = [b.mx + b.nx * (d / 2 + 0.25), b.mz + b.nz * (d / 2 + 0.25)];
     }
-    const item: Furniture = { id: uid("furniture"), type, x: round(x), z: round(z), rotation: 0, w, d, h, variant: null };
+    const item: Furniture = { id: uid("furniture"), type, x: round(x), z: round(z), rotation: 0, w, d, h, variant: null, ...more };
     // against the nearest wall of its room, like furniture snapping to a wall
-    const snapped = room ? snapToWall({ ...floor, furniture: [...floor.furniture, item] }, item, this._doc.settings.wall_interior) : null;
+    const snapped = room && more.x === undefined ? snapToWall({ ...floor, furniture: [...floor.furniture, item] }, item, this._doc.settings.wall_interior) : null;
     if (snapped) Object.assign(item, { x: round(snapped.x), z: round(snapped.z), rotation: snapped.rotation });
     this.change((_, f) => f.furniture.push(item));
-    this.selectItem("furniture", item.id);
+    if (open) this.selectItem("furniture", item.id);
     this.showPoint(item.x, item.z);
+    return item.id;
   }
 
   /**
@@ -486,9 +613,25 @@ export class EnergyPart {
   /** The circuit a device hangs on (a circuit monitor's channel), so its watts are not counted on top of it (#43). */
   circuitSelect(this: Fp3dEditor, value: string | null, own: string | null, onChange: (v: string | null) => void) {
     const options = this.entityOptions((id) => this.isPowerSensor(id)).filter((o) => o.id !== own);
+    // a plan with circuits or units of its own asks for one of those
+    if (asksWhere(this._doc)) return this.renderHangsOn();
     return html`${this.entitySelect(this.t("energy_circuit"), value ?? "none", undefined, options, (v) => onChange(v && v !== "none" ? v : null))}
       <p class="fp3d-sub fp3d-wide">${this.t("energy_circuit_hint")}</p>
       ${value ? nothing : html`<p class="fp3d-sub fp3d-wide fp3d-warn">${this.t("energy_circuit_unset")}</p>`}`;
+  }
+
+  /** Where the selected item or device hangs (#871): one of the plan's circuits, or straight on a consumer unit. */
+  renderHangsOn(this: Fp3dEditor) {
+    const t = this.furnitureItem ?? this.device;
+    if (!t) return nothing;
+    return this.lazyPart(boardsChunk(), loadBoards, (m) =>
+      m.hangSelect(this, t, (to) =>
+        this.change((_, floor) => {
+          const x = "id" in t ? floor.furniture.find((f) => f.id === t.id) : floor.placements.find((p) => p.entity_id === t.entity_id);
+          if (x) m.hang(x, to);
+        }),
+      ),
+    );
   }
 
   /** The energy sensor whose today's kWh its cable end shows (#29): found on the device unless chosen here. */

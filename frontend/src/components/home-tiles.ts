@@ -7,12 +7,15 @@
 
 import { css, html, LitElement, nothing } from "lit";
 import { defineElement } from "../define.ts";
+import { devicePrefs } from "../device-prefs.ts";
 import { stillUrl } from "../device-popup-model.ts";
 import type { ChipView } from "../energy-chips.ts";
 import { runButton } from "../devices.ts";
-import { floorTiles, houseTiles, starts, tileFacts, tileThere, tileView, type TileDeed, type TileView } from "../home-tiles.ts";
+import { floorTiles, houseTiles, starts, tileFacts, tileThere, tileView, viewIds, type TileDeed, type TileView } from "../home-tiles.ts";
 import { translate, type I18nKey } from "../i18n.ts";
+import { need } from "../lazy-part.ts";
 import type { LitRoom } from "../lights-once.ts";
+import { loadViewParts, viewKit } from "../load-parts.ts";
 import type { Building } from "../model.ts";
 import { openMoreInfo, toggleEntity } from "../markers.ts";
 import { usedRooms } from "../room-rows.ts";
@@ -21,8 +24,9 @@ import { tokens } from "../styles.ts";
 import { pagesOf, type Placed } from "../tile-list.ts";
 import { switchUndo } from "../undo-bar.ts";
 import type { HomeAssistant } from "../types.ts";
+import type { ViewParts } from "../view-parts.ts";
 import { faceBody, faceClass, faceCss, facePicture } from "./tile-face.ts";
-import type { BarInfo } from "./view-bar.ts";
+import type { BarContext, BarInfo } from "./view-bar.ts";
 import { UndoSpot } from "./undo-spot.ts";
 import { ICON, icon } from "./view-icons.ts";
 
@@ -42,6 +46,8 @@ export class Fp3dHomeTiles extends LitElement {
     chips: { attribute: false },
     floorId: { attribute: false },
     canEdit: { attribute: false },
+    ctx: { attribute: false },
+    info: { attribute: false },
     row: { type: Boolean, reflect: true },
     _more: { state: true },
     _tick: { state: true },
@@ -62,6 +68,10 @@ export class Fp3dHomeTiles extends LitElement {
   /** The floor in sight: its lights and rooms instead of the house's tiles. */
   declare floorId: string | null;
   declare canEdit: boolean;
+  /** What the view shows now, for the tiles that switch a part of it (view-parts.ts). */
+  declare ctx: BarContext | null;
+  declare info: BarInfo | null;
+  private parts: ViewParts = new Map();
   /** One low row, for a larger screen (#863). */
   declare row: boolean;
   /** The row goes on: to its start, to its end; null: all of it shows. */
@@ -92,6 +102,8 @@ export class Fp3dHomeTiles extends LitElement {
     this.chips = [];
     this.floorId = null;
     this.canEdit = false;
+    this.ctx = null;
+    this.info = null;
     this.row = false;
     this._more = null;
     this._tick = 0;
@@ -144,6 +156,7 @@ export class Fp3dHomeTiles extends LitElement {
     if (what === "info") return value ? openMoreInfo(this, value) : undefined;
     if (what === "path" || what === "service") runButton(hass, this, { action: what === "path" ? "navigate" : what, target: value, data }, (error) => this.t("service_failed", { error }));
     else if (flip) this.flip(v, flip);
+    else if (what === "view") viewKit!.runPart(this.parts.get(value!)!, this, { hass, prefs: devicePrefs });
     else this.fire("tile-do", v.open satisfies TileDeed);
     if (starts(v.open)) this.flash(v.key);
   }
@@ -261,7 +274,7 @@ export class Fp3dHomeTiles extends LitElement {
       ${picture ? facePicture(picture, () => (this._dead = picture)) : nothing}
       ${v.open.what === "none"
         ? html`<div class="main" @pointerdown=${this.press(v.slot)} @contextmenu=${this.menu(v.slot)}>${body}</div>`
-        : html`<button class="main" aria-haspopup=${starts(v.open) || v.open.what === "path" ? nothing : "dialog"} @pointerdown=${this.press(v.slot)} @contextmenu=${this.menu(v.slot)} @click=${() => this.tap(v)}>${body}</button>`}
+        : html`<button class="main" aria-haspopup=${starts(v.open) || v.open.what === "path" || v.open.what === "view" ? nothing : "dialog"} aria-pressed=${v.pressed === undefined ? nothing : `${v.pressed}`} @pointerdown=${this.press(v.slot)} @contextmenu=${this.menu(v.slot)} @click=${() => this.tap(v)}>${body}</button>`}
       ${act}
     </div>`;
   }
@@ -279,7 +292,7 @@ export class Fp3dHomeTiles extends LitElement {
     const battery = of("battery");
     const sun = of("solar");
     const side = battery ? `${this.t("now_battery")} ${battery.value.split(" · ").at(-1)}` : sun && sun !== house ? `${sun.label} ${sun.value}` : "";
-    return html`<button class="power" aria-haspopup="dialog" @click=${() => this.fire("tile-do", { what: "energy", value: null })}>
+    return html`<button class="power" @click=${() => this.fire("tile-do", { what: "energy", value: null })}>
       ${icon(ICON.grid, 22)}<b>${house.cls === "total" ? this.t("home_uses", { value: house.value }) : `${house.label} ${house.value}`}</b>${side ? html`<small>${side}</small>` : nothing}${icon(ICON.right, 16)}
     </button>`;
   }
@@ -290,9 +303,19 @@ export class Fp3dHomeTiles extends LitElement {
     if (!hass || !b) return nothing;
     const facts = tileFacts(hass, b, this.rooms);
     const floor = this.floorId;
-    const tiles = floor ? floorTiles(floor, this.rooms, usedRooms(hass, b)) : houseTiles(hass, b, facts, this.rooms, this.chips).tiles.filter((x) => !x.spec || tileThere(hass, b, facts, this.rooms, this.chips, x));
+    const all = floor ? floorTiles(floor, this.rooms, usedRooms(hass, b)) : houseTiles(hass, b, facts, this.rooms, this.chips).tiles;
+    if (all.some((x) => viewIds(x).length)) {
+      // (all at once: a tile that comes later would push the others away)
+      if (!viewKit || !this.ctx) {
+        need(loadViewParts);
+        void loadViewParts().then(() => this.requestUpdate(), () => undefined);
+        return nothing;
+      }
+      this.parts = viewKit.partsById(viewKit.viewParts({ hass, building: b, ctx: this.ctx, info: this.info, prefs: devicePrefs }));
+    }
+    const tiles = all.filter((x) => !x.spec || tileThere(hass, b, facts, this.rooms, this.chips, x, this.parts));
     const wide = new Set(tiles.filter((x) => x.spec?.wide).map((x) => x.slot));
-    const views = tiles.map((x) => tileView(hass, b, x, facts, this.rooms, this.lit, this.guarded, this.chips));
+    const views = tiles.map((x) => tileView(hass, b, x, facts, this.rooms, this.lit, this.guarded, this.chips, this.parts));
     this.count(views);
     if (this.row) {
       if (!views.length) return nothing;
@@ -392,16 +415,17 @@ export class Fp3dHomeTiles extends LitElement {
       .power {
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 8px;
         min-height: 46px;
         padding: 4px 12px 4px 14px;
         border-top: 1px solid var(--line);
         text-align: start;
       }
       .power b {
-        flex: 1 0 auto;
-        max-width: 80%;
+        flex: 1 1 auto;
+        min-width: 0;
         font-size: min(0.9375rem, 24px);
+        text-wrap: balance;
       }
       .power > svg:first-child {
         color: var(--fp3d-accent);
@@ -409,9 +433,9 @@ export class Fp3dHomeTiles extends LitElement {
       .power > svg:last-child {
         color: var(--fp3d-muted);
       }
+      /* a long language gives the house a second line; the battery's figure is never cut */
       .power small {
-        flex: 0 1 auto;
-        min-width: 0;
+        flex: none;
       }
       @media (hover: hover) {
         .main:hover,

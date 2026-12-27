@@ -19,6 +19,7 @@ import type { RoomTile } from "./room-tiles.ts";
 import { isNumber, signOf, stateWords, ticks, tone } from "./state-words.ts";
 import { AUTO, isFirstList, keysOf, specOf, TILE_MAX } from "./tile-list.ts";
 import type { HomeAssistant } from "./types.ts";
+import type { ViewPart, ViewParts } from "./view-parts.ts";
 
 /** So many a home gets by itself, before its favourites. */
 export const TILE_COUNT = 4;
@@ -28,6 +29,8 @@ export const OWN_TILES = ["lights", "door", "climate", "night", "covers"] as con
 const FLOOR_LIGHTS = "lights:";
 /** An own value of the house (#621): "chip:<id>". */
 export const CHIP = "chip:";
+/** A part of Home 3D's own view (view-parts.ts): "view:<id>". */
+export const VIEW = "view:";
 export type OwnTile = (typeof OWN_TILES)[number];
 
 /** What a tile is about; "": it only does something. */
@@ -185,9 +188,14 @@ export function houseTiles(hass: HomeAssistant, b: Building, f: TileFacts, rooms
   return { auto: !saved || saved.every((x) => x === AUTO), tiles: tiles.map((t, i) => ({ ...t, key: keys[i]! })) };
 }
 
+const NO_PARTS: ViewParts = new Map();
+/** The part of the view a tile is about, or that a tap on it switches. */
+export const viewIds = ({ ref, spec }: Pick<HomeTile, "ref" | "spec">): string[] => [...(ref.startsWith(VIEW) ? [ref.slice(VIEW.length)] : []), ...(spec?.tap?.view ? [spec.tap.view] : [])];
+
 /** Is there something to draw? Not for a chosen tile whose device is gone, nor for one that has nothing to say or do yet. */
-export function tileThere(hass: HomeAssistant, b: Building, f: TileFacts, rooms: readonly RoomTile[], chips: readonly ChipView[], { ref, spec }: HomeTile): boolean {
-  if (!ref) return !!(spec?.name || spec?.value || spec?.tap?.target);
+export function tileThere(hass: HomeAssistant, b: Building, f: TileFacts, rooms: readonly RoomTile[], chips: readonly ChipView[], { ref, spec }: HomeTile, parts: ViewParts = NO_PARTS): boolean {
+  if (!ref) return spec?.tap?.view ? parts.has(spec.tap.view) : !!(spec?.name || spec?.value || spec?.tap?.target);
+  if (ref.startsWith(VIEW)) return parts.has(ref.slice(VIEW.length));
   if (ref.startsWith(CHIP)) return chips.some((c) => CHIP + c.id === ref);
   // one that only does not answer keeps its place, and says so
   if (ref === "climate") return f.climates.length > 0;
@@ -208,7 +216,7 @@ export type TileIcon = "bulb" | "door" | "heat" | "moon" | "covers" | "plug" | "
 
 /** What a tap does: the host knows how. */
 export interface TileDeed {
-  what: "lights" | "camera" | "device" | "night" | "covers" | "room" | "now" | "run" | "button" | "info" | "path" | "service" | "toggle" | "none";
+  what: "lights" | "camera" | "device" | "night" | "covers" | "room" | "now" | "run" | "button" | "info" | "path" | "service" | "toggle" | "view" | "none";
   value: string | null;
   /** service: what is sent with it. */
   data?: Record<string, unknown>;
@@ -250,6 +258,10 @@ export interface TileView {
   says?: boolean;
   /** Its words change each second (a timer). */
   ticks?: boolean;
+  /** The sign of a part of the view, in place of `icon`. */
+  sign?: ViewPart["sign"];
+  /** A tap switches a part of the view: whether that is on. */
+  pressed?: boolean;
 }
 
 /** What has a sheet of its own in Home 3D; everything else opens Home Assistant's details. */
@@ -273,7 +285,7 @@ export function touches(hass: HomeAssistant, target: string, data: Record<string
 }
 
 /** The tile with the choices of its own: its name and icon, what it shows, what a tap does. */
-function dressed(hass: HomeAssistant, b: Building, v: TileView, spec: TileSpec, rooms: readonly RoomTile[], guarded: ReadonlySet<string>): TileView {
+function dressed(hass: HomeAssistant, b: Building, v: TileView, spec: TileSpec, rooms: readonly RoomTile[], guarded: ReadonlySet<string>, parts: ViewParts): TileView {
   const out: TileView = { ...v, name: spec.name ?? v.name };
   const other = spec.value ?? (spec.attribute && v.ref.includes(".") ? v.ref : null);
   if (other) {
@@ -294,7 +306,9 @@ function dressed(hass: HomeAssistant, b: Building, v: TileView, spec: TileSpec, 
   const entity = v.ref.includes(".") ? v.ref : null;
   if (tap) {
     out.ask = false;
-    if (tap.action === "none") out.open = { what: "none", value: null };
+    delete out.pressed;
+    if (tap.view) Object.assign(out, taps(parts.get(tap.view)));
+    else if (tap.action === "none") out.open = { what: "none", value: null };
     else if (tap.action === "navigate") out.open = { what: "path", value: tap.target ?? "" };
     else if (tap.action === "service") {
       out.open = { what: "service", value: tap.target ?? "", data: tap.data };
@@ -332,15 +346,23 @@ function nameless(hass: HomeAssistant, b: Building, spec: TileSpec): string {
 export const starts = (d: TileDeed): boolean => ["run", "button", "service", "toggle"].includes(d.what);
 
 /** What a tile says and does. `chips`: the own values of the house, for the tiles that show one. */
-export function tileView(hass: HomeAssistant, b: Building, tile: HomeTile, f: TileFacts, tiles: readonly RoomTile[], lit: readonly LitRoom[], guarded: ReadonlySet<string> = new Set(), chips: readonly ChipView[] = []): TileView {
-  const v = plainView(hass, b, tile, f, tiles, lit, guarded, chips);
-  return tile.spec && (typeof tile.spec.ref !== "string" || Object.keys(tile.spec).length > 1) ? dressed(hass, b, v, tile.spec, tiles, guarded) : v;
+export function tileView(hass: HomeAssistant, b: Building, tile: HomeTile, f: TileFacts, tiles: readonly RoomTile[], lit: readonly LitRoom[], guarded: ReadonlySet<string> = new Set(), chips: readonly ChipView[] = [], parts: ViewParts = NO_PARTS): TileView {
+  const v = plainView(hass, b, tile, f, tiles, lit, guarded, chips, parts);
+  return tile.spec && (typeof tile.spec.ref !== "string" || Object.keys(tile.spec).length > 1) ? dressed(hass, b, v, tile.spec, tiles, guarded, parts) : v;
 }
 
-function plainView(hass: HomeAssistant, b: Building, tile: HomeTile, f: TileFacts, tiles: readonly RoomTile[], lit: readonly LitRoom[], guarded: ReadonlySet<string>, chips: readonly ChipView[]): TileView {
+/** What a tap on a part of the view does; one that is gone does nothing. */
+const taps = (p: ViewPart | undefined): Pick<TileView, "open" | "pressed"> => (p ? { open: { what: "view", value: p.id }, ...(p.on === null ? {} : { pressed: p.on }) } : { open: { what: "none", value: null } });
+
+function plainView(hass: HomeAssistant, b: Building, tile: HomeTile, f: TileFacts, tiles: readonly RoomTile[], lit: readonly LitRoom[], guarded: ReadonlySet<string>, chips: readonly ChipView[], parts: ViewParts): TileView {
   const t = (k: I18nKey, v?: Record<string, string | number>) => translate(hass, k, v);
   const own = { slot: tile.slot, ref: tile.ref, auto: tile.auto, key: tile.key ?? tile.ref };
   const base = { ...own, warn: false, camera: null, mdi: null, ask: false, button: null };
+  const part = parts.get(viewIds(tile)[0] ?? "");
+  if (part && (!tile.ref || tile.ref.startsWith(VIEW))) {
+    const says = [part.on === null ? null : t(part.on ? "home_on" : "home_off"), part.says].filter(Boolean).join(" · ");
+    return { ...base, icon: "scene", sign: part.sign, name: part.name, title: part.name, value: says, detail: says, lit: !!(part.on ?? part.here), ...taps(part) } as TileView;
+  }
   if (!tile.ref) {
     const name = nameless(hass, b, tile.spec ?? {});
     return { ...base, icon: "scene", name, title: name, value: "", detail: "", lit: false, open: { what: "none", value: null } };
@@ -398,7 +420,9 @@ function plainView(hass: HomeAssistant, b: Building, tile: HomeTile, f: TileFact
   }
   if (tile.ref === "climate") {
     const c = [...f.climates].sort((p, q) => climateScore(hass, q.id) - climateScore(hass, p.id))[0]!;
-    return { ...climateView(hass, c.id, c.room, t), ...own };
+    // the room's name stands on it: it says what the room's own line says, also when a sensor there tells it
+    const temp = c.room ? tiles.find((x) => x.name.trim() === c.room && x.climates.includes(c.id))?.temp : null;
+    return { ...climateView(hass, c.id, c.room, t, temp), ...own };
   }
   if (tile.ref.startsWith("room:")) {
     const r = tiles.find((x) => x.roomId === tile.ref.slice(5))!;
@@ -463,10 +487,11 @@ function plainView(hass: HomeAssistant, b: Building, tile: HomeTile, f: TileFact
   };
 }
 
-function climateView(hass: HomeAssistant, id: string, where: string | null, t: (k: I18nKey, v?: Record<string, string | number>) => string): TileView {
+function climateView(hass: HomeAssistant, id: string, where: string | null, t: (k: I18nKey, v?: Record<string, string | number>) => string, temp?: number | null): TileView {
   const st = hass.states[id];
   const a = st?.attributes ?? {};
-  const now = typeof a.current_temperature === "number" ? degrees(hass, a.current_temperature) : null;
+  const own = temp ?? a.current_temperature;
+  const now = typeof own === "number" ? degrees(hass, own) : null;
   const dead = isUnavailable(st);
   const set = typeof a.temperature === "number" ? t("home_set_to", { temp: degrees(hass, a.temperature, Number.isInteger(a.temperature) ? 0 : 1) }) : null;
   const how = dead ? t("home_no_answer") : st!.state === "off" ? t("home_off") : set;

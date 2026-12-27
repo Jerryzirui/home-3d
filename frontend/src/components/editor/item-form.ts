@@ -1,6 +1,8 @@
 // The item panel: the furniture form and its fields, floor, actions, state links, colours and paint,
 // household, awning, motion, tech, gangs, main links, parking, car and picture rules.
 
+import { asksWhere, boardItems, boardsOf, NOT_FED } from "../../boards.ts";
+import { boardsChunk, loadBoards } from "./lazy.ts";
 import { html, nothing } from "lit";
 import { fetchPackNames, storeImage } from "../../api.ts";
 import type { NamedPack } from "../../away-packs.ts";
@@ -811,6 +813,9 @@ export class ItemFormPart {
     const heating = isThermostatItem(f.type);
     const role = energyRole(f.type);
     const energy = isEnergyDevice(f.type);
+    // a consumer unit behind another one, or one that is no part of the flow (#871): its sensor is that of its own feed
+    const unit = role === "meter" && !volumeMeter(f.type);
+    const fed = unit && (f.fed_by === NOT_FED || !!boardsOf(this._doc).find((b) => b.id === f.id)?.parent);
     // the field's label and likely domains from the item's kind, family and tags (#132)
     const field = linkField(f.type);
     const entities = this.entityOptions(linkFilter(hass, f.type), f.type);
@@ -887,7 +892,7 @@ export class ItemFormPart {
               (v) => this.updateFurniture({ extra: v === "none" ? null : v }),
             )
           : nothing}
-        ${energy && f.type !== "grid_point" && !volumeMeter(f.type)
+        ${energy && f.type !== "grid_point" && !volumeMeter(f.type) && !fed
           ? // an energy device's power sensor is its main link (#397): it stays in the main section
             this.entitySelect(
               this.t(role === "meter" ? "energy_grid" : role === "inverter" ? "energy_solar_sensor" : role === "home_battery" ? "energy_battery_sensor" : "furn_power"),
@@ -898,7 +903,9 @@ export class ItemFormPart {
             )
           : nothing}
         ${role === "inverter" ? html`<p class="fp3d-sub fp3d-wide">${this.t("inverter_power_hint")}</p>` : nothing}
-        ${role === "meter" && !volumeMeter(f.type) && !(f.export && f.export !== "none")
+        ${unit && boardItems(this._doc).length > 1 ? this.lazyPart(boardsChunk(), loadBoards, (m) => m.feedFields(this, f)) : nothing}
+        ${(role === "inverter" || role === "wallbox") && asksWhere(this._doc) ? this.renderHangsOn() : nothing}
+        ${role === "meter" && !fed && !volumeMeter(f.type) && !(f.export && f.export !== "none")
           ? // which way its one signed sensor counts (#423): the plan's grid sign, the same choice as in the energy balance
             this.renderSignChoice("grid", this._doc.energy.grid_invert, (v) => this.setEnergy({ grid_invert: v }))
           : role === "home_battery" && !(f.charge && f.charge !== "none")
@@ -920,7 +927,7 @@ export class ItemFormPart {
                 : nothing}`
           : nothing}
       </div>
-      ${role === "meter"
+      ${role === "meter" && !fed
         ? html`<div class="fp3d-form fp3d-links">
             ${this.withInfo(this.entitySelect(this.t("furn_export"), f.export ?? null, undefined, power, (v) => this.updateFurniture({ export: v === "none" ? null : v })), "furn_export_hint", this.t("furn_export"))}
           </div>`

@@ -2,6 +2,28 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.1.0 (27 December 2026)
+
+The plan format is still 10, and your plan opens as it is.
+
+- **See where the power comes from and who uses it (#871):** tap the power figure at the foot of the screen. The house steps back and its cables light up in the colour of the sun, the battery or the grid. The biggest users show their name and watts, and a tap on one opens its device. A key says what each source does now, also when the battery charges or you sell power. Tap the key for the list **Power now**. The ✕ beside it brings back the view you had. If your plan has no consumer unit, the figure opens the list as before.
+- **More than one consumer unit (#871):** a plan can have several consumer units ("boards" for short), each fed by the grid or by another one. The cable between two of them shows which way the power runs: to the car in the garage at night, or from the battery there to the house in the evening. Tap a board to see what gives it power and where that goes.
+- **Boards and circuits in the editor (#871):** the Energy tool lists the boards with their circuits, devices and watts. Say what feeds a board, add boards and circuits, and move a device to another circuit with one choice. You can lay the cable between two boards by hand and give each of its points a height. What no sensor tells stands there as **not measured**.
+- **A tile switches the 3D view (#880):** a tile of the first screen can turn the power flow, the floor colours, the weather and the other parts of the picture on and off, and says **On** or **Off**; a tile that is on has a tinted face. Others open time travel, a walk, the cameras, a saved view, a floor or a style. Find them under **Add a tile → 3D view**, or choose **Change the 3D view** for the tap of any tile. It changes only the screen you tap it on.
+- **A new Sample Home (#869):** **Load the sample home** gives you a furnished house with 213 items instead of 109. Each room has its own colours, and there is a planted garden. It works without internet and without extra packs. It opens in warm colours by day (Cozy) and in the evening (Cozy evening), following the light or dark theme of Home Assistant. A sample home you loaded before stays as it is.
+- **The Sample Home shows the power flow (#871):** it has a main board, and a second one in the garage with the panels, the battery and the car. By day the panels follow the sun of your Home Assistant, charge the battery and the car and send the rest to the grid. At night the battery carries the house, with a little from the grid.
+- **More devices of a demo home answer (#869):** doors, blinds, locks and room sensors that your Home Assistant does not have show a calm state. A camera shows a drawn picture, no longer "Unavailable".
+- **A car says what it knows (#871):** a car that tells neither its charge nor its range shows the state of the device it is linked to, with its switch, and no longer **Unavailable**.
+- **No line in the air beside a stair (#873):** a thin line hung over the steps of a straight stair. It now follows the steps.
+- **The holiday greeting stands free (#869):** it steps beside a floating card and the "Demo" label, or stays away where there is no room. On a phone the "Demo" label is no longer half behind the top bar.
+- **A leak sensor looks like one (#871):** the label of a sensor for water, smoke, gas, motion or a window had the sign of a door. Each has its own sign now, and when water, smoke or gas is found the label is red, like the floor and the bar.
+- **The same watts in the same words (#871):** a device that says its watts itself, for example a washing machine, no longer says them twice, and "What's going on?" says **2.0 kW** as every other place does.
+- **A robot vacuum keeps clear of the stairs (#871):** the 3D robot drove across the stairwell of an upper floor. It goes round it now, on its lanes and on its way home.
+- **Tap the robot (#871):** a robot vacuum or mower in the 3D view opens its card wherever it drives. Until now only its dock did.
+- **The ring of a tapped device goes round its label (#871):** when a device in an open room shows a label, for example a car that charges, the ring of its open sheet no longer lies across the words.
+- **A robot vacuum in the Sample Home (#871):** it stands in its dock on the landing. Tap it: it cleans the landing, pauses and drives home, also in a home that has no such device.
+- **The Sample Home names no makers (#871):** its devices are called Inverter, Battery and Car charger.
+
 ## Home 3D 2.0.1 (27 December 2026)
 
 The plan format is still 10. Most of these repairs show when you open a room or look at the house from the garden.

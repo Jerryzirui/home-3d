@@ -2,6 +2,10 @@
 // and their live state, the device markers, doors and windows, energy flows; and the view that fits it on screen.
 // Pure data, no DOM: the plan view turns it into SVG.
 
+import type { Source } from "../energy.ts";
+import { FLOW_COLORS } from "../flow-colors.ts";
+import type { SourceMix } from "../power-tree.ts";
+import { CABLE_IDLE, CABLE_PX, cableHalf, cableLevel, MAIN_W, MIX_PARTS, mixDrops } from "../viewer/flow-style.ts";
 import { shownFloor } from "../shown-floor.ts";
 import { itemColourRoles, roleColour } from "../colour-roles.ts";
 import { freeOpeningTurned, generateWalls, locateOpening, openingHost, pointOnRoomEdge, type Wall, type WallOptions } from "../geometry/walls.ts";
@@ -197,15 +201,51 @@ export interface PlanFlow {
   color: string;
   /** Power runs through it now (its stripes move). */
   moving: boolean;
-  /** Width against a plain cable's. */
+  /** Width against a plain cable's; of the power flow: its thickness (px, at size 1). */
   width: number;
+  /** Half of what it covers with its edges (px, at size 1), and whether it is one of the ways of the house. */
+  half?: number;
+  main?: boolean;
+  /** A cable of the power flow (#871): its light by source, as dashes that run DROP_ROUND px and start again, and the stretches they light. */
+  drops?: { color: string; dash: string; body: string }[];
+  /** Seconds for one round. */
+  round?: number;
+  /** It joins two boards. */
+  feed?: boolean;
+  /** How much of it shows (0..1). */
+  seen?: number;
 }
 
-/** The energy flows (#28, #43) on the floor shown; pieces meant for the house view only stay away. */
-export function flowLines(flows: readonly FlowPiece[], floorId: string): PlanFlow[] {
+/** Drops of light on a cable of the plan (px): one every so far, so long, and so many before the pattern starts again. */
+const DROP_EVERY = 24;
+const DROP = 7;
+export const DROP_ROUND = DROP_EVERY * MIX_PARTS;
+
+/** The stretches of each source on a cable, in the order they have in 3D as well: the drop, and what the whole stretch wears. */
+export function sourceDrops(mix: SourceMix): { source: Source; dash: string; body: string; count: number }[] {
+  const round = mixDrops(mix);
+  const dashes = (source: Source, on: number) => {
+    // on and off in turn, from an empty first dash; what follows a drop is as long as it takes to the next one
+    const dash = [0, 0];
+    for (const s of round) s === source ? dash.push(on, DROP_EVERY - on) : (dash[dash.length - 1]! += DROP_EVERY);
+    return dash.join(" ");
+  };
+  return (["solar", "battery", "grid"] as const).filter((s) => round.includes(s)).map((source) => ({ source, count: round.filter((s) => s === source).length, dash: dashes(source, DROP), body: dashes(source, DROP_EVERY) }));
+}
+
+const powerLine = (p: FlowPiece & { mix: SourceMix }, lane: number): PlanFlow => {
+  const drops = sourceDrops(p.mix).map((d) => ({ color: rgb(FLOW_COLORS[d.source]), dash: d.dash, body: d.body }));
+  const moving = p.power >= CABLE_IDLE;
+  const at = (end: readonly number[], o: readonly number[] = [0, 0]) => [end[0]! + o[0]! * lane, end[2]! + o[1]! * lane] as const;
+  const [[x1, z1], [x2, z2]] = [at(p.a, p.oa), at(p.b, p.ob)];
+  return { x1, z1, x2, z2, color: drops[0]!.color, feed: p.feed, seen: ((p.sa ?? 1) + (p.sb ?? 1)) / 2, moving, width: moving ? CABLE_PX.thin + CABLE_PX.thicker * cableLevel(p.power) : CABLE_PX.idle, half: cableHalf(p.power, p.feed), main: p.feed || p.power >= MAIN_W, drops: moving ? drops : [], round: DROP_ROUND / (18 + 60 * cableLevel(p.power)) };
+};
+
+/** The energy flows (#28, #43) on the floor shown; pieces meant for the house view only stay away. `lane`: a px beside its way (m). */
+export function flowLines(flows: readonly FlowPiece[], floorId: string, lane = 0): PlanFlow[] {
   return flows
     .filter((p) => p.floorId === floorId && !p.house)
-    .map((p) => ({ x1: p.a[0], z1: p.a[2], x2: p.b[0], z2: p.b[2], color: rgb(p.color), moving: Math.abs(p.power) >= 1, width: (p.width ?? 1) * (p.thick ?? 1) }));
+    .map((p) => (p.mix ? powerLine({ ...p, mix: p.mix }, lane) : { x1: p.a[0], z1: p.a[2], x2: p.b[0], z2: p.b[2], color: rgb(p.color), moving: Math.abs(p.power) >= 1, width: p.width ?? 1 }));
 }
 
 /** The box around what a floor holds (rooms, else outdoor areas; devices and items too). `inside`: only the rooms, not the garden. */
@@ -236,9 +276,8 @@ export interface PlanView {
  * Where the view's anchors sit on screen: a point on the plan (`plan`, the energy cables' ends, #29) on the floor
  * shown is where the plan draws it; the floating cards belong to the 3D view and stay hidden.
  */
-export function anchorSpots(anchors: readonly { p: readonly [number, number, number]; floorId: string; plan?: boolean }[], floorId: string | null, v: PlanView, below = 0): { on: boolean; x: number; y: number }[] {
-  // `below`: pixels under the point, so a device pin drawn on the very point keeps its taps
-  return anchors.map((a) => (a.plan && a.floorId === floorId ? { on: true, x: v.tx + a.p[0] * v.k, y: v.ty + a.p[2] * v.k + below } : { on: false, x: 0, y: 0 }));
+export function anchorSpots(anchors: readonly { p: readonly [number, number, number]; floorId: string; plan?: boolean }[], floorId: string | null, v: PlanView): { on: boolean; x: number; y: number }[] {
+  return anchors.map((a) => (a.plan && a.floorId === floorId ? { on: true, x: v.tx + a.p[0] * v.k, y: v.ty + a.p[2] * v.k } : { on: false, x: 0, y: 0 }));
 }
 
 const MIN_K = 2;

@@ -40,7 +40,7 @@ const box = (r: Room) => {
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 
 /**
- * The Sample Home (`plan`, demo/plan.json) with `count` devices of its own spread over its rooms by their size, and the
+ * The Sample Home (`plan`, from tools/demo-scene.mjs) with `count` devices of its own spread over its rooms by their size, and the
  * states they have: about one in six is on, open or unlocked.
  */
 export function bigHome(plan: Building, count = 150): { plan: Building; states: Record<string, FakeState> } {
@@ -133,9 +133,9 @@ export function cardsHome(plan: Building): { plan: Building; states: Record<stri
   const item = (test: (f: Building["floors"][number]["furniture"][number]) => boolean, patch: object) => Object.assign(floor.furniture.find(test) ?? {}, patch);
   item((f) => f.type.endsWith(":washing_machine"), { holo: true, name: "Washing machine", power: "sensor.cards_washer_power" });
   item((f) => f.type === "dryer", { holo: true, name: "Dryer", power: "sensor.cards_dryer_power" });
-  item((f) => f.type.endsWith("3d_printer_ams"), { binds: { print_progress: "sensor.cards_print_progress", print_remaining: "sensor.cards_print_remaining", print_job: "sensor.cards_print_job", print_camera: "camera.cards_printer", print_picture: "image.cards_print" } });
-  const like = floor.furniture.find((f) => f.type === "plant")!;
-  const add = (id: string, type: string, x: number, z: number, w: number, d: number, h: number, more: object) => floor.furniture.push({ ...structuredClone(like), id, type, x, z, w, d, h, ...more } as typeof like);
+  const like = floor.furniture.find((f) => f.type === "sideboard")!;
+  const add = (id: string, type: string, x: number, z: number, w: number, d: number, h: number, more: object) => floor.furniture.push({ ...structuredClone(like), rotation: 0, id, type, x, z, w, d, h, ...more } as typeof like);
+  add("cards_printer", "pack:amluto.makers:bambu_p1s_3d_printer_ams", 9.55, 7.7, 0.389, 0.389, 0.676, { name: "3D printer", rotation: 180, entity: "sensor.sample_printer_print_status", binds: { print_progress: "sensor.cards_print_progress", print_remaining: "sensor.cards_print_remaining", print_job: "sensor.cards_print_job", print_camera: "camera.cards_printer", print_picture: "image.cards_print" } });
   add("cards_car", "parking", 15, 3, 2.5, 5, 0.02, { name: "Car", vehicle: "pack:amluto.outdoor:nissan_leaf", car: { soc: "sensor.cards_car_battery", range: "sensor.cards_car_range", lock: "lock.cards_car" } });
   add("cards_bin", "waste_bin", 13, 7.2, 0.6, 0.7, 1.05, { name: "Paper bin", bin_kind: "paper", bin_source: "sensor.cards_bin_days" });
   add("cards_plant", "plant", 8.4, 0.6, 0.4, 0.4, 0.9, { name: "Fig tree", moisture: "sensor.cards_plant_moisture" });

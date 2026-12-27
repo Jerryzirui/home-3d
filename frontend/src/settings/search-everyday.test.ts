@@ -37,7 +37,7 @@ const EVERYDAY: readonly [string, string][] = [
   ["bin day", "household.bin_days"], ["recycling", "household.bin_from"], ["rubbish", "household.bin_from"], ["trash", "household.bin_from"],
   ["garbage", "household.bin_from"], ["calendar", "household.calendars"], ["notes", "household.notes"], ["pinboard", "household.notes"],
   ["sprinkler", "irrigation"], ["garden", "irrigation"], ["watering", "irrigation"], ["lawn", "irrigation"], ["tiles", "home_tiles"],
-  ["home screen", "home_tiles"], ["first screen", "home_tiles"], ["favourites", "favorites"], ["favorites", "favorites"], ["buttons", "buttons"],
+  ["power flow tile", "home_tiles"], ["time travel tile", "home_tiles"], ["view tile", "home_tiles"], ["home screen", "home_tiles"], ["first screen", "home_tiles"], ["favourites", "favorites"], ["favorites", "favorites"], ["buttons", "buttons"],
   ["shortcuts", "buttons"], ["scripts", "favorites"], ["scenes", "favorites"], ["radio", "media_presets"], ["playlist", "media_presets"],
   ["music", "media_presets"], ["spotify", "media_presets"], ["speakers", "media_presets"], ["tv", "editor:tv"], ["television", "editor:tv"],
   ["remote", "editor:tv"], ["camera", "effects.camera_seconds"], ["cameras", "effects.camera_seconds"], ["doorbell", "director.doorbell"],
@@ -159,8 +159,8 @@ const HOME_AT: Record<string, string> = {
   vacuum_maps: "editor:vacuum",
   person_dots: "person_dots",
 };
-/** Not something a person sets. */
-const NO_SETTING = new Set(["window_glow", "alert_snoozed", "area_import", "unplaced_hidden"]);
+/** Not something a person sets (`theme_styles`: the Sample Home's own pair; a person picks a style on the screen, #869). */
+const NO_SETTING = new Set(["window_glow", "alert_snoozed", "area_import", "unplaced_hidden", "theme_styles"]);
 
 test("every setting the plan of a home stores has a row or a place", () => {
   const src = readFileSync(new URL("../model.ts", import.meta.url), "utf8");
@@ -175,7 +175,7 @@ test("every setting the plan of a home stores has a row or a place", () => {
 
 /** What a browser keeps that is no setting (where a window stands, what is folded, a draft), or is set where it is used (the editor's own switches; `cards_always` and `tv_hidden` on the page "card_when" leads to). */
 const DEVICE_AT = new Set(
-  "add camera_wall_dock camera_wall_rect card_sizes card_walls cards_always changes editor3d editorNames editorSplit energy_fold example fromPin hhFolded hintOff itemFolds lab legendMin living mapStart mic module_full projection sideMin sidePinned sideWidth snap solarDim style_override template_preview template_screen thumbs_compact toolRecent tv_hidden unsaved wall3d wallRecent walls3d wallsOpen winter_last_snow".split(" "),
+  "add camera_wall_dock camera_wall_rect card_sizes card_walls cards_always changes editor3d editorNames editorSplit energy_fold example flow_unset_seen fromPin hhFolded hintOff itemFolds lab legendMin living mapStart mic module_full projection sideMin sidePinned sideWidth snap solarDim style_override template_preview template_screen thumbs_compact toolRecent tv_hidden unsaved wall3d wallRecent walls3d wallsOpen winter_last_snow".split(" "),
 );
 
 test("every choice a device keeps has a row, or is known to be none", () => {

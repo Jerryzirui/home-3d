@@ -77,15 +77,21 @@ import { lightsOnce, litRooms } from "../lights-once.ts";
 import { leadsOutside } from "../geometry/outside.ts";
 import { alertLine, type SaidAlert } from "../alert-line.ts";
 import { lostSince } from "../connection.ts";
-import { alertDetail, alertEntities, alertKey, alertSources, alertText, alertTint, clearedSnoozes, dismissAlert, findAlerts, handAlarm, HOUSE_ALERTS, isOutage, SAFETY_ALERTS, shownAlerts, snoozeKey, type Alert, type AlertSources } from "../alerts.ts";
+import { alertDetail, alertEntities, alertKey, alertSources, alertText, alertTint, clearedSnoozes, dismissAlert, findAlerts, handAlarm, HOUSE_ALERTS, SAFETY_ALERTS, shownAlerts, snoozeKey, type Alert, type AlertSources } from "../alerts.ts";
 import { iconSvg, mdiIcon } from "../icons.ts";
 import { chipViews, energyChipsHidden, TOP_CONTROLS_SELECTOR } from "../energy-chips.ts";
 import { neonSignPicture, signFont, signLight, signLines, signText, signValue } from "../neon-sign.ts";
 import { uiIcon } from "../ui-icons.ts";
+import type { FlowInputs, FlowScene } from "../flow-kit.ts";
+import type { DashboardDevice } from "../energy-names.ts";
+import type { Fp3dFlowLayer } from "./flow-layer.ts";
 import type { BarInfo } from "./view-bar.ts";
 import { applianceIdle, binShine, calendarItems, untoldEvents, type DayEvent, fetchDayEvents, householdCalendars, binDue, binNext, binOut, binOutToggleable, binPlace, binTagsShown, doorsOf, fetchPickups, FinishedMemory, fridgeOpenTooLong, groupTags, hassCountry, isFinishedState, mailboxPost, nextFridgeCheck, plantThirsty, remainingMinutes, remainingText, servicesDue, sameHousehold, setHouseholdCountry, wasteCalendars, isPackPlant, type HouseholdItem, type HouseholdTag, type Pickup } from "../household.ts";
 import { BAR_RGB, CHARGE_BAR_COUNT, chargeBars, DARK_BAR_RGB } from "../charge-bars.ts";
-import { batteryCharge, deviceSensors, energySummary, mainSolarSensor, pvWithStrings, stringsPower, fetchSolarRows, fetchTodayChange, type EnergyPrefs, fieldLevels, fieldPowers, findConsumers, flowDots, isLoad, flowSegments, mixColor, sourceMix, gridPoint, powerSensorFor, readPower, solarCurvePath, solarDayFromStats, type Consumer, type EnergySummary, type SolarDay, type FlowKind, type StatRow } from "../energy.ts";
+import { devicePowers } from "../home-power.ts";
+import { carSensor, realUsers } from "../house-use.ts";
+import { powerBalance } from "../power-balance.ts";
+import { batteryCharge, deviceSensors, energySummary, mainSolarSensor, pvWithStrings, stringsPower, fetchSolarRows, fetchTodayChange, type EnergyPrefs, fieldLevels, fieldPowers, findConsumers, isLoad, meterPosition, powerSensorFor, readPower, solarCurvePath, solarDayFromStats, type Consumer, type EnergySummary, type SolarDay, type StatRow } from "../energy.ts";
 import { fieldFace, fieldSize, roofFaces, roofWindowRoom } from "../solar.ts";
 import { type CustomButton, type EnergySettings, type EntityRef, DEFAULT_HOLOGRAM, latchAlong, lockAlong, type PoolPipe, type RoofWindow, type ShowRule, type SolarField, uid } from "../model.ts";
 
@@ -246,10 +252,6 @@ const DETECT_ICONS: Record<string, string> = {
   motion: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4M9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3c1.3 1.5 3.3 2.5 5.5 2.5v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6z"/></svg>',
 };
 
-/** The pin at the street end of the grid cable. */
-const GRID_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>';
-/** The grid connection during a power outage: the bolt crossed out (#214). */
-const GRID_OFF_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/><path d="M3 3l18 18"/></svg>';
 import { STAGE, type Look, type Theme } from "../themes.ts";
 import { shownLook, shownStyle, type CardStyle } from "../ha-theme.ts";
 import { onPackStyles, setCustomStyles, styleById, type StyleDef, type StylePlan } from "../looks.ts";
@@ -260,7 +262,7 @@ import { HEAT_SCALES, floorSamples, heatColor, heatGradient, roomValues, type He
 import type { HeatField, HeatGrid } from "../heat-field.ts";
 import { furnitureName } from "../furniture-names.ts";
 import { PREFS_EVENT } from "../change-note.ts";
-import { getPref, setPref } from "../device-prefs.ts";
+import { getPref, setPref, setPrefQuietly } from "../device-prefs.ts";
 import { cleanName, cleanNames, planName } from "../names.ts";
 import { cardRests, cardWhen, readCardChoice, type CardWhen } from "../card-rests.ts";
 import type { RackDraw, RackElevation } from "../rack-elevation.ts";
@@ -276,7 +278,9 @@ import { boardAspect, BOARD_MAX, boardSource, isBoardItem, type BoardSource } fr
 import type { BoardFeed, BoardStyle, BoardTexts } from "../board-draw.ts";
 import { dateLanguage } from "../time-format.ts";
 import { formatTime, timeStyleOf } from "../time-text.ts";
-import { formatPower } from "../format-power.ts";
+import { agreed } from "../fit-power.ts";
+import { tone } from "../flow-colors.ts";
+import { formatPower, saysPower } from "../format-power.ts";
 import { holdTarget } from "../hold.ts";
 import { popupKind, popupPosition } from "../device-popup-model.ts";
 import { tapSwitches } from "../tap-switches.ts";
@@ -287,7 +291,7 @@ import { floorPictureKey } from "../floor-sig.ts";
 import { buildWhere, elsewhere, tapInRoomOn, type Where, type WhereIndex, type WhereInput } from "../tap-room.ts";
 import type { CardRow } from "./cards-menu.ts";
 import type { RoofOpens } from "../roof-opens.ts";
-import { loadCardsMenu, loadDevicePopup, loadDeviceSheet, loadEnergySheet, loadFind, loadFloorTabs, loadHeatScale, loadRoomChoose, loadRoomStrip, loadTrouble, loadViewNav, loadWeatherTile } from "../load-parts.ts";
+import { loadCardsMenu, loadDevicePopup, loadDeviceSheet, loadEnergySheet, loadFind, loadFlow, flowKit, loadFloorTabs, loadHeatScale, loadRoomChoose, loadRoomStrip, loadTrouble, loadViewNav, loadWeatherTile } from "../load-parts.ts";
 import { need } from "../lazy-part.ts";
 import { liveValues } from "../live-values.ts";
 import { packSpinAxis, type GlowTint } from "../live-parts.ts";
@@ -337,7 +341,6 @@ import type { PoolPiece } from "../viewer/pool-water.ts";
 import { EDITOR_SENSOR_SYNC_MS, pacedSyncDelay, REST_SENSOR_MS, sensorSyncDelay } from "../viewer/pace.ts";
 import type { RestKit } from "../viewer/rest-pace.ts";
 import { nextTask } from "../viewer/slices.ts";
-import { flowWidth } from "../viewer/flow-style.ts";
 import { flyInAllowed } from "../viewer/fly-in-gate.ts";
 import { roomSentence, sceneSummary, type FloorSummary } from "../room-summary.ts";
 import { isKnown, realPersons } from "../persons.ts";
@@ -378,7 +381,7 @@ import { askConfirm, askWith } from "../ask.ts";
 import { findView, layerHeat, showTarget, viewButtons, viewPlace, viewsOf, type SavedView, type ScreenShow, type ViewLayers } from "../saved-views.ts";
 import { OutsideTaps } from "../tap-outside.ts";
 import { BackLayers, navHosted } from "../back-stack.ts";
-import { fetchTodayKwh, wireEnds, type WireEnd } from "../wire-ends.ts";
+import { fetchTodayKwh, type WireEnd } from "../wire-ends.ts";
 import { forecastCurvePath, forecastSplit, solarMoreRows, solarPrefsInfo, type SolarForecast, type SolarPrefsInfo } from "../solar-more.ts";
 import { isPhoneWidth, NO_FIT_MARGIN, PHONE_FIT_MARGIN, PHONE_MEDIA, thumbsCompact } from "../phone.ts";
 import { iso } from "../text-direction.ts";
@@ -529,9 +532,9 @@ export class Fp3dView3d extends LitElement {
     _meters: { state: true },
     _cheap: { state: true },
     _costs: { state: true },
-    _wires: { state: true },
+    _flow: { state: true },
+    _flowBack: { state: true },
     _wireKwh: { state: true },
-    _wireOpen: { state: true },
     _holoOpen: { state: true },
     _wallboxW: { state: true },
     _plants: { state: true },
@@ -1059,6 +1062,8 @@ export class Fp3dView3d extends LitElement {
   /** Search index (rooms and devices), built when the search opens and reused while it is open. */
   private findIndex: SearchItem[] | null = null;
   /** The consumers of the last sync (the modules ask what draws power right now). */
+  /** The readings of the last sync, for the sheet: it counts as the cables do. */
+  private powerNow: FlowInputs | null = null;
   private lastConsumers: Consumer[] = [];
   /** A tour of the house (a module's answer): its stops run one after the other until a tap ends them. */
   private tourToken = 0;
@@ -1380,6 +1385,7 @@ export class Fp3dView3d extends LitElement {
     this._layers = null;
     this._viewsEdit = false;
     this._energySheet = false;
+    this._flowBack = false;
     this.cameraWall = false;
     this.wallUnder = false;
     this.holograms = null;
@@ -1476,9 +1482,20 @@ export class Fp3dView3d extends LitElement {
     this.setStyleOverride(st.style, st.minutes ?? null);
   }
 
-  /** The heatmap shown: a saved view's (#620), else the screen's. */
-  private heat(): HeatMode {
+  /** The heatmap chosen: a saved view's (#620), else the screen's. */
+  private heatChosen(): HeatMode {
     return layerHeat(this._layers) ?? this.heatMode;
+  }
+
+  /** This home has a power flow: a consumer unit, and something that is measured. */
+  private flowThere(): boolean {
+    const b = this.building;
+    return !!b && !!meterPosition(b) && (!!this._energy || Object.values(b.energy ?? {}).some((v) => (Array.isArray(v) ? v.length > 0 : typeof v === "string" && v.includes("."))));
+  }
+
+  /** The heatmap shown: the power flow has the floors to itself (#871). */
+  private heat(): HeatMode {
+    return this.flowUp ? "none" : this.heatChosen();
   }
 
   /** Whether the power flow shows: a saved view's (#620), else the card's option, else the screen's switch. */
@@ -1599,7 +1616,7 @@ export class Fp3dView3d extends LitElement {
       now: () => {
         const camera = this.viewer?.currentView();
         if (!camera) return null;
-        return { camera, floorId: this.floorId, roomId: this.roomId, style: liveOverride(this._styleOverride, Date.now()), layers: { holograms: this.holoVisible(), flows: this.flowsShown(), heat: this.heat() } };
+        return { camera, floorId: this.floorId, roomId: this.roomId, style: liveOverride(this._styleOverride, Date.now()), layers: { holograms: this.holoVisible(), flows: this.flowsShown(), heat: this.heatChosen() } };
       },
       change: (c: (b: Building) => void) => this.changePlan(c),
     };
@@ -1865,7 +1882,7 @@ export class Fp3dView3d extends LitElement {
       this.viewer.setSurfaceGrab(this.surfaceGrab ?? null);
       this.viewer.setFurnishTypes(this.furnishTypes ?? null);
       this.viewer.roomPlacer = (pins, had) => this.cards?.placer.icons(pins.map((p) => (lampsRoom(p.key) ? { ...p, whole: true } : this._phoneStage && !this._roomAll ? { ...p, w: p.h } : p)), had) ?? new Map();
-      this.viewer.setAnchorCallback((i, x, y, on, scale) => (i < this.holoCount ? this.cards?.placer.anchor(i, this.holoCount, x, y, on, scale) : this.placeWire(i - this.holoCount, x, y, on)));
+      this.viewer.setAnchorCallback((i, x, y, on, scale) => (i < this.holoCount ? this.cards?.placer.anchor(i, this.holoCount, x, y, on, scale) : this.flowLayer?.place(i - this.holoCount, x, y, on)));
       this.viewer.setFloorStack(this.floorStack);
       this.viewer.setStats(this.showStats);
       this.viewer.setAutoOrbit(this.autoOrbit ? 0.06 : 0);
@@ -2094,6 +2111,7 @@ export class Fp3dView3d extends LitElement {
     row("_binInfo", "bin", !!bin, () => (this._binInfo = null), bin ? () => (this._binInfo = bin) : undefined);
     row("_viewsEdit", "views-edit", !!this._viewsEdit, () => (this._viewsEdit = false));
     row("_energySheet", "energy", this._energySheet, () => (this._energySheet = false), () => (this._energySheet = true));
+    row("_flowBack", "flow", this._flowBack, () => this.setFlow(false), () => this.setFlow(true));
     row("_central", "central", this._central, () => (this._central = false), () => (this._central = true));
     row("_cardsMenu", "cards", this._cardsMenu, () => (this._cardsMenu = false), () => (this._cardsMenu = true));
     row("_choose", "choose", this._choose, () => (this._choose = false), () => this.chooseIcons());
@@ -2149,6 +2167,9 @@ export class Fp3dView3d extends LitElement {
     // the elements a skipped render hands hass to: only a render adds or drops one (looked up in a shadow root full of
     // pins on every held state change before, #393)
     this.hassKids = this.renderRoot?.querySelectorAll ? [...this.renderRoot.querySelectorAll(HASS_CHILDREN["components/view3d.ts"].join(","))] : null;
+    this.flowLayer = this.flowUp ? this.renderRoot.querySelector<Fp3dFlowLayer>("fp3d-flow-layer") : null;
+    // a floor that opens shows its resting cables too
+    if (this.flowUp && (changed.has("floorId") || changed.has("roomId"))) this.syncDevices(true);
     this.syncBack(changed);
     // the panel's Cards button shows how many are closed (#671)
     if (["_cardList", "_cardsMenu", "holograms", "_layers"].some((k) => changed.has(k))) this.fire("cards-info", { total: this._cardList.length, hidden: this.holoVisible() ? this._cardList.filter((c) => !c.on).length : this._cardList.length });
@@ -2654,6 +2675,12 @@ export class Fp3dView3d extends LitElement {
     consumers.push(...furniture.consumers);
     this.lastConsumers = consumers;
     const summary = energySummary(hass, b, consumers, devices);
+    const up = this.flowsOpen() && !!meterPosition(b) && (consumers.length > 0 || [summary.solar, summary.battery, summary.grid].some((w) => w !== null));
+    if (up !== this.flowUp) {
+      this.flowUp = up;
+      this.requestUpdate();
+      this.applyTint();
+    }
     // a placed power sensor shows its value as state text already, so only devices get a watt badge
     const byDevice = new Map(consumers.filter((c) => c.id !== c.powerEntity).map((c) => [c.id, c.power]));
     const trail = this.trail ? this.trailNow(hass, b) : [];
@@ -2733,7 +2760,7 @@ export class Fp3dView3d extends LitElement {
         // below an item's own "running from" watts the standby draw is no badge either (#645)
         const power = m.show === "no_power" || ("energyDevice" in m && m.energyDevice) || ("standby" in m && m.standby) ? null : (byDevice.get(m.id) ?? null);
         // at night (kiosk) colour effects rest
-        const marker = { ...m, power, powerText: power === null ? undefined : formatPower(hass, power), effect: this.dimmed ? false : m.effect };
+        const marker = { ...m, power: saysPower(hass, m.text, power) ? null : power, powerText: power === null ? undefined : formatPower(hass, power), effect: this.dimmed ? false : m.effect };
         // the own name under the pin: per device, or for every named device (card option marker_names)
         const caption = m.ownName && (m.showName || this.markerNames) ? m.ownName : "";
         // Klang & Kino: while a card floats over the speaker, its pin steps aside (it comes back when the music stops)
@@ -2752,16 +2779,17 @@ export class Fp3dView3d extends LitElement {
         const in3d = listed || this.showPin(marker, rule);
         const health = badges?.get(m.id);
         // a motion, occupancy or presence sensor sends out waves while it is active, no lamp glow (#648)
-        const sense = sensesPresence(hass.states[m.id]);
+        const st = hass.states[m.id];
+        const sense = sensesPresence(st);
+        // water, smoke, gas or a sensor chosen as an alarm: the red of the warning, no lamp's warm glow
+        const danger = alarmTriggered(st) || leakWet(st) || handAlarm(b.settings, st);
         const busy = quiet ? { busy: health ? 4 : (listed || all) && rests(m) ? 0 : urgency(m.id) } : undefined;
         // a phone shows no cards (#799): there the icon stands for the device
         const up = asked || ((!this._phoneStage || this.keptCard(m.furnitureId, m.id)) && (tvPin ? this.cardsOn() && tvPin.card && this.cardShown(tvPin.rule) : carded));
         const pin = !!health || (calm ? !up && calmMark({ st: hass.states[m.id], show: m.show, rule }, armed) > 0 : (this.plan2d ? pinIn2d(marker, this.markerMode, in3d, rule !== null) : in3d) && !up);
-        things.push({ st: hass.states[m.id], room: this.zoneOf(m), show: m.show, rule, watts: marker.power, seen: !!m.motion, carded: up || this.markerMode === "none", badge: !!health });
-        return { ...marker, ...busy, pin, full: m.show === "always" || m.full === true, caption, sense, ...health };
+        things.push({ st, room: this.zoneOf(m), show: m.show, rule, watts: power, seen: !!m.motion, carded: up || this.markerMode === "none", badge: !!health });
+        return { ...marker, ...busy, pin, full: m.show === "always" || m.full === true, caption, sense, danger, ...health };
       }),
-      // Energy: the street end of the grid cable carries a pin with what comes in or goes out
-      ...(this.flowsShown() && !this.dimmed && summary.grid !== null ? [this.gridPin(hass, b, summary.grid)] : []).filter((m): m is NonNullable<typeof m> => !!m),
       // Kamera-Cockpit: what a camera detects right now stands in front of it as a pin
       ...detections,
       // trail spots carry a pin with the time of the motion; the same sensor again stacks its pins
@@ -2798,7 +2826,8 @@ export class Fp3dView3d extends LitElement {
     for (const [room, list] of together) devicePins.push(lampsPin(room, list.map((i) => devicePins[i]!), Math.max(list.length, lit?.get(room) ?? 0), translate(hass, "panel_lights"), iconSvg("light")));
     this.devicePins = devicePins;
     this.temps = new Map([...roomTemps(things)].map(([room, i]) => [room, devicePins[i]!.id]));
-    v.setDevices(devicePins);
+    // the power flow has the picture for itself: the devices wait behind it
+    v.setDevices(this.flowUp ? devicePins.map((m) => ({ ...m, pin: false, zone: undefined })) : devicePins);
     this.countQuiet();
     // a tap on the item itself does what a tap on its module marker does
     for (const m of this.scene) if (m.kind === "marker" && m.card && m.furnitureId && !furniture.targets.has(m.furnitureId)) furniture.targets.set(m.furnitureId, `module:${m.id}`);
@@ -2894,7 +2923,7 @@ export class Fp3dView3d extends LitElement {
       return face ? fieldSize(face, first)[0] / 2 + 1.2 : 0;
     })();
     const mainAnchor = first ? anchorOn(first, holo.right + sharedRight, holo.up, holo.size) : null;
-    const devicePower = this.devicePowers(hass, b);
+    const devicePower = devicePowers(hass, b, this.furnitureLinks);
     const ownSolarIds = b.energy.solar ? [b.energy.solar] : deviceSensors(b, (f) => this.furnitureLinks?.get(f.id)?.power ?? null).solar;
     // today's yield from the same sensors the "now" comes from: the strings when they stand in for the plant's sensor
     const ownSolar = ownSolarIds.map((id) => readPower(hass.states[id])).filter((v): v is number => v !== null);
@@ -3206,16 +3235,14 @@ export class Fp3dView3d extends LitElement {
       else if (/^(device|plant|rack|module)$/.test(c.kind)) anchors[i]!.calm = true;
     });
     const shownCards = cards.filter((_, i) => keep[i]);
-    // the energy cables' ends at the consumers (#29): hovered or tapped they tell today's kWh; their anchors follow the cards'
-    const cables = this.flowsShown() && !this.dimmed;
-    const wires = cables && !this._walk ? wireEnds(hass, consumers).filter((w) => b.floors.some((f) => f.id === w.floorId)) : [];
-    if (JSON.stringify(wires) !== JSON.stringify(this._wires)) this._wires = wires;
+    // the power flow (#871): its cables, and the points that carry a name, an anchor each behind the cards'
+    this.powerNow = { hass, b, consumers, summary, battery: batteryPlaced ?? null, fieldPower: powers, devicePower, named: this.flowNames, roomId: this.roomId, floorId: this.floorId };
+    const flow = this.syncFlow(this.powerNow);
     this.holoCount = shownCards.length;
-    const wireAnchors = wires.map((w) => ({ p: [w.x, b.floors.find((f) => f.id === w.floorId)!.elevation + 0.03, w.z] as [number, number, number], floorId: w.floorId, size: 1, roof: false, views: "all" as const, plan: true }));
     const shownAnchors = anchors.filter((_, i) => keep[i]);
     // where each card's device stands, for its "show where it is" button (#665): in the order of the cards
     this.holoSpots = shownAnchors.map((a) => (a.roof ? null : { floorId: a.floorId, x: a.p[0], z: a.p[2], y: a.p[1] - b.floors.find((f) => f.id === a.floorId)!.elevation }));
-    v.setAnchors([...shownAnchors, ...wireAnchors]);
+    v.setAnchors([...shownAnchors, ...(flow?.anchors ?? [])]);
     this.cardRooms.clear();
     shownAnchors.forEach((a, i) => a.room && !shownCards[i]!.media && !cardRests(shownCards[i]!) && this.cardRooms.add(a.room));
     if (JSON.stringify(shownCards) !== JSON.stringify(this._holos)) this._holos = shownCards;
@@ -3228,25 +3255,11 @@ export class Fp3dView3d extends LitElement {
     this.watchRackSpark();
     // the modules live with their production (at night, and without Pro, they rest)
     v.setSolarLevels(powers && !this.dimmed ? fieldLevels(b, powers) : new Map());
-    // the energy cables (energy feature) and the pool's pipes share the viewer's flow layer
-    const mixes = (kind: FlowKind) => sourceMix(kind, summary);
-    const energyFlows = !cables
-        ? []
-        : flowSegments({ building: b, consumers, summary, battery: batteryPlaced ?? null, fieldPower: powers, devicePower: this.devicePowers(hass, b) }).map((f) => ({
-            floorId: f.floorId,
-            a: f.a,
-            b: f.b,
-            dist: f.dist,
-            power: f.power,
-            // the colour of the sources feeding it, each source's own colour on its share of the dots; thicker with the watts (#28)
-            color: mixColor(mixes(f.kind)),
-            dots: flowDots(mixes(f.kind)),
-            thick: flowWidth(f.power),
-          }));
+    // the power's cables, else the pool's pipes: they share the viewer's flow layer
     const pool = this.poolPipes(b);
     // a module's lines (pipes, a loop in the ground) flow in the same layer; its surfaces lie over floors and lawns
     const lines = this.scene.filter((p): p is Extract<ScenePiece, { kind: "line" }> => p.kind === "line");
-    v.setFlows(this.dimmed ? energyFlows : [...energyFlows, ...pool.flows, ...lineFlows(lines)]);
+    v.setFlows(this.dimmed ? [] : (flow?.pieces ?? [...pool.flows, ...lineFlows(lines)]));
     v.setPipes(pool.tubes);
     // festive roof (#594): fairy lights along the eaves, snow on the roof (and the lawns while it snows)
     const nowDate = new Date(this.now());
@@ -3301,8 +3314,11 @@ export class Fp3dView3d extends LitElement {
     // existing sensors (#323): today's cost from the plan's cost sensors
     const costIds = ratesFromSensors(b.energy) ? [...(b.energy.cost_sensors ?? []), ...(b.energy.earning_sensors ?? [])] : [];
     this.watchCosts(costIds.length ? b.energy : null);
-    const hasEnergy = summary.grid !== null || summary.solar !== null || summary.battery !== null || summary.tariff !== null || cheap !== null || costIds.length > 0;
-    const energy = hasEnergy ? summary : null;
+    // (a board and devices that are measured are enough for a figure and its power flow, #871)
+    const hasEnergy = (consumers.length > 0 && !!meterPosition(b)) || summary.grid !== null || summary.solar !== null || summary.battery !== null || summary.tariff !== null || cheap !== null || costIds.length > 0;
+    // (as they are told: the parts of a sum add up to it, #871)
+    const house = hasEnergy ? (powerBalance({ ...this.powerNow!, building: b, consumers: realUsers(hass, b, consumers), read: (id, invert) => readPower(hass.states[id], invert), carSensor: carSensor(hass, b), anywhere: true })?.use.house ?? null) : null;
+    const energy = hasEnergy ? { ...agreed(summary), house } : null;
     // a new object would make Lit render again; only changed values do
     if (JSON.stringify(energy) !== JSON.stringify(this._energy)) this._energy = energy;
     const wallboxW = consumers.some((c) => c.wallbox) ? consumers.filter((c) => c.wallbox).reduce((s, c) => s + c.power, 0) : null;
@@ -3321,7 +3337,7 @@ export class Fp3dView3d extends LitElement {
     this.watchSolarDay([...new Set(cards.flatMap((c) => c.dayIds))]);
     // Energy: today's gas and water use on the house card
     this.watchMeters(b.energy.gas ?? null, b.energy.water ?? null);
-    this.watchWireKwh(wires);
+    this.watchWireKwh(flow?.wires ?? []);
     if (began) this.syncMs = this.syncMs * 0.8 + (performance.now() - began) * 0.2;
   }
 
@@ -3412,7 +3428,7 @@ export class Fp3dView3d extends LitElement {
       household: this._household.map((it) => ({ text: it.text, entity: it.entity, hot: !!it.hot })),
       // every lamp once (#808): the sentence, the tile and the list of rooms count the same
       lights: litRooms(hass, b).map((r) => ({ room: r.name, count: r.on.length, on: r.on, floorId: r.floorId, roomId: r.roomId })),
-      energy: this._energy ? { consumption: this._energy.consumption, solar: this._energy.solar, grid: this._energy.grid, soc: this._energy.soc } : null,
+      energy: this._energy ? { consumption: this._energy.house ?? null, solar: this._energy.solar, grid: this._energy.grid, soc: this._energy.soc } : null,
       cars: this.spokenCars(hass, b).map((c) => ({ name: c.name, present: c.present, charging: c.charging, soc: c.soc, floorId: c.floorId })),
       away: !!me && isKnown(me) && me.state !== "home",
       // the device health layer (#619), while it is on
@@ -3574,26 +3590,6 @@ export class Fp3dView3d extends LitElement {
     </div>`;
   }
 
-  /** The inverters', batteries' and solar panels' own power (W, a battery positive = discharging) by furniture id. */
-  private devicePowers(hass: HomeAssistant, b: Building): Map<string, number> {
-    const out = new Map<string, number>();
-    for (const floor of b.floors) {
-      for (const f of floor.furniture) {
-        const role = energyRole(f.type);
-        if (role !== "inverter" && role !== "home_battery" && role !== "solar") continue;
-        const sensor = this.furnitureLinks?.get(f.id)?.power;
-        // a battery with a separate charging sensor: the power sensor is its discharging, the charging is taken
-        // off and the signs do not matter; a single signed sensor is inverted on request
-        const charge = energyRole(f.type) === "home_battery" && f.charge && f.charge !== "none" ? readPower(hass.states[f.charge]) : null;
-        let p = sensor ? readPower(hass.states[sensor], energyRole(f.type) === "home_battery" && b.energy.battery_invert && charge === null) : null;
-        if (p !== null && charge !== null) p = Math.max(0, p) - Math.max(0, charge);
-        else if (p === null && charge !== null) p = -Math.max(0, charge);
-        if (p !== null) out.set(f.id, p);
-      }
-    }
-    return out;
-  }
-
   /**
    * Kamera-Cockpit: a pin in front of every camera for each detection its sensors report right now
    * (a person, a vehicle, an animal, motion – Frigate, UniFi Protect, Reolink and the like), with the time.
@@ -3652,32 +3648,6 @@ export class Fp3dView3d extends LitElement {
       }
     }
     return out;
-  }
-
-  /** The pin at the street: grid import or export right now. */
-  private gridPin(hass: HomeAssistant, b: Building, grid: number) {
-    const g = gridPoint(b);
-    if (!g) return null;
-    const idle = Math.abs(grid) < 5;
-    const outageId = b.settings.outage_entity;
-    if (outageId && isOutage(hass.states[outageId])) {
-      return { id: "grid", floorId: g.floorId, roomId: null, x: g.end[0], z: g.end[1], y: 0.9 + g.height, icon: GRID_OFF_ICON, name: translate(hass, "holo_grid"), text: translate(hass, "power_outage"), active: true, unavailable: false, glow: null, pin: true };
-    }
-    return {
-      id: "grid",
-      floorId: g.floorId,
-      roomId: null,
-      x: g.end[0],
-      z: g.end[1],
-      y: 0.9 + g.height,
-      icon: GRID_ICON,
-      name: translate(hass, "holo_grid"),
-      text: idle ? formatPower(hass, 0) : `${translate(hass, grid < 0 ? "energy_grid_export" : "energy_grid_import")} ${formatPower(hass, Math.abs(grid))}`,
-      active: !idle,
-      unavailable: false,
-      glow: null,
-      pin: true,
-    };
   }
 
   /** Energy: today's gas and water use (meter unit), fetched every five minutes. */
@@ -3745,11 +3715,8 @@ export class Fp3dView3d extends LitElement {
 
   /** Today's kWh at the wire ends (#29): fetched every five minutes while the cables show, by power sensor. */
   private declare _cheap: boolean | null;
-  private declare _wires: WireEnd[];
   private declare _wireKwh: Map<string, number> | null;
-  /** The wire end tapped open (its key), so a touch screen shows its kWh too. */
-  private declare _wireOpen: string | null;
-  /** How many of the viewer's anchors are glass cards; the wire ends' anchors follow them. */
+  /** How many of the viewer's anchors are glass cards; the power flow's points follow them. */
   private holoCount = 0;
   private wireKey = "";
   private wireTimer?: ReturnType<typeof setInterval>;
@@ -3774,37 +3741,71 @@ export class Fp3dView3d extends LitElement {
     this.wireTimer = setInterval(() => void fetch(), 300000);
   }
 
-  /** A wire end follows its point on the cable (called with the cards' anchors). */
-  private placeWire(index: number, x: number, y: number, on: boolean): void {
-    const el = this.renderRoot.querySelector<HTMLElement>(`.fp3d-wire[data-wire="${index}"]`);
-    if (!el) return;
-    if (el.hidden !== !on) el.hidden = !on;
-    if (on) el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+  /** The power flow has the house (#871): switched on, with a board to start at and power to show. */
+  private flowUp = false;
+  private declare _flow: Pick<FlowScene, "gap" | "points" | "rows" | "unset" | "live"> | null;
+  /** It was opened here: Back closes it. */
+  private declare _flowBack: boolean;
+  private flowLayer: Fp3dFlowLayer | null = null;
+  private flowNames: readonly DashboardDevice[] | null = null;
+  /** The viewer that has its cables' layer. */
+  private flowViewer: unknown = null;
+
+  private syncFlow(input: FlowInputs): FlowScene | null {
+    const v = this.viewer!;
+    v.setFlowQuiet(this.flowUp);
+    let flow: FlowScene | null = null;
+    if (this.flowsOpen()) {
+      if (flowKit) flow = flowKit.flowScene(input);
+      if (!flowKit || (this.flowUp && this.flowViewer !== v)) void this.bringFlow(v);
+    }
+    const said = flow && { gap: flow.gap, points: flow.points, rows: flow.rows, unset: flow.unset, live: flow.live };
+    if (JSON.stringify(said) !== JSON.stringify(this._flow)) this._flow = said;
+    return flow?.gap ? null : flow;
   }
 
-  /** The energy cables' ends (#29): a small dot at every consumer; hovered, focused or tapped it shows today's kWh. */
-  private renderWires() {
-    if (!this._wires?.length) return nothing;
-    const hass = this.hass;
-    return this._wires.map((w, i) => {
-      const kwh = this._wireKwh?.get(w.key);
-      const value = kwh === undefined ? "…" : `${formatNumber(hass, kwh, kwh < 10 ? 2 : 1)} kWh`;
-      const name = entityName(hass, w.id);
-      const open = this._wireOpen === w.key;
-      return html`<button
-        class="fp3d-wire ${open ? "fp3d-wire-open" : ""}"
-        data-wire=${i}
-        hidden
-        aria-expanded=${open}
-        aria-label=${`${name}: ${translate(hass, "wire_today")} ${value}`}
-        @click=${(e: Event) => {
-          e.stopPropagation();
-          this._wireOpen = open ? null : w.key;
-        }}
-      >
-        <span class="fp3d-wire-tip" aria-hidden="true">${name}<span>${translate(hass, "wire_today")} <b>${value}</b></span></span>
-      </button>`;
-    });
+  /** Its code and its cables' layer, and the names of the Energy dashboard. */
+  private async bringFlow(v: NonNullable<typeof this.viewer>): Promise<void> {
+    if (this.flowViewer === v) return;
+    this.flowViewer = v;
+    try {
+      const [mod] = await Promise.all([this.plan2d ? null : load3d(), loadFlow()]);
+      // (a task each: the screen answers in between)
+      const breath = () => new Promise((ok) => setTimeout(ok));
+      const names = this.flowNames || !this.rawHass ? null : flowKit!.dashboardDevices(this.rawHass);
+      if (mod && v === this.viewer) v.attachFlowCables(new flowKit!.FlowCables(mod.funLib));
+      await breath();
+      // the ways of the cables are kept for the plan: found in a task of their own, the pass over the house has them ready
+      if (this.powerNow && this.flowsOpen()) flowKit!.flowScene(this.powerNow);
+      await breath();
+      this.syncDevices(true);
+      if (!names) return;
+      this.flowNames = await names;
+      if (!this.flowNames?.length) return;
+      await breath();
+      this.syncDevices(true);
+    } catch (err) {
+      this.flowViewer = null;
+      console.error("Home 3D: the power flow failed to load", err);
+    }
+  }
+
+  /** Switched on, and nothing else has the house (a walk, the screen at rest). */
+  private flowsOpen(): boolean {
+    return this.flowsShown() && !this.dimmed && !this._walk && !this.furnish;
+  }
+
+  /** An open floor on which no power is seen to run. */
+  private flowNone(): boolean {
+    const f = this._flow;
+    return !!f && !f.gap && !!this.floorId && !this.roomId && !f.live.includes(this.floorId);
+  }
+
+  private readonly cableLines = () => this.viewer?.flowLines() ?? [];
+
+  private renderFlow() {
+    if (!this.flowUp || !this._flow || this._flow.gap) return nothing;
+    return html`<fp3d-flow-layer .hass=${this.hass} .points=${this._flow.points} .floorId=${this.floorId} .roomId=${this.roomId} .kwh=${this._wireKwh} .over=${this.overView} .cables=${this.cableLines} ?plan=${!!this.plan2d} @flow-power=${() => (this._energySheet = true)} @flow-user=${(e: CustomEvent<{ id: string; floorId: string; roomId: string | null }>) => this.showNow({ entity: e.detail.id, floorId: e.detail.floorId, roomId: e.detail.roomId })}></fp3d-flow-layer>`;
   }
 
   /**
@@ -3936,6 +3937,7 @@ export class Fp3dView3d extends LitElement {
     const racks = this.holoVisible() || (this.holograms === false && !this.viewButtons);
     const tagsOnly = () => this._holos.map((card, i) => (card.kind === "bin" ? this.renderBinCard(card, i) : card.media?.asked ? this.renderMediaCard(card, i) : card.kind === "rack" && racks ? this.renderRackCard(card, i) : nothing));
     // the editor keeps the energy bar off but asks for the holograms in its energy tool
+    if (this.flowUp) return this._holos.map((card, i) => (card.media?.asked ? this.renderMediaCard(card, i) : nothing));
     if (!this.cardsOn()) return tagsOnly();
     // in an opened room the energy and device cards come only when switched on ("Device cards in an opened room"); the
     // cards of its TV, speakers, printer and car always (#484, #774)
@@ -4744,7 +4746,7 @@ export class Fp3dView3d extends LitElement {
                       ${t("holo_grid")}<br /><b>${formatPower(hass, Math.abs(e.grid))}</b> <span>${Math.abs(e.grid) < 5 ? "" : t(e.grid < 0 ? "energy_grid_export" : "energy_grid_import")}</span>
                     </div>`
                   : nothing}
-                ${main && e.consumption !== null ? html`<div class="fp3d-holo-cell fp3d-holo-house">${t("holo_house")}<br /><b>${formatPower(hass, e.consumption)}</b></div>` : nothing}
+                ${main && e.consumption !== null ? html`<div class="fp3d-holo-cell fp3d-holo-house">${t("holo_house")}<br /><b>${formatPower(hass, e.house ?? e.consumption)}</b></div>` : nothing}
                 ${main && this._wallboxW !== null ? html`<div class="fp3d-holo-cell fp3d-holo-wb">${t("holo_wallbox")}<br /><b>${formatPower(hass, this._wallboxW)}</b></div>` : nothing}
               </div>
               ${main && this._meters && (this._meters.gas !== null || this._meters.water !== null)
@@ -5390,7 +5392,7 @@ export class Fp3dView3d extends LitElement {
           add(2, link.power);
           const circuit = f.circuit && f.circuit !== "none" ? f.circuit : undefined;
           const energy = f.energy ?? undefined;
-          consumers.push({ id, powerEntity: link.power, floorId: floor.id, x: f.x, z: f.z, power: Math.max(0, power), wallbox: energyRole(f.type) === "wallbox" || undefined, circuit, ...(energy ? { energy } : {}) });
+          consumers.push({ id, powerEntity: link.power, floorId: floor.id, x: f.x, z: f.z, power: Math.max(0, power), wallbox: energyRole(f.type) === "wallbox" || undefined, circuit, ...(f.board ? { board: f.board } : {}), ...(energy ? { energy } : {}) });
         }
         // an own threshold for appliances behind a smart plug that draw a few watts on standby (null: 10 W)
         const runW = typeof f.run_w === "number" && f.run_w > 0 ? f.run_w : 10;
@@ -5543,7 +5545,7 @@ export class Fp3dView3d extends LitElement {
           x: f.x,
           z: f.z,
           y: (at.pinY ??= markerHeight(f) + mountBase(floor, f)),
-          icon: f.icon ? mdiIcon(f.icon) : boiler ? mdiIcon("water-boiler") : link.entity?.startsWith("calendar.") ? mdiIcon("calendar") : iconSvg(kind ?? "switch"),
+          icon: f.icon ? mdiIcon(f.icon) : boiler ? mdiIcon("water-boiler") : link.entity?.startsWith("calendar.") ? mdiIcon("calendar") : iconSvg(kind ?? "switch", st),
           name: f.name || (link.entity ? entityName(hass, link.entity) : furnitureName(hass, f.type)),
           ownName: f.name || undefined,
           showName: !!f.show_name,
@@ -5795,7 +5797,7 @@ export class Fp3dView3d extends LitElement {
         watts = (watts ?? 0) + Math.max(0, w);
         if (!consumerSensors.has(pw)) {
           consumerSensors.add(pw);
-          consumers.push({ id: ent ?? pw, powerEntity: pw, floorId: floor.id, x: f.x, z: f.z, power: Math.max(0, w), circuit: f.circuit && f.circuit !== "none" ? f.circuit : undefined });
+          consumers.push({ id: ent ?? pw, powerEntity: pw, floorId: floor.id, x: f.x, z: f.z, power: Math.max(0, w), circuit: f.circuit && f.circuit !== "none" ? f.circuit : undefined, ...(f.board ? { board: f.board } : {}) });
         }
       }
       if (st && !isUnavailable(st)) reachable = true;
@@ -6445,6 +6447,10 @@ export class Fp3dView3d extends LitElement {
   /** The device that tells each room's temperature, for the room's line. */
   private temps = new Map<string, string>();
   private roomTemp(id: string): string {
+    // as the list of rooms and the tiles say it
+    const floor = this.building?.floors.find((f) => f.rooms.some((r) => r.id === id));
+    const c = floor && this.hass && this.temps.has(id) ? roomClimateValue(this.hass, floor, floor.rooms.find((r) => r.id === id)!, "temperature") : null;
+    if (c !== null) return `${formatNumber(this.hass!, fromCelsius(this.hass!, c), 1)} ${tempUnit(this.hass!)}`;
     const st = this.hass?.states[this.temps.get(id) ?? ""];
     if (!st || !this.hass) return "";
     const v = Number(st.attributes.current_temperature ?? st.state);
@@ -6454,7 +6460,7 @@ export class Fp3dView3d extends LitElement {
   /** The symbols of the last sync, and how many of the open room's are quiet (its chip, #802). */
   private devicePins: DeviceMarker[] = [];
   private countQuiet(): void {
-    const n = this.roomId ? this.devicePins.filter((m) => m.zone === this.roomId && m.matter === 0).length : 0;
+    const n = this.roomId && !this.flowUp ? this.devicePins.filter((m) => m.zone === this.roomId && m.matter === 0).length : 0;
     if (n !== this._roomRest) this._roomRest = n;
   }
 
@@ -6875,6 +6881,8 @@ export class Fp3dView3d extends LitElement {
   /** The thing somebody asked to see stands out with its name and state, the other marks step aside (#806, spot-mark.ts). */
   private markThing(entity: string, at: { floorId: string; x: number; y: number; z: number }, own?: string, bare = false): void {
     setTimeout(() => {
+      // (the power flow has its name and watts there already, and the ring would lie on them)
+      if (this.flowUp) return;
       const hass = this.hass;
       const st = hass?.states[entity];
       // the plan's own name wins; a friendly name from the module becomes one for people (names.ts)
@@ -7455,7 +7463,10 @@ export class Fp3dView3d extends LitElement {
           ...stage.querySelectorAll<HTMLElement>(TOP_CONTROLS_SELECTOR),
           // with the view bar the clock is at the very top (#754)
           ...(this.bar ? stage.querySelectorAll<HTMLElement>(".fp3d-clock, .fp3d-corner > *, .fp3d-walk-top, .fp3d-walk-hint") : []),
+          // (the "Demo" chip of a wide window stands in the same place)
+          ...[...(this.overView?.() ?? [])].filter((e): e is HTMLElement => !!e?.matches(".fp3d-demo-chip")),
         ],
+        cards: () => [...stage.querySelectorAll<HTMLElement>(".fp3d-holo")],
         from: () => this.free?.top ?? 0,
         // (a phone: beside its floors)
         beside: () => (this._phoneStage && this.free && !this.panelOpen ? this.floorsPart * (this.free.right - this.free.left) : this.bar && this.panelOpen && stage.clientWidth > 700 && (stage.clientWidth > 1000 || stage.clientWidth > stage.clientHeight) ? 374 : 0),
@@ -9263,7 +9274,7 @@ export class Fp3dView3d extends LitElement {
 
   /** Whether the glass cards show at all (the card's options and the holograms switch) (#484). */
   private cardsOn(): boolean {
-    return (this.showEnergy || !!this.holograms) && this.holoVisible() && !this._cardsQuiet;
+    return (this.showEnergy || !!this.holograms) && this.holoVisible() && !this._cardsQuiet && !this.flowUp;
   }
 
   /** Fold the energy row down to the Consumption tile, or unfold it again (#348). */
@@ -9276,12 +9287,18 @@ export class Fp3dView3d extends LitElement {
     }
   }
 
-  private toggleFlows(): void {
-    // a saved view's power flow gives way: the switch turns what shows
-    if (this._layers?.flows != null) [this._flows, this._layers] = [this._layers.flows, { ...this._layers, flows: null }];
-    this._flows = !this._flows;
-    setPref("flows", this._flows ? "1" : "0");
-    this.syncDevices(true);
+  /** The power flow on or off (#871): the card's own choice of this screen, the panel's, or a saved view's until now. */
+  private setFlow(on: boolean): void {
+    if (this._layers?.flows != null) this._layers = { ...this._layers, flows: null };
+    this._flowBack = on;
+    if (this.flows === null) {
+      this._flows = on;
+      setPrefQuietly("flows", on ? "1" : "0");
+    } else this.dispatchEvent(new CustomEvent("flows-set", { detail: on }));
+    // the first time its code comes first, and the house is gone through once with it, not before it as well
+    const v = this.viewer;
+    if (on && v && !this.flowViewer) void this.bringFlow(v);
+    else this.syncDevices(true);
   }
 
   /** The own chips of the header bar (#621): live state with its unit, a tap opens Home Assistant's more-info. */
@@ -9299,7 +9316,9 @@ export class Fp3dView3d extends LitElement {
     const t = (k: Parameters<typeof translate>[1]) => translate(this.hass, k);
     const items: { cls: string; label: string; value: string }[] = [];
     if (!e) return items;
-    if (e.consumption !== null) items.push({ cls: "total", label: t("energy_consumption"), value: formatPower(this.hass, e.consumption) });
+    // the car stands apart in the sheet that this opens (#871)
+    const uses = e.house ?? e.consumption;
+    if (uses !== null) items.push({ cls: "total", label: t("energy_consumption"), value: formatPower(this.hass, uses) });
     if (e.grid !== null) {
       const exporting = e.grid < 0;
       items.push({ cls: exporting ? "export" : "grid", label: t(exporting ? "energy_grid_export" : "energy_grid_import"), value: formatPower(this.hass, Math.abs(e.grid)) });
@@ -9321,11 +9340,20 @@ export class Fp3dView3d extends LitElement {
     this.cards?.windows.closeAll();
   }
 
+  /** What a tap on the power figure opens: the flow through the house, then (or in a home without a consumer unit) the sheet. */
+  private flowNext(): boolean {
+    return !this.flowsShown() && !!this.building && !!meterPosition(this.building);
+  }
+
   barInfo(): BarInfo {
     const st = this._stats;
     return {
       energy: this.showEnergy ? this.energyItems() : [],
+      flow: this.flowNext(),
+      flows: this.flowThere() ? this.flowsShown() : null,
+      heat: this.heatChosen(),
       walk: !!this.walkable && !this.ro && !this.plan2d,
+      walkable: !!this.walkable && !this.ro,
       walking: !!this._walk,
       mic: !!this.voice && !this.locked,
       cardList: this.shownCards(),
@@ -9354,7 +9382,10 @@ export class Fp3dView3d extends LitElement {
       const d = JSON.parse(value) as { kind: string; entity: string };
       const a = this._alerts.find((x) => x.kind === d.kind && x.entity === d.entity);
       if (a) this.dismiss(a, false);
-    } else if (what === "energy") this._energySheet = true;
+    } else if (what === "energy") this.flowNext() ? this.setFlow(true) : (this._energySheet = true);
+    // (a tile of the first screen, view-parts.ts)
+    else if (what === "flows") this.setFlow(value === "1");
+    else if (what === "layer-off" && this._layers) this._layers = { ...this._layers, [value!]: null };
     else if (what === "saved-view") {
       const v = this.building && viewsOf(this.building).find((x) => x.id === value);
       if (v) this.pickView(v);
@@ -9374,12 +9405,18 @@ export class Fp3dView3d extends LitElement {
       .summary=${e}
       .building=${b}
       .consumers=${this.lastConsumers}
+      .known=${this.powerNow}
       .today=${!!main}
+      .flow=${!this.flowsShown()}
       .over=${this.overView ?? null}
       @sheet-close=${() => (this._energySheet = false)}
       @energy-user=${(ev: CustomEvent<string>) => {
         this._energySheet = false;
         this.showNow({ entity: ev.detail });
+      }}
+      @energy-flow=${() => {
+        this._energySheet = false;
+        this.setFlow(true);
       }}
       @energy-today=${() => {
         this._energySheet = false;
@@ -9450,7 +9487,7 @@ export class Fp3dView3d extends LitElement {
       ${own}
       ${flows || holos
         ? html`<div class="fp3d-flow-pair">${flows
-            ? html`<button class="fp3d-energy-item fp3d-flow-toggle" aria-pressed=${this._flows} title=${`${t("flows_hint")} (${t(this._flows ? "flow_on" : "flow_off")})`} aria-label=${t("flows")} @click=${() => this.toggleFlows()}>
+            ? html`<button class="fp3d-energy-item fp3d-flow-toggle" aria-pressed=${this.flowsShown()} title=${t("flows_hint")} aria-label=${t("flows")} @click=${() => this.setFlow(!this.flowsShown())}>
         <span>${t("flows")}</span><b>${uiIcon("flow")}</b>
       </button>`
             : nothing}${holos
@@ -9463,6 +9500,21 @@ export class Fp3dView3d extends LitElement {
   }
 
   private renderLegend() {
+    if (this.flowsOpen() && this._flow)
+      return html`<fp3d-flow-key
+        class="fp3d-legend"
+        .hass=${this.hass}
+        .rows=${this._flow.rows}
+        .gap=${this._flow.gap}
+        .unset=${this._flow.unset}
+        ?none=${this.flowNone()}
+        ?phone=${this._phoneStage}
+        ?past=${!!this.replay}
+        ?off=${this.bar || this.flows === null}
+        ?edit=${this.bar && this.mayEdit}
+        @flow-off=${() => this.setFlow(false)}
+        @flow-power=${() => (this._energySheet = true)}
+      ></fp3d-flow-key>`;
     const heat = this.heat();
     // the scale is there while floors have its colour (#822): an open room without such a sensor has none
     // a phone's view of the whole house has no scale: its roof lies on the colours, unless the floors stand apart (#851)
@@ -9555,7 +9607,7 @@ export class Fp3dView3d extends LitElement {
       style=${style}
     >
       ${this.renderZoomBg()}
-      ${this._error ? this.renderFailed() : nothing} ${this.bar ? this.renderCorner() : tabs ? this.renderTabs([this.renderEnergy(), this.renderLegend(), topClock ? this.renderClock() : nothing]) : this.clean ? nothing : this.renderEnergy()} ${this.renderHologram()} ${this.clean ? nothing : this.renderWires()} ${this.clean || tabs || this.bar ? nothing : this.renderLegend()}
+      ${this._error ? this.renderFailed() : nothing} ${this.bar ? this.renderCorner() : tabs ? this.renderTabs([this.renderEnergy(), this.renderLegend(), topClock ? this.renderClock() : nothing]) : this.clean ? nothing : this.renderEnergy()} ${this.renderHologram()} ${this.renderFlow()} ${this.clean || tabs || this.bar ? nothing : this.renderLegend()}
       ${this.phoneView && this.clean && this._find !== null && !this._walk ? html`<div class="fp3d-find-up">${this.renderFind()}</div>` : nothing}
       ${(tabs && topClock) || this.bar ? nothing : this.renderClock()} ${this.renderAlerts()} ${this.renderEnergySheet()} ${this.clean ? nothing : this.renderHealth()} ${this.clean ? nothing : this.renderMesh()} ${this.clean ? nothing : this.renderAlarm()} ${this.clean ? nothing : this.renderIrrigation()} ${this.clean || this._walk ? nothing : html`${this.renderHousehold()} ${this.renderThumbs()} ${this.renderViews(strip !== nothing)} ${this.renderFind()} ${this.renderCentral()}`} ${strip} ${this.renderChoose()} ${this.clean ? nothing : this.renderWalk()} ${this.renderSwipe()} ${this.renderInfo()} ${this.renderBinInfo()} ${this.renderGangMenu()} ${this.renderThrough()} ${this.renderCameraWall()} ${this.renderSheet()} ${this.renderRackView()} ${this.renderCardsMenu()} ${this.renderNote()} ${this.renderTourStop()}
       ${this.renderMenu()} ${this.renderPopup()} ${this.renderViewNav()} ${this.renderEye()} ${this.renderRoomList()}
@@ -10225,6 +10277,13 @@ export class Fp3dView3d extends LitElement {
       /* one row: the clock, the weather, the cheap rate, the own values; the heat map's scale under it */
       .fp3d-corner > .fp3d-legend {
         flex-basis: 100%;
+      }
+      .fp3d-corner:has(> fp3d-flow-key[phone]) {
+        width: calc(100% - 24px);
+      }
+      /* under the time travel's clock */
+      .fp3d-corner:has(> fp3d-flow-key[phone][past]) {
+        top: calc(84px + var(--fp3d-safe-t, env(safe-area-inset-top, 0px)));
       }
       .fp3d-corner .fp3d-energy-item {
         align-content: center;
@@ -11967,17 +12026,14 @@ export class Fp3dView3d extends LitElement {
       .fp3d-holo-bat span {
         color: #5dffb0;
       }
-      .fp3d-holo-exp {
-        border-left-color: #4ff6ff;
-      }
-      .fp3d-holo-exp span {
-        color: #4ff6ff;
-      }
+      /* the grid is blue wherever the power is told, as its cables are (#871); the word says which way */
+      .fp3d-holo-exp,
       .fp3d-holo-imp {
-        border-left-color: #ff6fb0;
+        border-left-color: ${unsafeCSS(tone("grid"))};
       }
+      .fp3d-holo-exp span,
       .fp3d-holo-imp span {
-        color: #ff8fc4;
+        color: #9cc0ff;
       }
       .fp3d-holo-house {
         border-left-color: #a9c0ff;
@@ -12114,10 +12170,10 @@ export class Fp3dView3d extends LitElement {
       .fp3d-energy-total {
         border-left-color: #6fd8ff;
       }
-      .fp3d-energy-grid {
-        border-left-color: #37e0ff;
+      .fp3d-energy-grid,
+      .fp3d-energy-export {
+        border-left-color: ${unsafeCSS(tone("grid"))};
       }
-      .fp3d-energy-export,
       .fp3d-energy-solar {
         border-left-color: #ffc633;
       }
@@ -12160,60 +12216,6 @@ export class Fp3dView3d extends LitElement {
       .fp3d-energy-cheap {
         border-left-color: #3ccf8e;
         background: color-mix(in srgb, #3ccf8e 22%, var(--fp3d-chrome));
-      }
-      /* the energy cables' ends (#29): a small dot; hovered, focused or tapped it tells today's kWh */
-      .fp3d-wire {
-        position: absolute;
-        left: 0;
-        top: 0;
-        z-index: 3;
-        /* clear of the pin it belongs to (#207): the dot sits above the pin's top edge (half a pin is 12 px times
-           the symbol size, 7 px more with the coarse-pointer padding), so a tap on the pin never lands on the dot */
-        margin-top: calc(-12px * var(--fp3d-pin-k, 1) - 18px);
-        width: 14px;
-        height: 14px;
-        padding: 0;
-        border: 2px solid rgba(255, 255, 255, 0.85);
-        border-radius: 50%;
-        background: #7fe8ff;
-        box-shadow: 0 0 6px color-mix(in srgb, var(--fp3d-accent) 80%, transparent);
-        cursor: pointer;
-      }
-      .fp3d-wire[hidden] {
-        display: none;
-      }
-      .fp3d-wire::before {
-        /* a larger target for fingers, 4 px round: it ends above the pin (#207) */
-        content: "";
-        position: absolute;
-        inset: -4px;
-      }
-      .fp3d-wire-tip {
-        position: absolute;
-        left: 50%;
-        bottom: calc(100% + 6px);
-        transform: translateX(-50%);
-        display: none;
-        padding: 5px 9px;
-        border-radius: 9px;
-        background: var(--fp3d-chrome);
-        box-shadow: var(--fp3d-shadow);
-        color: inherit;
-        font: inherit;
-        font-size: 12px;
-        line-height: 1.3;
-        white-space: nowrap;
-        text-align: left;
-        pointer-events: none;
-      }
-      .fp3d-wire-tip span {
-        display: block;
-        opacity: 0.85;
-      }
-      .fp3d-wire:hover .fp3d-wire-tip,
-      .fp3d-wire:focus-visible .fp3d-wire-tip,
-      .fp3d-wire-open .fp3d-wire-tip {
-        display: block;
       }
       /* narrow stages (portrait tablets, phones): the energy values wrap into another row, every value in sight; a
          row that scrolled hid the last values (#549). What stands below them moves down with them (--fp3d-energy-end). */
@@ -12378,6 +12380,14 @@ export class Fp3dView3d extends LitElement {
       }
       .fp3d-dev-on .fp3d-dev-text {
         color: #2a1a00;
+      }
+      /* water, smoke, gas: red like the floor and the bar (view-bar.ts .danger) */
+      .fp3d-dev-danger.fp3d-dev-on {
+        --lit: color-mix(in srgb, var(--fp3d-danger) 66%, #2a0008);
+      }
+      .fp3d-dev-danger.fp3d-dev-on,
+      .fp3d-dev-danger.fp3d-dev-on .fp3d-dev-text {
+        color: #fff;
       }
       /* a motion, occupancy or presence sensor is no lamp: while it senses someone, two waves run out from its pin (#648).
          Only transform and opacity move (the compositor, no repaint); the colours are the look's own tokens. */

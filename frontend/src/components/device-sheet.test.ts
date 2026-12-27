@@ -252,3 +252,25 @@ test("a chosen temperature stays on show until the heating says it itself", () =
     mock.timers.reset();
   }
 });
+
+test("a car that tells neither charge nor range shows what it is linked to, with its switch; unavailable only when it is (#871)", () => {
+  const b = emptyBuilding();
+  const g = newFloor("g", "Ground", 0);
+  b.floors = [g];
+  const f = { id: "car", type: "car", x: 1, z: 1, rotation: 0, w: 1.8, d: 4.5, h: 1.5, variant: null, entity: "input_boolean.full" } as never as Building["floors"][number]["furniture"][number];
+  g.furniture.push(f);
+  const at = (state: string, more: State[] = []) => sheet(st("input_boolean.full", state, { friendly_name: "Charge to full" }), { building: b, car: "car" }, more);
+  assert.match(at("on").text(), /<b>On<\/b>/);
+  assert.deepEqual(at("on").main().slice(0, 1), ["Turn off"]);
+  assert.deepEqual(at("off").main().slice(0, 1), ["Turn on"]);
+  assert.doesNotMatch(at("off").text(), /navailable/);
+  assert.match(at("unavailable").text(), /Unavailable/);
+  assert.ok(!at("unavailable").main().includes("Turn on"));
+  // a car that tells its charge speaks for itself
+  f.car = { soc: "sensor.car", charging: "input_boolean.charging" };
+  const told = at("off", [st("sensor.car", "78", { unit_of_measurement: "%" }), st("input_boolean.charging", "off")]);
+  assert.match(told.text(), /Start charging/);
+  assert.doesNotMatch(told.text(), /navailable|<b>Off/);
+  // its charge is silent and the car is there: what it is linked to
+  assert.match(at("on", [st("sensor.car", "unavailable")]).text(), /<b>On<\/b>/);
+});

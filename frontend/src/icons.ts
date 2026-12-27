@@ -1,6 +1,8 @@
 // Line icons (24 × 24, drawn with stroke="currentColor") for device markers and the room panel.
 
 import type { DeviceKind } from "./devices.ts";
+import { readingIcon } from "./reading-icons.ts";
+import type { HassEntity } from "./types.ts";
 
 const ICONS: Record<DeviceKind, string> = {
   light: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2v.5h5V16c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z",
@@ -57,8 +59,9 @@ const ICONS: Record<DeviceKind, string> = {
   image: "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.5L20 17M15 8.5h.01",
 };
 
-export function iconPath(kind: DeviceKind): string {
-  return ICONS[kind];
+/** A device's icon; a binary sensor has that of what it watches (a drop for a leak, a flame for smoke), a door only where nothing is known. */
+export function iconPath(kind: DeviceKind, st?: HassEntity): string {
+  return (kind === "binary" && readingIcon(st?.attributes.device_class)) || ICONS[kind];
 }
 
 /** Markup for an own symbol: Home Assistant's icon element with a Material Design icon name. */
@@ -68,6 +71,6 @@ export function mdiIcon(name: string): string {
 }
 
 /** Markup for an inline SVG icon (static strings only). */
-export function iconSvg(kind: DeviceKind): string {
-  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[kind]}"/></svg>`;
+export function iconSvg(kind: DeviceKind, st?: HassEntity): string {
+  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${iconPath(kind, st)}"/></svg>`;
 }

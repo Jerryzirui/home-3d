@@ -203,6 +203,9 @@ export const PLAN_CONTRACT = {
           "export": "text",
           "holo": true,
           "circuit": "text",
+          "board": "text",
+          "fed_by": "text",
+          "feed_invert": true,
           "energy": "text",
           "plant_card": true,
           "plant_right": -15.0,
@@ -535,6 +538,7 @@ export const PLAN_CONTRACT = {
           "glow_scale": 0.44999999999999996,
           "holo": true,
           "circuit": "text",
+          "board": "text",
           "energy": "text",
           "cone": true,
           "detect_pins": true,
@@ -847,7 +851,8 @@ export const PLAN_CONTRACT = {
         "tap": {
           "action": "service",
           "target": "script.turn_on",
-          "data": {}
+          "data": {},
+          "view": "text"
         },
         "confirm": true,
         "button": false,
@@ -1040,6 +1045,7 @@ export const PLAN_CONTRACT = {
             ]
           ],
           "height": 7.5,
+          "heights": [2.5, null],
           "locked": true
         }
       ],
@@ -1111,6 +1117,7 @@ export const PLAN_CONTRACT = {
     "style_evening_at": "18:00",
     "style_night_at": "23:00",
     "style_entity": "input_select.sample_style",
+    "theme_styles": {"light": "cozy", "dark": "evening"},
     "styles_custom": [{id: "my_sample", "name": "text", "base": "day", "palette": {"line": "#445566", "dark": "#112233", "light": "#778899", "hue": 0.225, "lift": 0.225, "contrast": 0.225}, "natural": true, "signal": true, "sun": 0.225, "ao": 0.225, "shadows": true, "floors": 0.225, "cutDark": true, "dim": 0.225, "bg": ["#112233", "#445566"]}],
     "backdrop": {
       "kind": "color",
@@ -1307,6 +1314,7 @@ export const PLAN_CONTRACT = {
     }
   },
   "energy": {
+    "circuits": [{ "id": "text", "name": "text", "power": "text", "board": "text", "rooms": ["text"] }],
     "meter": {
       "floor_id": "text",
       "x": -500.0,

@@ -10,7 +10,7 @@ Everything in more detail than the [README](../README.md).
 
 ## Your first 10 minutes
 
-Want to look around before you build? Choose **Load the sample home** on the empty first screen. It adds a small demo house with placeholder devices. Later you find the same button under **More → Change the house → Settings → Homes**. Your own plan is left alone.
+Want to look around before you build? Choose **Load the sample home** on the empty first screen. It adds a furnished house with demo devices, and its power flow follows the sun of your Home Assistant. Later you find the same button under **More → Change the house → Settings → Homes**. Your own plan is left alone.
 
 1. **Draw one floor (about 3 minutes).** On a new home, press **Open editor**. Later it is **More → Change the house → Edit**. Press **Draw a room** (or **Build → Rectangle room**) and drag a rectangle. Then use **Build → Door or window** and tap a wall. Name each room in the panel at the side. Press **?** to see the keyboard shortcuts and what the plan symbols mean. A box may offer to **Load the map** of your street. You can press **Not now**.
 2. **Add furniture (2 minutes).** Press **Furniture**, search for a sofa, a lamp or a radiator, tap a room and then the item. The search understands UK and US words. Select an item to move, turn or resize it.
@@ -108,13 +108,13 @@ With a keyboard, press `/` or Ctrl+K to search, and Tab to reach the line, the f
 
 ![The whole house on a computer: the rooms at the left and the line at the bottom](images/view-desktop-house.jpg)
 
-![A floor on a computer in the style Winter evening](images/view-desktop-floor.jpg)
+![The ground floor on a computer in the evening](images/view-desktop-floor.jpg)
 
 ![An opened foldable: the floors at the left, the tiles, and the rooms of the floor in the line](images/view-foldable.jpg)
 
 ![The weather page: now, the next hours as a curve, and the days ahead](images/readme-weather.jpg)
 
-![A water leak: one red line at the bottom says what and where](images/view-warning.jpg)
+![A water leak: the floor of the room is red, and one red line at the bottom says what and where](images/view-warning.jpg)
 
 ### SpaceMouse
 
@@ -421,6 +421,41 @@ The same rule holds for every card: solar, devices, TVs and speakers, 3D printer
 ![The list of floating cards with Auto, Always and Never for each](images/readme-cards.jpg)
 
 To close one card on this device, use its ✕ at the top right. To get it back, tap the device, or choose **Auto** in the list. On a dashboard card, the **Cards** button in the energy row opens the list.
+
+### The power flow
+
+Tap the power figure in the bar at the foot, for example **House uses 1.4 kW**. The house steps back and its cables light up: the light runs from the source to what uses the power, faster and thicker with more watts. Sun is yellow, battery green, grid blue; a cable that carries power from two of them shows both.
+
+![The power flow by day: the sun feeds the house, the car and the battery, and the rest goes to the grid](images/guide-flow-day.jpg)
+
+- The biggest users carry their name and watts. Open a floor or a room to see the small ones too, or tap the end of a cable. Tap a name to open the sheet of that device.
+- The key at the top says what the sun, the battery and the grid do now. A full circle gives power, a ring takes it: a battery that charges, or power you sell. A tap on the key opens **Power now** with the whole list; its bars have the colours of what gives the power. **House uses** leaves the car out: it has its own line. **Not measured** is what no sensor tells. A device always shows what its own sensor says. A source without a sensor stands in the list as **not measured**, and one whose sensor gives no value as **no reading**: then the house shows at least what its devices use. With two batteries of which one gives no value, the key says **1 of 2 measured**.
+- A consumer unit is called a board here. With two or more boards the picture names them, and the cable between two of them has a white edge and says which way the power runs, for example **Garage board → Main board 2.3 kW**. On a phone, where both boards carry their name, an arrow and the figure say it.
+- Tap a board to see what gives it power and where that goes, the biggest first. Escape or Back closes that card first, then the power flow.
+
+  ![The garage board tapped: 1.5 kW from the battery, and all of it goes to the main board](images/guide-flow-board.jpg)
+
+- While you turn the house the names go with it. They find their best places when it stands still.
+- An open floor or room shows its own cables, and what runs through the inverter. Where one leaves the room it says where it leads.
+- The ✕ beside the key brings back the view you had. So do Back and Escape. The same switch is under More → Views → What shows → **Power flow**, and a tile of the first screen can have it: see [A tile for the 3D view](phone-view.md#a-tile-for-the-3d-view).
+
+It needs a board in the plan and at least one power sensor. When one is missing, a line says which; **Add a board** puts one in the plan and opens it. A plan without a board opens **Power now** from the figure as before. A second board that nobody has connected yet stays out of the picture until you say what feeds it: a line offers **Set up**, or hide it for good.
+
+#### Boards and circuits
+
+In the editor, choose **Energy** and open **Boards and circuits**. It lists every board with its circuits, their devices and the watts of each now. Tap a row to change it. A line under each board says where its power comes from, and **Not measured** is what no sensor tells.
+
+![Boards and circuits in the editor: the two boards with their circuits and watts, and the same boards in the plan](images/guide-flow-editor.jpg)
+
+- **Add a board** puts one more consumer unit beside the last one and opens it. Move it to its place in the plan.
+- **Gets power from** says what feeds a board: the grid or another board. One that is an isolator only is **Not part of the power flow**.
+- A board fed by another one can have the sensor on its feed. Above 0 means that power runs into it. Without a sensor its feed is what hangs on it, less what its battery or panels give.
+- A circuit has a name, a power sensor if there is one, and rooms: whatever stands in those rooms is connected to it. **Add a device** in an open circuit puts one there, and **Connected to** beside a device moves it to another circuit, or straight to a board. Tap the name of a device to see it in the plan.
+- The main board has the sensor of the grid (**Grid power**).
+- Home 3D offers the devices that the Energy dashboard counts inside another one, and the channels of a circuit monitor. Nothing changes until you tap **Use this**.
+- **Cables (Energy)** in the same panel lets you lay the cable between two boards by hand. Under **More** each point can have its own height, for a cable that comes down a wall or runs along a lower roof. **Reset route** gives the cable its own way back.
+
+Deleting a circuit leaves its devices on the board. Deleting a board hands its circuits to the one that fed it; without the main board the next one takes its place with the sensor of the grid, and a message says which. Undo brings everything back. A plan without any of this works as before.
 
 ### The sheet of a device
 

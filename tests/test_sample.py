@@ -16,6 +16,7 @@ import sys
 
 from homeassistant.core import HomeAssistant
 import pytest
+import voluptuous as vol
 
 from custom_components.home_3d.packs import load_bundled
 from custom_components.home_3d.recipes import used_pack_types
@@ -45,6 +46,24 @@ def test_the_sample_is_a_valid_two_storey_building() -> None:
     building = BUILDING_SCHEMA(_sample())
     assert len(building["floors"]) == 2
     assert sum(len(f["furniture"]) for f in building["floors"]) > 50
+
+
+def test_the_sample_names_its_styles_by_theme() -> None:
+    """Real wood and fabric for a screen without a style of its own (#869); any other home stays as it is."""
+    sample = _sample()
+    styles = {"light": "cozy", "dark": "evening"}
+    assert BUILDING_SCHEMA(sample)["settings"]["theme_styles"] == styles
+    # the house's own style plan stays empty, and no style pack is missing (packs_left.py)
+    assert not {key for key in sample["settings"] if key.startswith("style")}
+    for good in (None, {}, {"light": None, "dark": "day"}):
+        sample["settings"]["theme_styles"] = good
+        assert BUILDING_SCHEMA(sample)["settings"]["theme_styles"] == good
+    for bad in ("cozy", {"light": 3}, {"dark": "x" * 65}):
+        sample["settings"]["theme_styles"] = bad
+        with pytest.raises(vol.Invalid):
+            BUILDING_SCHEMA(sample)
+    del sample["settings"]["theme_styles"]
+    assert "theme_styles" not in BUILDING_SCHEMA(sample)["settings"]
 
 
 def test_every_pack_item_in_the_sample_comes_from_a_bundled_pack() -> None:

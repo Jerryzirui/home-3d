@@ -617,7 +617,8 @@ export class Fp3dDeviceSheet extends LitElement {
 
   // --- cars ---
 
-  private car(car: CarState) {
+  /** `st`: what the car itself is linked to; it speaks for a car that tells neither its charge nor how far it goes. */
+  private car(car: CarState, st: HassEntity) {
     const e = car.entities;
     const can = (id: string | null): id is string => !!id && /^(switch|input_boolean|fan|light|climate|lock)\./.test(id);
     const flip = (id: string, on: boolean) => this.call(on ? "turn_on" : "turn_off", {}, id, id.startsWith("climate.") ? "climate" : "homeassistant");
@@ -630,7 +631,9 @@ export class Fp3dDeviceSheet extends LitElement {
     const range = car.range !== null ? `${formatNumber(this.hass, car.range, 0)} ${car.rangeUnit}` : "";
     return html`${car.soc !== null
         ? this.bar({ fixed: true, value: car.soc, label: this.t("dp_vac_battery"), text: (v) => [`${Math.round(v)} %`, range].filter(Boolean).join(" · ") })
-        : this.tile(range || this.t(car.charging ? "car_charging_short" : "state_unavailable"), null, car.charging)}
+        : range || car.charging || isUnavailable(st)
+          ? this.tile(range || this.t(car.charging ? "car_charging_short" : "state_unavailable"), null, car.charging)
+          : this.tile(stateText(this.hass, st), null, isActive(st))}
       ${can(e.lock) || can(e.climate)
         ? html`<div class="rooms">
             ${can(e.lock) ? this.chip(this.t(car.locked ? "car_unlock_btn" : "car_lock_btn"), false, () => void bolt()) : nothing}
@@ -645,9 +648,10 @@ export class Fp3dDeviceSheet extends LitElement {
     return f ? carState(this.hass, f) : null;
   }
 
-  private carMain(car: CarState) {
+  private carMain(car: CarState, st: HassEntity) {
     const id = car.entities.charging;
-    if (!id || !/^(switch|input_boolean)\./.test(id)) return nothing;
+    const flips = (x: string) => /^(switch|input_boolean)\./.test(x);
+    if (!id || !flips(id)) return car.soc === null && car.range === null && !car.charging && flips(st.entity_id) && !isUnavailable(st) ? this.powerButton(st.state === "on") : nothing;
     return this.main(this.t(car.charging ? "car_charge_stop" : "car_charge_start"), () => this.call(car.charging ? "turn_off" : "turn_on", {}, id, "homeassistant"), !car.charging);
   }
 
@@ -689,7 +693,7 @@ export class Fp3dDeviceSheet extends LitElement {
     const car = this.carNow();
     if (kind === "camera") return [this.picture(st.entity_id, isUnavailable(st) ? null : stillUrl(st, this._tick)), isUnavailable(st) ? nothing : this.cameraMain()];
     if (viewOnly) return [this.tile(stateText(this.hass, st), null, isActive(st)), nothing];
-    if (kind === "car") return car ? [this.car(car), this.carMain(car)] : [nothing, nothing];
+    if (kind === "car") return car ? [this.car(car, st), this.carMain(car, st)] : [nothing, nothing];
     if (kind === "printer") return [this.printer(printer!), this.printerMain(printer!)];
     const domain = domainOf(st.entity_id);
     if (pulse) {

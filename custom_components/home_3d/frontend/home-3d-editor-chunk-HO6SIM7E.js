@@ -1,0 +1,1 @@
+function n(o,r){for(let e of r)for(let[t,p]of Object.entries(Object.getOwnPropertyDescriptors(e.prototype)))if(t!=="constructor"){if(Object.prototype.hasOwnProperty.call(o.prototype,t))throw new Error(`editor part ${e.name}: ${t} is defined twice`);Object.defineProperty(o.prototype,t,p)}}export{n as a};

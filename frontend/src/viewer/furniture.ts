@@ -1285,9 +1285,16 @@ function stairs(b: Builder, w: number, d: number, h: number, open = false, turn:
     b.seg(-w / 2, y1, z1, w / 2, y1, z1, EDGE_FURN);
   }
   if (!skip) b.seg(-w / 2, 0, d / 2, -w / 2, rise, d / 2, EDGE_FURN);
-  // stringer lines along both sides of the straight flight
-  const yS = rise * (skip + 1);
-  for (const x of [-w / 2, w / 2]) b.seg(x, yS, z0s, x, h, -d / 2 + run, EDGE_FAINT);
+  // the edge of the steps along both sides. (One straight line from nose to nose hung in the air over them, and with the
+  // wall beside it gone it looked as if the sloped top of that wall had stayed behind, #873)
+  for (let i = skip; i < n; i++) {
+    const z1 = z0s - run * (i - skip);
+    const y1 = rise * (i + 1);
+    for (const x of [-w / 2, w / 2]) {
+      b.seg(x, y1, z1, x, y1, i === n - 1 ? -d / 2 : z1 - run, EDGE_FAINT);
+      if (i > skip) b.seg(x, open ? bottom(y1) : y1 - rise, z1, x, y1, z1, EDGE_FAINT);
+    }
+  }
   if (open) {
     // an open stair hangs on two slim stringers: boards under the tread ends, stepping up with them
     for (let i = skip; i < n; i++) {

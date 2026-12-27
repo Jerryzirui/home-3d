@@ -6,6 +6,7 @@
 import { html, nothing, svg, type TemplateResult } from "lit";
 import { carEntities, carState, entityName, type CarEntities } from "../../devices.ts";
 import { carDeviceOptions, deviceName, deviceOf, deviceSeed } from "../../car-device.ts";
+import { formatPower } from "../../format-power.ts";
 import { formatNumber, type I18nKey } from "../../i18n.ts";
 import { stateText } from "../../markers.ts";
 import { withKeys } from "../../clipboard.ts";
@@ -178,7 +179,7 @@ export class ItemSectionsPart {
     if (p.kind === "car" || (p.kind === "parking" && f.car)) {
       const c = carState(hass, f);
       const out: string[] = [];
-      const kw = c.chargingW !== null ? `${formatNumber(hass, c.chargingW / 1000, 1)} kW` : "";
+      const kw = c.chargingW !== null ? formatPower(hass, c.chargingW) : "";
       if (c.charging) out.push(kw ? this.t("live_charging", { power: kw }) : this.t("live_charging", { power: "" }).trim());
       else if (c.plugged) out.push(this.t("live_plugged"));
       if (c.soc !== null) out.push(`${formatNumber(hass, c.soc, 0)} %`);

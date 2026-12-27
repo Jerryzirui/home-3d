@@ -364,3 +364,18 @@ test("every other part writes a setting of this device through device-prefs.ts, 
   const wrong = files.filter((f) => !NO_SETTING.has(f.slice(0, -3)) && /localStorage\??\.(?:setItem|removeItem)|\(storage \?\? localStorage\)/.test(readFileSync(new URL(f, here), "utf8")));
   assert.deepEqual(wrong, [], "use setPref() or writeKey(); what is no setting goes on the list above");
 });
+
+test("the editor speaks for the circuits, not this list, and a view opened by a tap says nothing (#871)", async () => {
+  const { setPrefQuietly } = await import("./device-prefs.ts");
+  const h = home("circuits");
+  const before = offerNow()?.id;
+  await change(h, (b) => void (b.energy.circuits = [{ id: "c1", name: "Kitchen" }]));
+  assert.equal(offerNow()?.id, before);
+  setPrefQuietly("flows", "1");
+  await flush();
+  assert.equal(store.get("home3d.flows"), "1");
+  assert.doesNotMatch(offerNow()?.text ?? "", /flow/i);
+  setPref("flows", "0");
+  await flush();
+  assert.match(offerNow()?.text ?? "", /flow/i, "a choice in the menu can be taken back");
+});

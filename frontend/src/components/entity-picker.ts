@@ -269,6 +269,7 @@ export class EntityPicker extends LitElement {
         border: 1px solid var(--fp3d-line);
         border-radius: 10px;
         padding: 8px 10px;
+        min-height: var(--fp3d-field-min, 0);
       }
       input::placeholder {
         color: var(--fp3d-text);

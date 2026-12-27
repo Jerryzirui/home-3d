@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Building } from "./model.ts";
+import { placeParts } from "./view-places.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const g = globalThis as Record<string, any>;
@@ -330,6 +331,8 @@ test("the clock and the weather hear when a menu opens and when the last one clo
   const clean = openBackLayer(() => undefined, "panel:clean");
   // the small card of a TV or a speaker near it (#833)
   const card = openBackLayer(() => undefined, "view3d:asked");
+  // the power flow, opened by a tap on the figure (#871)
+  const flow = openBackLayer(() => undefined, "view3d:flow");
   await tick();
   assert.equal(menuOpen(), false);
   const menu = openBackLayer(() => undefined, "bar:sheet");
@@ -341,6 +344,7 @@ test("the clock and the weather hear when a menu opens and when the last one clo
   await tick();
   assert.deepEqual(heard, [true]);
   sheet();
+  flow();
   card();
   clean();
   room();
@@ -432,4 +436,46 @@ test("Back goes page by page: What shows and the floating cards lead to Views, t
   assert.equal(el.parent, null);
   el.open("shows");
   assert.equal(el.parent, null, "from the search it stands alone");
+});
+
+// ---- the power flow, opened by a tap (#871)
+
+test("the power flow is no menu: its key, the clock and the list of floors stay after the tap, on a closed fold, an open one and computers", async () => {
+  class El {
+    kids = new Map<string, El>();
+    children: El[] = [];
+    marks = new Set<string>();
+    dataset = {};
+    className = "fp3d-clock fp3d-clock-br";
+    style = { setProperty: () => undefined, getPropertyValue: () => "" };
+    shadowRoot: El | null = null;
+    parentElement = null;
+    box: [number, number, number, number];
+    constructor(box: [number, number, number, number]) {
+      this.box = box;
+    }
+    get offsetWidth() { return this.box[2]; }
+    get offsetHeight() { return this.box[3]; }
+    get scrollHeight() { return this.box[3]; }
+    querySelector(q: string) { return [...this.kids].find(([k]) => q.includes(k))?.[1] ?? null; }
+    querySelectorAll() { return []; }
+    hasAttribute(n: string) { return this.marks.has(n); }
+    toggleAttribute(n: string, on: boolean) { on ? this.marks.add(n) : this.marks.delete(n); }
+    getBoundingClientRect() { const [left, top, width, height] = this.box; return { left, top, width, height, right: left + width, bottom: top + height }; }
+  }
+  for (const [w, h] of [[344, 882], [720, 800], [1280, 800], [1440, 900]] as const) {
+    const view = new El([0, 0, w, h]);
+    const [corner, key, clock, list] = [new El([12, 70, w - 24, 60]), new El([12, 70, Math.min(w - 24, 420), 60]), new El([w - 160, h - 260, 148, 70]), new El([12, 300, 90, 160])];
+    corner.children = [key];
+    view.shadowRoot = new El([0, 0, w, h]);
+    view.shadowRoot.kids = new Map([[".fp3d-corner", corner], [".fp3d-clock", clock], [".fp3d-thumbs", list]]);
+    const after = () => (placeParts({ view: view as never, stage: { w, h, top: 60, bottom: 150, left: 0, right: 0 }, taken: [], menu: menuOpen(), past: false } as never), [corner, key, clock, list].map((e) => e.hasAttribute("data-away")));
+    const flow = openBackLayer(() => undefined, "view3d:flow");
+    assert.deepEqual(after(), [false, false, false, false], `${w}: the flow leaves them`);
+    const sheet = openBackLayer(() => undefined, "view3d:energy");
+    assert.deepEqual(after(), [true, false, true, true], `${w}: a sheet over it does not`);
+    sheet();
+    assert.deepEqual(after(), [false, false, false, false], `${w}: and back`);
+    flow();
+  }
 });

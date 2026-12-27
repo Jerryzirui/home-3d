@@ -11,7 +11,7 @@ import { announce } from "../announce.ts";
 import { BackLayers } from "../back-stack.ts";
 import { defineElement } from "../define.ts";
 import type { ChipView } from "../energy-chips.ts";
-import { canToggle, CHIP, houseTiles, starts, tileFacts, tileThere, tileView, type HomeTile, type TileView } from "../home-tiles.ts";
+import { canToggle, CHIP, houseTiles, starts, tileFacts, tileThere, tileView, VIEW, type HomeTile, type TileView } from "../home-tiles.ts";
 import { translate, type I18nKey } from "../i18n.ts";
 import { bareIconName, filterIcons, loadIcons, type IconEntry } from "../icon-list.ts";
 import type { LitRoom } from "../lights-once.ts";
@@ -21,9 +21,10 @@ import { cleanName, planName } from "../names.ts";
 import type { RoomTile } from "../room-tiles.ts";
 import { signOf, stateWords } from "../state-words.ts";
 import { tokens } from "../styles.ts";
-import { attributesOf, entityIndex, findIn, pageIndex, refName, serviceIndex, serviceName, tileIndex, type Found } from "../tile-choices.ts";
+import { attributesOf, entityIndex, findIn, pageIndex, refName, serviceIndex, serviceName, tileIndex, viewIndex, type Found } from "../tile-choices.ts";
 import { about, changed, isFirstList, keysOf, moved, pagesOf, specOf, TILE_MAX, without, written, type Placed, type TileEntry } from "../tile-list.ts";
 import type { HomeAssistant } from "../types.ts";
+import type { ViewPart, ViewParts } from "../view-parts.ts";
 import { menuCss, menuSegment, menuSwitch } from "./menu-css.ts";
 import { sheetCss } from "./sheet-css.ts";
 import { faceBody, faceClass, faceCss } from "./tile-face.ts";
@@ -47,7 +48,7 @@ const ROWS = 60;
 const SLIDE = { duration: 260, easing: "cubic-bezier(0.22, 0.8, 0.24, 1)" };
 
 /** What is being chosen from a list. */
-type Pick = "add" | "ref" | "value" | "service" | "target" | "path" | "icon";
+type Pick = "add" | "ref" | "value" | "service" | "target" | "path" | "icon" | "view";
 
 interface Drag {
   /** Its number in the list as it was. */
@@ -76,6 +77,7 @@ export class Fp3dTileEditor extends LitElement {
     lit: { attribute: false },
     guarded: { attribute: false },
     chips: { attribute: false },
+    parts: { attribute: false },
     open: { attribute: false },
     back: { attribute: false },
     phone: { attribute: false },
@@ -113,6 +115,11 @@ export class Fp3dTileEditor extends LitElement {
   private declare _draft: Partial<TileSpec> | null;
   private declare _bad: boolean;
   private declare _icons: IconEntry[] | null;
+  /** The parts of the view (view-parts.ts) a tile can be about, or a tap can switch. */
+  declare parts: readonly ViewPart[];
+  private byId: ViewParts = new Map();
+  /** What a part of the view is being chosen for: a new tile, what the open one is about, or its tap. */
+  private viewFor: "add" | "ref" | "tap" = "add";
   private index: { of: Pick; list: Found[] } | null = null;
   private named = false;
   /** Where the tiles stood before this drawing, by name. */
@@ -132,6 +139,7 @@ export class Fp3dTileEditor extends LitElement {
     this.lit = [];
     this.guarded = new Set();
     this.chips = [];
+    this.parts = [];
     this.open = null;
     this.back = false;
     this.phone = false;
@@ -198,8 +206,8 @@ export class Fp3dTileEditor extends LitElement {
 
   private nameOf(spec: TileSpec): string {
     if (spec.name) return spec.name;
-    if (spec.ref) return refName(this.hass!, this.building!, spec.ref, this.chips, (k, v) => this.t(k, v));
-    return tileView(this.hass!, this.building!, { slot: 0, ref: "", auto: false, spec }, tileFacts(this.hass!, this.building!, this.rooms), this.rooms, this.lit).name || this.t("tiles_new");
+    if (spec.ref) return refName(this.hass!, this.building!, spec.ref, this.chips, (k, v) => this.t(k, v), this.parts);
+    return tileView(this.hass!, this.building!, { slot: 0, ref: "", auto: false, spec }, tileFacts(this.hass!, this.building!, this.rooms), this.rooms, this.lit, undefined, undefined, this.byId).name || this.t("tiles_new");
   }
 
   private put(from: number, to: number, focus = false): void {
@@ -251,6 +259,7 @@ export class Fp3dTileEditor extends LitElement {
   /** One step back; false: this is the first page. */
   up(): boolean {
     if (this._drag) this.letGo(false);
+    else if (this._pick === "view" && this.viewFor !== "tap") this.go(this._at, this.viewFor);
     else if (this._pick) this.go(this._pick === "add" ? null : this._at);
     else if (this._at !== null) this.go(null);
     else return false;
@@ -264,6 +273,7 @@ export class Fp3dTileEditor extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues): void {
+    if (changed.has("parts")) this.byId = new Map(this.parts.map((p) => [p.id, p]));
     if (changed.has("open") && this.open !== null) {
       this._at = this.open;
       this._pick = null;
@@ -461,9 +471,9 @@ export class Fp3dTileEditor extends LitElement {
     const [hass, b] = [this.hass!, this.building!];
     const facts = tileFacts(hass, b, this.rooms);
     return tiles.map((x) => {
-      const gone = !!x.ref && !tileThere(hass, b, facts, this.rooms, this.chips, x);
+      const gone = (!!x.ref || !!x.spec?.tap?.view) && !tileThere(hass, b, facts, this.rooms, this.chips, x, this.byId);
       if (!gone) {
-        const v = tileView(hass, b, x, facts, this.rooms, this.lit, this.guarded, this.chips);
+        const v = tileView(hass, b, x, facts, this.rooms, this.lit, this.guarded, this.chips, this.byId);
         return { v: v.title ? v : { ...v, title: this.t("tiles_new") }, gone };
       }
       const name = this.nameOf(x.spec ?? { ref: x.ref });
@@ -564,11 +574,13 @@ export class Fp3dTileEditor extends LitElement {
     const plain = this.views([{ ...tiles[at]!, spec: kept.ref ? { ref: kept.ref } : { ...kept, name: undefined } }])[0]!.v;
     const entity = kept.ref?.includes(".") && !gone ? kept.ref : null;
     const source = kept.value ?? entity;
-    const tap = kept.tap?.action ?? (kept.ref ? "auto" : "none");
+    const tap = kept.tap?.view ? "view" : (kept.tap?.action ?? (kept.ref ? "auto" : "none"));
     const taps: [string, string][] = [
       ...(kept.ref ? [["auto", this.t("home_tile_auto")] as [string, string]] : []),
       ...TILE_TAPS.filter((x) => x === tap || (x === "more_info" ? !!entity : x === "toggle" ? !!kept.ref && canToggle(kept.ref) && (!entity || maySwitch(hass, entity, this.guarded, planName(b, entity)) !== "sheet") : x === "service" ? this.admin : true)).map((x): [string, string] => [x, this.t(({ more_info: "item_action_more_info", toggle: "item_action_toggle", navigate: "item_action_navigate", service: "item_action_perform_action", none: "item_action_none" } as const)[x])]),
     ];
+    // (before the last one, "Nothing")
+    if (this.parts.length || tap === "view") taps.splice(-1, 0, ["view", this.t("tiles_view_tap")]);
     // an action runs with the rights of whoever taps: only an administrator chooses one
     const locked = tap === "service" && !this.admin;
     const hasValue = !!(plain.value || kept.value || kept.attribute);
@@ -601,10 +613,11 @@ export class Fp3dTileEditor extends LitElement {
             </div>`
           : nothing}
         <div class="list">
-          ${this.choice(this.t("tiles_about"), kept.ref ? refName(hass, b, kept.ref, this.chips, (k, x) => this.t(k, x)) : this.t("tiles_action"), "ref")}
+          ${this.choice(this.t("tiles_about"), kept.ref ? refName(hass, b, kept.ref, this.chips, (k, x) => this.t(k, x), this.parts) : this.t("tiles_action"), "ref")}
           <label class="row text"><span>${this.t("own_style_name")}</span><input type="text" maxlength="80" .value=${spec.name ?? ""} placeholder=${plain.name || this.t("tiles_new")} @input=${(e: Event) => (this._draft = { name: (e.target as HTMLInputElement).value.trim() || undefined })} @change=${(e: Event) => this.set({ name: (e.target as HTMLInputElement).value.trim() || undefined })} @keydown=${(e: KeyboardEvent) => e.key === "Enter" && (e.target as HTMLElement).blur()} /></label>
           ${hasValue ? menuSegment<string>(nothing, this.t("tiles_show"), shows, [["text", this.t("own_style_name")], ["value", this.t("tiles_show_value")], ["both", this.t("tiles_show_both")]], (x) => x !== shows && this.set({ show: x })) : nothing}
-          ${this.select(this.t("tiles_tap"), tap, taps, (x) => this.set(x === "auto" ? { tap: undefined } : { tap: { action: x } }), false)}
+          ${this.select(this.t("tiles_tap"), tap, taps, (x) => (x === "view" ? this.pickView("tap") : this.set(x === "auto" ? { tap: undefined } : { tap: { action: x } })), false)}
+          ${tap === "view" ? html`<button class="row lead" @click=${() => this.pickView("tap")}><span>${this.t("card_view_3d")}</span><b>${this.byId.get(kept.tap!.view!)?.name ?? this.t("tiles_gone")}</b>${icon(ICON.right, 16)}</button>` : nothing}
           ${tap === "navigate" ? this.choice(this.t("nav_page"), this.pageName(kept.tap?.target) || this.t("tiles_page_find"), "path") : nothing}
           ${tap === "service" ? this.service(kept, locked) : nothing}
           ${does ? menuSwitch(nothing, v.ask || !!kept.confirm, this.t("item_action_confirm"), () => !(v.ask && !kept.confirm) && !locked && this.set({ confirm: kept.confirm ? undefined : true })) : nothing}
@@ -620,6 +633,12 @@ export class Fp3dTileEditor extends LitElement {
             : nothing}
         </div>
       </div>`;
+  }
+
+  /** The list of the view's parts, for what one is chosen for. */
+  private pickView(what: "add" | "ref" | "tap"): void {
+    this.viewFor = what;
+    this.go(this._at, "view");
   }
 
   private entityName(id: string): string {
@@ -692,13 +711,19 @@ export class Fp3dTileEditor extends LitElement {
     if (this.index?.of === pick) return this.index.list;
     const [hass, b] = [this.hass!, this.building!];
     const t = (k: I18nKey, v?: Record<string, string | number>) => this.t(k, v);
-    const list = pick === "service" ? serviceIndex(hass) : pick === "path" ? pageIndex(hass) : pick === "value" || pick === "target" ? entityIndex(hass, b) : tileIndex(hass, b, this.rooms, this.chips, t);
+    const list = pick === "service" ? serviceIndex(hass) : pick === "path" ? pageIndex(hass) : pick === "value" || pick === "target" ? entityIndex(hass, b) : pick === "view" ? viewIndex(this.parts, t) : tileIndex(hass, b, this.rooms, this.chips, t, this.parts);
     this.index = { of: pick, list };
     return list;
   }
 
   private took(pick: Pick, ref: string | null): void {
     const at = this._at;
+    if (pick === "view") {
+      if (this.viewFor !== "tap") return this.took(this.viewFor, VIEW + ref!);
+      // (a Home 3D that does not know the view's parts does nothing)
+      this.set({ tap: { action: "none", view: ref } });
+      return this.go(at);
+    }
     if (pick === "add") return this.add(ref ?? { tap: { action: this.admin ? "service" : "navigate" } });
     const spec = at === null ? null : specOf(this.entries()[at] ?? "");
     if (!spec) return;
@@ -726,9 +751,9 @@ export class Fp3dTileEditor extends LitElement {
   private choose(pick: Pick) {
     const hass = this.hass!;
     const spec: TileSpec = pick === "add" || this._at === null ? {} : specOf(this.entries()[this._at] ?? "");
-    const titles: Record<Pick, I18nKey> = { add: "tiles_add", ref: "tiles_about", value: "tiles_value", service: "item_action_perform_action", target: "tiles_target", path: "item_action_navigate", icon: "tiles_icon" };
+    const titles: Record<Pick, I18nKey> = { add: "tiles_add", ref: "tiles_about", value: "tiles_value", service: "item_action_perform_action", target: "tiles_target", path: "item_action_navigate", icon: "tiles_icon", view: "card_view_3d" };
     const find: I18nKey = pick === "service" ? "tiles_service_find" : pick === "path" ? "tiles_page_find" : pick === "icon" ? "icon_search" : "home_tile_find";
-    const now = { add: null, ref: spec.ref ?? null, value: spec.value ?? null, service: spec.tap?.target, target: spec.tap?.data?.entity_id, path: spec.tap?.target, icon: spec.icon ?? null }[pick];
+    const now = { add: null, ref: spec.ref ?? null, value: spec.value ?? null, service: spec.tap?.target, target: spec.tap?.data?.entity_id, path: spec.tap?.target, icon: spec.icon ?? null, view: this.viewFor === "tap" ? (spec.tap?.view ?? null) : spec.ref?.startsWith(VIEW) ? spec.ref.slice(VIEW.length) : null }[pick];
     const typed = this._q.trim();
     const row = (ref: string | null, sign: unknown, name: string, where: string) => {
       const on = pick !== "add" && (now ?? null) === ref;
@@ -741,6 +766,8 @@ export class Fp3dTileEditor extends LitElement {
     const sign = (ref: string) => {
       if (pick === "service") return icon(ICON.play, 22);
       if (pick === "path") return icon(ICON.grid, 22);
+      const part = this.byId.get(pick === "view" ? ref : ref.startsWith(VIEW) ? ref.slice(VIEW.length) : "");
+      if (part) return icon(ICON[part.sign], 22);
       if (ref.includes(".")) return mdi(signOf(hass.states[ref]) ?? KINDS[ref.slice(0, ref.indexOf("."))] ?? "circle-medium");
       if (ref.startsWith("room:")) return icon(ICON.house, 22);
       if (SIGNS[ref]) return icon(ICON[SIGNS[ref]!], 22);
@@ -755,9 +782,12 @@ export class Fp3dTileEditor extends LitElement {
           ? nothing
           : html`<div class="list">
               ${!typed && (pick === "add" || pick === "ref") ? html`<button class="row" role="option" aria-selected=${pick === "ref" && !spec.ref ? "true" : "false"} @click=${() => this.took(pick, null)}>${icon(ICON.scene, 22)}<span>${this.t("tiles_action")}</span><small>${this.t("tiles_action_hint")}</small></button>` : nothing}
+              ${!typed && (pick === "add" || pick === "ref") && this.parts.length ? html`<button class="row" role="option" aria-selected=${spec.ref?.startsWith(VIEW) ? "true" : "false"} @click=${() => this.pickView(pick)}>${icon(ICON.house, 22)}<span>${this.t("card_view_3d")}</span><small>${this.t("tiles_view_hint")}</small>${icon(ICON.right, 16)}</button>` : nothing}
               ${!typed && pick === "value" ? row(null, nothing, this.t(spec.ref ? "tiles_value_own" : "chg_none"), "") : nothing} ${!typed && pick === "target" ? row(null, nothing, this.t("chg_none"), "") : nothing}
               ${pick === "path" && typed.startsWith("/") ? row(typed, sign(typed), typed, "") : nothing}
               ${found.map((x) => {
+                const part = this.byId.get(pick === "view" ? x.ref : x.ref.startsWith(VIEW) ? x.ref.slice(VIEW.length) : "");
+                if (part) return row(x.ref, sign(x.ref), nameOf(x), part.on === null && x.where !== this.t("card_view_3d") ? x.where : part.on === null ? "" : this.t(part.on ? "home_on" : "home_off"));
                 const entity = x.ref.includes(".") && pick !== "service" && pick !== "path" ? x.ref : null;
                 const tells = entity && (pick === "value" || /^(sensor|binary_sensor|weather|number|input_number|person|timer|counter)\./.test(entity));
                 // two of one name in one place: only their ids tell them apart
@@ -770,7 +800,9 @@ export class Fp3dTileEditor extends LitElement {
 
   private found(pick: Pick, typed: string): Found[] {
     const all = this.list(pick);
-    return findIn(pick === "path" || pick === "service" || typed ? all : all.some((x) => x.rank < 3) ? all : all.map((x) => ({ ...x, rank: 2 })), typed, ROWS);
+    // (in their own order)
+    if (pick === "view" && !typed) return [...all];
+    return findIn(pick === "path" || pick === "view" || pick === "service" || typed ? all : all.some((x) => x.rank < 3) ? all : all.map((x) => ({ ...x, rank: 2 })), typed, ROWS);
   }
 
   private icons(typed: string, now: string | undefined) {
@@ -902,6 +934,13 @@ export class Fp3dTileEditor extends LitElement {
       }
       .bin svg {
         display: block !important;
+      }
+      /* why it is empty, whole: its cell has room for a second line */
+      .gone .main small {
+        height: auto;
+      }
+      .gone .main small span {
+        white-space: normal;
       }
       .gone .main {
         opacity: 0.75;

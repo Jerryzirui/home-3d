@@ -13,7 +13,7 @@ There is nothing to switch on.
 | **Search** | Finds a device, a room or a command, such as "share". |
 | **The floors** | One small button above the tiles with the floor you see, or **House** for all of it. A tap opens the list, from the top floor down. |
 | **Four tiles** | The lights that are on with **Off**, the front door, the heating, and **Good night**. When you choose a floor, the tiles are the lights and the rooms of that floor. |
-| **The energy** | What the house uses now. A tap shows more. |
+| **The energy** | What the house uses now. A tap lights up the [power flow](guide.md#the-power-flow). |
 | **The tabs** | **House**, **Rooms**, **Cameras** and **More**. A second tap on the open tab goes back to the house. |
 
 **Off** on a tile turns into **Undo** for six seconds. A tap on the empty sky hides everything but the house and the tabs; the
@@ -31,11 +31,23 @@ yourself, hold a tile, or go to **More → Change the house → Tiles of the fir
   there, and so are your rooms and own buttons. You can have 1 to 24 tiles.
 - **Change**: tap a tile. Choose what it is for, its name, and whether it shows its name, its value or both.
 - **On a tap**: the tile does what fits the device. Or choose another thing: open the details, switch on and off, open a page
-  of Home Assistant, perform an action, or nothing. **Ask first** makes it wait for a second tap.
+  of Home Assistant, perform an action, change the 3D view, or nothing. **Ask first** makes it wait for a second tap.
 - **Delete** takes a tile away. One tile alone fills the whole width.
 
 **More** on that page has the icon, the value of another device, and the on and off button. Each change is saved at once and
 has **Undo**. **Automatic** gives the choice back to Home 3D.
+
+### A tile for the 3D view
+
+A tile can switch the picture itself, for example the power flow. Tap **Add a tile → 3D view** and choose:
+
+- **What is on or off**: the power flow, the floor colours, the weather, device icons, floors apart, the 2D plan and the other
+  switches of **What shows**. The tile is lit while it is on and says **On** or **Off**. The next tap brings back what you had.
+  The tile of the power flow also says what the house uses now.
+- **What opens or goes somewhere**: time travel, **Walk**, the cameras, **Hide controls**, a saved view, a floor or a style.
+
+Such a tile changes only the screen you tap it on, never your plan, so everybody can use it. The list has only what your home
+has: without a camera there is no **Cameras**.
 
 ### On a tablet, a computer or an opened foldable
 
@@ -72,7 +84,8 @@ Hold a lamp to open its sheet too.
 ## Cameras, search and power
 
 **Cameras** shows every camera, the front door first. Tap one to see it large. The search button at the top finds rooms
-and devices and lets you switch them. A tap on the energy line opens the power of the house and what uses it now.
+and devices and lets you switch them. A tap on the energy line lights up the cables of the house, and a tap on the key at the
+top opens the list of what uses power now. See [The power flow](guide.md#the-power-flow).
 
 ### The names in "What uses power now"
 

@@ -49,7 +49,14 @@ import { ICON, icon, valueIcon } from "./view-icons.ts";
 /** What the bar reads of the 3D view each time it draws. */
 export interface BarInfo {
   energy: { cls: string; label: string; value: string }[];
+  /** A tap on it opens the power flow (#871), not yet the sheet. */
+  flow?: boolean;
+  /** The power flow shows (null: this home has none), and which colour the floors have. */
+  flows?: boolean | null;
+  heat?: string;
   walk: boolean;
+  /** One can walk here, once the 3D view shows. */
+  walkable?: boolean;
   walking: boolean;
   mic: boolean;
   canSave: boolean;
@@ -81,6 +88,8 @@ export interface BarContext extends BarPlace {
   camerasOn: boolean;
   cards: { total: number; hidden: number };
   plan2d: boolean;
+  /** The flat plan of the whole house: it draws one floor, the first screen stays the house's. */
+  planOfHouse?: boolean;
   timeTravel: boolean;
   look: string;
   canEdit: boolean;
@@ -323,6 +332,12 @@ export class Fp3dViewBar extends LitElement {
     this.renderRoot.querySelector<HTMLElement>(".say, .home, .tab[aria-current]")?.focus();
   }
 
+  /** The focus on the house's power, where the power flow was opened. */
+  focusPower(): void {
+    const el = this.renderRoot.querySelector<HTMLElement>(".vals, .power");
+    el ? el.focus() : this.focusMain();
+  }
+
   /** What of the bar lies over the house. */
   plates(): Element[] {
     return [...this.renderRoot.querySelectorAll(".head, .lift, .thumb, .line, .tabs")];
@@ -549,7 +564,7 @@ export class Fp3dViewBar extends LitElement {
         <i class="dot l${s.level}"></i><span class="text"><b>${s.title}</b>${[s.level ? "" : lights, ...s.parts].filter(Boolean).map((x) => html`<span>${x}</span>`)}</span>
       </button>
       ${values.length
-        ? html`<button data-goes class="vals" aria-haspopup="dialog" aria-label=${values.map((i) => `${i.label} ${i.value}`).join(", ")} @click=${() => this.go("energy")}>
+        ? html`<button data-goes class="vals" aria-haspopup=${info?.flow ? nothing : "dialog"} aria-label=${[values.map((i) => `${i.label} ${i.value}`).join(", "), info?.flow ? this.t("flows") : ""].filter(Boolean).join(". ")} @click=${() => this.go("energy")}>
             ${values.map((i) => html`<span class="val ${i.cls}">${icon(valueIcon(i.cls), 18)}${i.cls === "battery" ? i.value.split(" · ").at(-1) : i.value}</span>`)}
           </button>`
         : nothing}
@@ -663,6 +678,8 @@ export class Fp3dViewBar extends LitElement {
       .chips=${info?.chips ?? []}
       .floorId=${floorId}
       .canEdit=${this.ctx.canEdit}
+      .ctx=${this.ctx}
+      .info=${info ?? null}
       @tile-do=${(e: CustomEvent<TileDeed>) => this.deed(e.detail)}
       @tile-change=${(e: CustomEvent<number | null>) => this.changeTile(e.detail)}
     ></fp3d-home-tiles>`;
@@ -703,7 +720,7 @@ export class Fp3dViewBar extends LitElement {
       const rows = !this.bare && !c.camerasOn;
       return html`${rows ? this.head(s) : nothing} ${rows && !c.roomId ? this.lift() : nothing}
         ${rows && !c.roomId
-          ? this.tiles(info, rooms, lit, c.floors.length > 1 ? c.floorId : null)
+          ? this.tiles(info, rooms, lit, c.floors.length > 1 && !c.planOfHouse ? c.floorId : null)
           : nothing}
         ${this.sheet ? html`<div class="veil"></div>` : nothing} ${sheet} ${this.tabs()}`;
     }

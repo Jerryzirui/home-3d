@@ -29,7 +29,7 @@ import { accentVars, shownAccent, shownLook, type CardStyle } from "./ha-theme.t
 import { loadCardEditor } from "./load-card-editor.ts";
 import type { WallMode } from "./viewer/viewer3d.ts";
 import { TimeTravel } from "./load-timetravel.ts";
-import { withDemo } from "./demo.ts";
+import { withDemo, DEMO_EVENT } from "./demo.ts";
 import { forwardHass, HASS_CHILDREN, HassWatch } from "./hass-watch.ts";
 import type { HistorySpec } from "./timetravel/types.ts";
 import { floorsOfRooms, roomsOnly, shownRoomIds } from "./rooms-filter.ts";
@@ -272,9 +272,13 @@ export class Floorplan3dCard extends LitElement {
     this._walls = savedWalls();
   };
 
+  /** A device of a demo home did what it was told (demo.ts). */
+  private readonly onDemo = (): void => this.requestUpdate();
+
   connectedCallback(): void {
     super.connectedCallback();
     window.addEventListener(PREFS_EVENT, this.onPrefs);
+    window.addEventListener(DEMO_EVENT, this.onDemo);
     // a new card put up by a dashboard rebuild carries on where the card it replaces was (#581)
     if (!this.hasUpdated && !this.preview && this.yaml) this.carried = takeView(this.yaml);
     // the 3D view's code is a chunk of its own (#179); what the card asks of it waits until it is there. The 3D bundle
@@ -300,6 +304,7 @@ export class Floorplan3dCard extends LitElement {
   disconnectedCallback(): void {
     super.disconnectedCallback();
     window.removeEventListener(PREFS_EVENT, this.onPrefs);
+    window.removeEventListener(DEMO_EVENT, this.onDemo);
     document.removeEventListener("fullscreenchange", this.onFullscreen);
     window.removeEventListener("resize", this.onViewport);
     window.visualViewport?.removeEventListener("resize", this.onViewport);

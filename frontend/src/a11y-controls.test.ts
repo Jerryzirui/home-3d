@@ -44,5 +44,5 @@ test("the device card's name is a button that says its value; the click is the s
   el.hass = { language: "en", locale: { language: "en", number_format: "language" }, states: {}, config: { unit_system: {} } };
   const out = flat(el.renderDeviceCard({ kind: "device", name: "Kettle", w: 2000 }, 0));
   assert.match(out, /role="group" aria-label=Kettle/);
-  assert.match(out, /<button class="fp3d-holo-htext" aria-label=Kettle: 2 kW>/);
+  assert.match(out, /<button class="fp3d-holo-htext" aria-label=Kettle: 2.0 kW>/);
 });

@@ -1,35 +1,12 @@
-// Energy flow: power values from Home Assistant, the consumers placed in the plan, and the cable
-// routes from the meter along the wall bases to every consumer. Pure functions, no three.js.
-//
-// Routing: every room gets a "cable ring" just inside its walls; rings of neighbouring rooms are
-// linked through the middle of their shared walls. The meter, the consumers and the risers to other
-// floors are attached to the nearest ring. Dijkstra from the meter gives a tree; the power of all
-// consumers behind a cable is added up, so trunk lines carry more than branches.
+// Energy: power values from Home Assistant, the balance of the house and the users placed in the plan. The cables' ways
+// are energy-routes.ts. Pure functions, no three.js.
 
-import { generateWalls } from "./geometry/walls.ts";
-import type { Building, CableRoute, EnergySettings, Floor, Furniture, Room, SolarField, Vec2 } from "./model.ts";
-import { fieldCenter, fieldFace, fieldSize, roofFaces, topFloor, wallFaces } from "./solar.ts";
+import { boardsOf, NOT_FED } from "./boards.ts";
+import type { Building, EnergySettings, Furniture, SolarField } from "./model.ts";
 import { isChargerClamp, powerSensorOf } from "./devices.ts";
-import { pointInPolygon, signedArea } from "./model.ts";
-import { energyRole, type EnergyRole } from "./packs.ts";
+import { energyRole } from "./packs.ts";
 import type { HassEntity, HomeAssistant } from "./types.ts";
 import { priceNow } from "./cheap-rate.ts";
-
-export type FlowKind = "consumer" | "grid" | "export" | "solar" | "battery" | "inverter" | "wallbox";
-
-/** One straight piece of glowing cable (floor-local coordinates, y up from the floor). */
-export interface FlowSegment {
-  floorId: string;
-  a: [number, number, number];
-  b: [number, number, number];
-  /** Cable length from the source to `a`, so the stripes run on continuously. */
-  dist: number;
-  /** Power carried (W, >= 0); the flow runs from a to b. */
-  power: number;
-  kind: FlowKind;
-  /** Pro: which cable this piece belongs to ("solar:<field>", "inv:<inverter>", "bat:<battery>", "grid"); none: the house tree. */
-  key?: string;
-}
 
 export interface EnergySummary {
   /** Grid power (W): positive = import, negative = export. */
@@ -41,9 +18,22 @@ export interface EnergySummary {
   tariff: { value: number; unit: string } | null;
   /** House consumption (W) from the balance, or the sum of the consumers. */
   consumption: number | null;
+  /** That without the car's charging (house-use.ts), where it is known. */
+  house?: number | null;
   /** Each further setup (#285) with its own readings; the numbers above already include them. */
   systems?: SystemSummary[];
+  /** The sources that tell nothing now; left out: at most a grid without a sensor (unreadOf). */
+  unread?: Unread[];
 }
+
+/** A source of the home whose watts nobody knows. `dead`: it has a sensor, and that one gives no reading. `some`: only these of `all` its batteries, inverters or fields tell nothing, the others do. */
+export interface Unread {
+  source: Source;
+  dead: boolean;
+  some?: { ids: readonly string[]; all: number };
+}
+
+export const unreadOf = (e: EnergySummary): readonly Unread[] => e.unread ?? (e.grid === null ? [{ source: "grid", dead: false }] : []);
 
 /** What one inverter / battery setup reads right now (#285). */
 export interface SystemSummary {
@@ -112,8 +102,12 @@ export interface Consumer {
   power: number;
   /** A wallbox: its cable is drawn in its own colour. */
   wallbox?: boolean;
+  /** Another sensor of the car's charging (house-use.ts). */
+  car?: boolean;
   /** The power sensor of the circuit it hangs on (a circuit monitor's channel): its watts are inside that circuit's (#43). */
   circuit?: string;
+  /** The board it hangs on, where it says so itself (boards.ts). */
+  board?: string;
   /** The energy sensor linked on the item for today's kWh at its wire end ("none" = none; left out = found, #29). */
   energy?: string;
 }
@@ -139,9 +133,6 @@ export function ownLoads(consumers: readonly Consumer[]): number[] {
   return consumers.map((c) => Math.max(0, c.power - (inside.get(c.powerEntity) ?? 0)));
 }
 
-const CABLE_Y = 0.03;
-type V3 = [number, number, number];
-
 /** Power sensors the placed energy devices bring along (meter = grid, inverters and solar panels = solar, battery). */
 export interface DeviceSensors {
   grid: string | null;
@@ -152,8 +143,12 @@ export interface DeviceSensors {
   /** Separate charging power sensors (batteries whose power sensor only reports discharging). */
   charge: string[];
   /** Every battery with its own sensors: a signed power sensor, or discharging plus a separate charging sensor. */
-  batteries: { power: string | null; charge: string | null }[];
+  batteries: { id: string; power: string | null; charge: string | null }[];
+  /** The inverters and panels with a power sensor. */
+  suns: { id: string; power: string }[];
   soc: string[];
+  /** On the feeds of further boards: they count what runs through, no user (#871). */
+  feeds: string[];
 }
 
 const ref = (v: string | null | undefined) => (v && v !== "none" ? v : null);
@@ -163,21 +158,28 @@ const ref = (v: string | null | undefined) => (v && v !== "none" ? v : null);
  * the one found on its device). Several inverters add up.
  */
 export function deviceSensors(building: Building, power: (f: Furniture) => string | null = (f) => ref(f.power)): DeviceSensors {
-  const out: DeviceSensors = { grid: null, gridExport: null, solar: [], battery: [], charge: [], batteries: [], soc: [] };
+  const out: DeviceSensors = { grid: null, gridExport: null, solar: [], battery: [], charge: [], batteries: [], suns: [], soc: [], feeds: [] };
+  // a board fed by another one measures that feed, not the grid; one that is no part of the flow measures nothing here
+  const fed = new Set(boardsOf(building).slice(1).map((x) => x.id));
   for (const floor of building.floors) {
     for (const f of floor.furniture) {
       const p = power(f);
       const role = energyRole(f.type);
-      if (role === "meter") {
+      if (role === "meter" && (fed.has(f.id) || f.fed_by === NOT_FED)) {
+        if (p) out.feeds.push(p);
+      } else if (role === "meter") {
         out.grid ??= p;
         out.gridExport ??= ref(f.export);
       }
-      else if ((role === "inverter" || role === "solar") && p && !out.solar.includes(p)) out.solar.push(p);
+      else if ((role === "inverter" || role === "solar") && p) {
+        if (!out.solar.includes(p)) out.solar.push(p);
+        out.suns.push({ id: f.id, power: p });
+      }
       else if (role === "home_battery") {
         if (p && !out.battery.includes(p)) out.battery.push(p);
         const charge = ref(f.charge);
         if (charge && !out.charge.includes(charge)) out.charge.push(charge);
-        if (p || charge) out.batteries.push({ power: p, charge });
+        if (p || charge) out.batteries.push({ id: f.id, power: p, charge });
         const soc = ref(f.soc);
         if (soc && !out.soc.includes(soc)) out.soc.push(soc);
       }
@@ -195,13 +197,10 @@ export function mainSolarSensor(building: Building, power: (f: Furniture) => str
   return ref(building.energy.solar) ?? deviceSensors(building, power).solar[0] ?? ref(building.energy.grid);
 }
 
-/** Where the cables meet: the meter cabinet in the plan, else the meter spot set in older plans. */
+/** Where the cables meet: the main board in the plan (boards.ts), else the meter spot set in older plans. */
 export function meterPosition(building: Building): { floor_id: string; x: number; z: number } | null {
-  for (const floor of building.floors) {
-    const m = floor.furniture.find((f) => energyRole(f.type) === "meter");
-    if (m) return { floor_id: floor.id, x: m.x, z: m.z };
-  }
-  return building.energy.meter;
+  const main = boardsOf(building)[0];
+  return main ? { floor_id: main.floorId, x: main.x, z: main.z } : null;
 }
 
 /** Home Assistant's energy dashboard settings (`energy/get_prefs`), as far as the proposals need them. */
@@ -246,7 +245,7 @@ export async function fetchTodayChange(hass: HomeAssistant, ids: string[], perio
 }
 
 /** The power sensor (W) that belongs to an energy statistic: one of the same device, named like it if there are several. */
-function powerOfDevice(hass: HomeAssistant, statId: string | undefined, deviceClass = "power"): string | null {
+export function powerOfDevice(hass: HomeAssistant, statId: string | undefined, deviceClass = "power"): string | null {
   if (!statId) return null;
   const device = hass.entities?.[statId]?.device_id;
   if (!device) return null;
@@ -278,8 +277,6 @@ export function proposeEnergySensors(hass: HomeAssistant, prefs: EnergyPrefs): P
   }
   return out;
 }
-/** Distance of the cable ring from the wall face. */
-const RING_GAP = 0.07;
 
 // ------------------------------------------------------------------ values
 
@@ -316,7 +313,7 @@ export function powerSensorFor(hass: HomeAssistant, entityId: string): string | 
  */
 export function findConsumers(hass: HomeAssistant, building: Building, devices: DeviceSensors = deviceSensors(building)): Consumer[] {
   const e = building.energy;
-  const sources = new Set([e.grid, e.solar, e.battery, ...(e.systems ?? []).flatMap((x) => [x.grid, x.solar, x.battery]), devices.grid, devices.gridExport, ...devices.solar, ...devices.battery, ...devices.charge].filter(Boolean));
+  const sources = new Set([e.grid, e.solar, e.battery, ...(e.systems ?? []).flatMap((x) => [x.grid, x.solar, x.battery]), devices.grid, devices.gridExport, ...devices.solar, ...devices.battery, ...devices.charge, ...devices.feeds].filter(Boolean));
   const out: Consumer[] = [];
   const seen = new Set<string>();
   for (const floor of building.floors) {
@@ -325,7 +322,7 @@ export function findConsumers(hass: HomeAssistant, building: Building, devices: 
       if (!sensor || sources.has(sensor) || seen.has(sensor) || isChargerClamp(hass, sensor)) continue;
       seen.add(sensor);
       const circuit = ref(pl.circuit);
-      out.push({ id: pl.entity_id, powerEntity: sensor, floorId: floor.id, x: pl.x, z: pl.z, power: Math.max(0, readPower(hass.states[sensor]) ?? 0), ...(circuit ? { circuit } : {}), ...(pl.energy ? { energy: pl.energy } : {}) });
+      out.push({ id: pl.entity_id, powerEntity: sensor, floorId: floor.id, x: pl.x, z: pl.z, power: Math.max(0, readPower(hass.states[sensor]) ?? 0), ...(circuit ? { circuit } : {}), ...(pl.board ? { board: pl.board } : {}), ...(pl.energy ? { energy: pl.energy } : {}) });
     }
   }
   return out;
@@ -341,6 +338,12 @@ export function stringsPower(hass: HomeAssistant, building: Building, inverterId
     .map((s) => readPower(hass.states[s.entity!]))
     .filter((v): v is number => v !== null);
   return values.length ? values.reduce((a, b) => a + Math.max(0, b), 0) : null;
+}
+
+/** The solar fields that bring a sensor of their own, those of a plant with its own setup aside. */
+function ownFields(building: Building, skipInverters: ReadonlySet<string>): (SolarField & { entity: string })[] {
+  const strings = building.settings.roof.strings ?? [];
+  return (building.settings.roof.solar ?? []).filter((f): f is SolarField & { entity: string } => !!f.entity && f.entity !== "none" && !skipInverters.has(strings.find((s) => s.id === f.string)?.inverter ?? ""));
 }
 
 /**
@@ -373,7 +376,13 @@ export function energySummary(hass: HomeAssistant, building: Building, consumers
   }
   // the strings stand in for a plant sensor that tells nothing or reads 0 while they make power
   const ownSetups = new Set((e.systems ?? []).filter((x) => x.solar && x.inverter).map((x) => x.inverter!));
-  solar = pvWithStrings(solar, stringsPower(hass, building, undefined, ownSetups));
+  const strings = stringsPower(hass, building, undefined, ownSetups);
+  // so do the fields that are measured themselves (a sensor that two of them share counts once)
+  const fields = strings === null ? ownFields(building, ownSetups) : [];
+  const roof = [...new Set(fields.map((f) => f.entity))].map((id) => readPower(hass.states[id])).filter((v): v is number => v !== null);
+  const parts = strings ?? (roof.length ? roof.reduce((n, w) => n + Math.max(0, w), 0) : null);
+  const plant = solar;
+  solar = pvWithStrings(solar, parts);
   let battery: number | null = e.battery ? readPower(hass.states[e.battery], e.battery_invert) : null;
   if (!e.battery && devices.batteries.length) {
     // every battery on its own: a signed sensor (+ = discharging, inverted on request), or discharging and a
@@ -412,6 +421,21 @@ export function energySummary(hass: HomeAssistant, building: Building, consumers
   else if (gridUnknown) consumption = null;
   else if (grid !== null || solar !== null || battery !== null) consumption = Math.max(0, (grid ?? 0) + Math.max(0, solar ?? 0) + (battery ?? 0));
   else if (consumers.length) consumption = ownLoads(consumers).reduce((s, w) => s + w, 0);
+  // the sources that are there and tell nothing (#871); panels that are silent at night only rest
+  const unread: Unread[] = [];
+  const day = hass.states["sun.sun"]?.state !== "below_horizon";
+  const items = (role: string) => building.floors.some((f) => f.furniture.some((x) => (energyRole(x.type) ?? x.type) === role));
+  const tell = (source: Source, of: readonly { id: string; power: string | null }[], known: boolean, there: boolean) => {
+    const ids = of.filter((x) => x.power && readPower(hass.states[x.power]) === null).map((x) => x.id);
+    if (known && ids.length && ids.length < of.length) unread.push({ source, dead: true, some: { ids, all: of.length } });
+    else if (ids.length || (!known && there)) unread.push({ source, dead: ids.length > 0 });
+  };
+  // (what is not needed may be silent: the inverter where the strings or fields tell, the fields where it does)
+  const roofs = fields.map((f) => ({ id: f.id, power: f.entity }));
+  const plants = e.solar ? [{ id: e.solar, power: e.solar }] : devices.suns;
+  if (day && strings === null) tell("solar", roof.length && solar !== plant ? roofs : plants.length ? plants : roofs, solar !== null, !!building.settings.roof.solar?.length || items("solar"));
+  tell("battery", e.battery ? [{ id: e.battery, power: e.battery }] : devices.batteries.map((x) => ({ id: x.id, power: x.power ?? x.charge })), battery !== null, items("home_battery"));
+  if (grid === null || gridUnknown) unread.push({ source: "grid", dead: gridUnknown });
   return {
     grid,
     solar: solar === null ? null : Math.max(0, solar),
@@ -426,752 +450,8 @@ export function energySummary(hass: HomeAssistant, building: Building, consumers
           : null,
     consumption,
     ...(more.length ? { systems: more } : {}),
+    ...(unread.some((u) => u.dead || u.source !== "grid") ? { unread } : {}),
   };
-}
-
-// ------------------------------------------------------------------ routing graph
-
-interface Graph {
-  pos: Vec2[];
-  adj: { to: number; w: number }[][];
-  /** Ring segments per room: [node a, node b]. */
-  rings: Map<string, [number, number][]>;
-}
-
-function addNode(g: Graph, p: Vec2): number {
-  g.pos.push(p);
-  g.adj.push([]);
-  return g.pos.length - 1;
-}
-
-function link(g: Graph, a: number, b: number): void {
-  const w = Math.hypot(g.pos[a][0] - g.pos[b][0], g.pos[a][1] - g.pos[b][1]);
-  g.adj[a].push({ to: b, w });
-  g.adj[b].push({ to: a, w });
-}
-
-/** Polygon moved inwards by a distance per edge (counter-clockwise input). */
-function insetPolygon(poly: Vec2[], dist: number[]): Vec2[] {
-  const n = poly.length;
-  const lines = poly.map((a, i) => {
-    const b = poly[(i + 1) % n];
-    const dx = b[0] - a[0];
-    const dz = b[1] - a[1];
-    const l = Math.hypot(dx, dz) || 1;
-    const nx = -dz / l;
-    const nz = dx / l; // left normal = inside for a counter-clockwise polygon
-    return { p: [a[0] + nx * dist[i], a[1] + nz * dist[i]] as Vec2, d: [dx / l, dz / l] as Vec2, n: [nx, nz] as Vec2 };
-  });
-  return poly.map((v, i) => {
-    const l1 = lines[(i - 1 + n) % n];
-    const l2 = lines[i];
-    const den = l1.d[0] * l2.d[1] - l1.d[1] * l2.d[0];
-    if (Math.abs(den) < 1e-6) return [v[0] + l2.n[0] * dist[i], v[1] + l2.n[1] * dist[i]];
-    const t = ((l2.p[0] - l1.p[0]) * l2.d[1] - (l2.p[1] - l1.p[1]) * l2.d[0]) / den;
-    return [l1.p[0] + l1.d[0] * t, l1.p[1] + l1.d[1] * t];
-  });
-}
-
-function ccwRoom(room: Room): { pts: Vec2[]; flipped: boolean } {
-  return signedArea(room.points) >= 0 ? { pts: room.points, flipped: false } : { pts: [...room.points].reverse(), flipped: true };
-}
-
-function buildGraph(floor: Floor, exterior: number, interior: number): Graph {
-  const g: Graph = { pos: [], adj: [], rings: new Map() };
-  const { walls } = generateWalls(floor.rooms, { exterior, interior }, floor.walls ?? []);
-  for (const room of floor.rooms) {
-    if (room.points.length < 3) continue;
-    const { pts, flipped } = ccwRoom(room);
-    const n = pts.length;
-    // interior walls sit on the room edge, so the ring keeps half their thickness away
-    const dist = pts.map((_, i) => {
-      const stored = flipped ? (n - 2 - i + n) % n : i;
-      const shared = walls.some((w) => !w.exterior && w.sources.some((s) => s.room_id === room.id && s.edge === stored));
-      return RING_GAP + (shared ? interior / 2 : 0);
-    });
-    const ring = insetPolygon(pts, dist).map((p) => addNode(g, p));
-    const segs: [number, number][] = ring.map((a, i) => [a, ring[(i + 1) % n]]);
-    for (const [a, b] of segs) link(g, a, b);
-    g.rings.set(room.id, segs);
-  }
-  // doorless links through the middle of every interior wall
-  for (const w of walls) {
-    if (w.exterior || !w.roomLeft || !w.roomRight) continue;
-    const m: Vec2 = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2];
-    const a = attach(g, w.roomLeft, m);
-    const b = attach(g, w.roomRight, m);
-    if (a !== null && b !== null) link(g, a, b);
-  }
-  bridgeGaps(g);
-  return g;
-}
-
-/** Rooms drawn a little apart (no shared wall between them) are still one house: up to this gap a cable crosses. */
-const BRIDGE_GAP = 1.0;
-
-/**
- * Links the parts of the cable graph that no shared wall joins (rooms drawn with a gap, #731) at their closest
- * ring points – as long as the gap is a wall's width, not a garden between a house and a detached garage.
- */
-function bridgeGaps(g: Graph): void {
-  const rooms = [...g.rings.entries()];
-  for (;;) {
-    // the part of the graph each node belongs to
-    const part = new Array<number>(g.pos.length).fill(-1);
-    let parts = 0;
-    for (let start = 0; start < g.pos.length; start++) {
-      if (part[start] >= 0) continue;
-      const stack = [start];
-      part[start] = parts;
-      while (stack.length) for (const { to } of g.adj[stack.pop()!]) if (part[to] < 0) stack.push(to), (part[to] = parts);
-      parts++;
-    }
-    if (parts < 2) return;
-    // the closest ring corner of one part to a ring edge of another
-    let best: { a: number; room: string; d: number } | null = null;
-    for (const [, segsA] of rooms)
-      for (const a of new Set(segsA.flat()))
-        for (const [roomB, segsB] of rooms) {
-          if (part[segsB[0][0]] === part[a]) continue;
-          for (const [s0, s1] of segsB) {
-            const p = g.pos[a];
-            const q0 = g.pos[s0];
-            const q1 = g.pos[s1];
-            const dx = q1[0] - q0[0];
-            const dz = q1[1] - q0[1];
-            const t = Math.min(1, Math.max(0, ((p[0] - q0[0]) * dx + (p[1] - q0[1]) * dz) / (dx * dx + dz * dz || 1)));
-            const d = Math.hypot(p[0] - q0[0] - dx * t, p[1] - q0[1] - dz * t);
-            if (!best || d < best.d) best = { a, room: roomB, d };
-          }
-        }
-    // the rings keep a little distance from the walls: their gap is the rooms' gap plus that
-    if (!best || best.d > BRIDGE_GAP + 2 * RING_GAP) return;
-    const b = attach(g, best.room, g.pos[best.a]);
-    if (b === null) return;
-    link(g, best.a, b);
-  }
-}
-
-/** New node at the point of a room's ring closest to p, linked to that segment's ends. */
-function attach(g: Graph, roomId: string, p: Vec2): number | null {
-  const segs = g.rings.get(roomId);
-  if (!segs) return null;
-  let best: { seg: [number, number]; q: Vec2; d: number } | null = null;
-  for (const seg of segs) {
-    const a = g.pos[seg[0]];
-    const b = g.pos[seg[1]];
-    const dx = b[0] - a[0];
-    const dz = b[1] - a[1];
-    const l2 = dx * dx + dz * dz || 1;
-    const t = Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
-    const q: Vec2 = [a[0] + dx * t, a[1] + dz * t];
-    const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
-    if (!best || d < best.d) best = { seg, q, d };
-  }
-  if (!best) return null;
-  const node = addNode(g, best.q);
-  link(g, node, best.seg[0]);
-  link(g, node, best.seg[1]);
-  return node;
-}
-
-/**
- * Links a device's node to its room's ring. A leg that would run slant to the wall (a device in a corner, or
- * outside the room) becomes an L: first along the ring's other direction, then square to the device (#256).
- */
-function attachDevice(g: Graph, room: Room, node: number): boolean {
-  const p = g.pos[node];
-  const at = attach(g, room.id, p);
-  if (at === null) return false;
-  const q = g.pos[at];
-  // attach() linked the new ring node to its segment's two ends first
-  const a = g.pos[g.adj[at][0].to];
-  const b = g.pos[g.adj[at][1].to];
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-  const s: Vec2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-  const along = (p[0] - q[0]) * s[0] + (p[1] - q[1]) * s[1];
-  const across = (p[1] - q[1]) * s[0] - (p[0] - q[0]) * s[1];
-  if (Math.abs(along) < 0.01 || Math.abs(across) < 0.01) {
-    link(g, node, at);
-    return true;
-  }
-  const c1: Vec2 = [q[0] + s[0] * along, q[1] + s[1] * along];
-  const c2: Vec2 = [q[0] - s[1] * across, q[1] + s[0] * across];
-  const corner = addNode(g, pointInPolygon(c2, room.points) || !pointInPolygon(c1, room.points) ? c2 : c1);
-  link(g, at, corner);
-  link(g, corner, node);
-  return true;
-}
-
-/** Room containing p, or the one whose outline is nearest. */
-function roomAt(floor: Floor, p: Vec2): Room | null {
-  const rooms = floor.rooms.filter((r) => r.points.length >= 3);
-  const inside = rooms.find((r) => pointInPolygon(p, r.points));
-  if (inside) return inside;
-  let best: { room: Room; d: number } | null = null;
-  for (const r of rooms) {
-    for (const q of r.points) {
-      const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
-      if (!best || d < best.d) best = { room: r, d };
-    }
-  }
-  return best?.room ?? null;
-}
-
-function dijkstra(g: Graph, source: number): { dist: number[]; prev: number[] } {
-  const dist = g.pos.map(() => Infinity);
-  const prev = g.pos.map(() => -1);
-  const done = g.pos.map(() => false);
-  dist[source] = 0;
-  // graphs are small (a few hundred nodes): a linear scan is fast enough
-  for (;;) {
-    let u = -1;
-    for (let i = 0; i < dist.length; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
-    if (u < 0) break;
-    done[u] = true;
-    for (const { to, w } of g.adj[u]) {
-      if (dist[u] + w < dist[to] - 1e-9) {
-        dist[to] = dist[u] + w;
-        prev[to] = u;
-      }
-    }
-  }
-  return { dist, prev };
-}
-
-// ------------------------------------------------------------------ flows
-
-export interface FlowInput {
-  building: Building;
-  consumers: Consumer[];
-  summary: EnergySummary;
-  /** Position of a placed battery (for the battery cable), if any. */
-  battery?: { floorId: string; x: number; z: number } | null;
-  /** Pro: power of every solar field (W) for the cables from the roof to the inverter (none: no roof cables). */
-  fieldPower?: Map<string, number> | null;
-  /** Pro: the energy devices' own sensors by furniture id (W; a battery positive = discharging). */
-  devicePower?: ReadonlyMap<string, number> | null;
-}
-
-/** Cable route independent of the current power: which targets each piece feeds. */
-interface PlannedSegment {
-  floorId: string;
-  a: [number, number, number];
-  b: [number, number, number];
-  dist: number;
-  /** Indices of the targets (consumers, then the battery) fed through this piece. */
-  members: number[];
-  kind: FlowKind;
-}
-
-interface Target {
-  floorId: string;
-  x: number;
-  z: number;
-  kind: FlowKind;
-}
-
-/** The kind of a shared cable: all battery = battery, all wallbox = wallbox, else a consumer cable. */
-function sharedKind(members: number[], targets: Target[]): FlowKind {
-  if (members.every((m) => targets[m].kind === "battery")) return "battery";
-  if (members.every((m) => targets[m].kind === "wallbox")) return "wallbox";
-  return "consumer";
-}
-
-/** Routes per building object and target layout; power changes only re-weigh the planned pieces. */
-const planCache = new WeakMap<Building, Map<string, PlannedSegment[]>>();
-
-function planRoutes(building: Building, targets: Target[]): PlannedSegment[] {
-  const meter = meterPosition(building)!;
-  const meterFloor = building.floors.find((f) => f.id === meter.floor_id)!;
-  const out: PlannedSegment[] = [];
-  const { wall_exterior: ext, wall_interior: int } = building.settings;
-  const riserDist = new Map<string, number>();
-  const byFloor = new Map<string, number[]>();
-  targets.forEach((t, i) => byFloor.set(t.floorId, [...(byFloor.get(t.floorId) ?? []), i]));
-  const floorsWithLoad = building.floors.filter((f) => byFloor.has(f.id));
-
-  // vertical risers at the meter position: power for every other floor goes through them
-  for (const f of floorsWithLoad) {
-    if (f.id === meterFloor.id) continue;
-    const up = f.elevation > meterFloor.elevation;
-    const members = byFloor.get(f.id)!;
-    const kind = sharedKind(members, targets);
-    // on the meter floor: straight up to the ceiling (or down into the slab)
-    out.push({ floorId: meterFloor.id, a: [meter.x, CABLE_Y, meter.z], b: [meter.x, up ? meterFloor.height : -0.2, meter.z], dist: 0, members, kind });
-    // on the other floor: up out of the slab (or down from the ceiling) to the floor
-    const h = Math.abs(f.elevation - meterFloor.elevation);
-    out.push({ floorId: f.id, a: [meter.x, up ? -0.2 : f.height, meter.z], b: [meter.x, CABLE_Y, meter.z], dist: h, members, kind });
-    riserDist.set(f.id, h + 0.25);
-  }
-
-  for (const f of floorsWithLoad) {
-    const g = buildGraph(f, ext, int);
-    const rootRoom = roomAt(f, [meter.x, meter.z]);
-    if (!rootRoom) continue;
-    const root = addNode(g, [meter.x, meter.z]);
-    if (!attachDevice(g, rootRoom, root)) continue;
-    const ends: { node: number; member: number }[] = [];
-    for (const i of byFloor.get(f.id)!) {
-      const t = targets[i];
-      const room = roomAt(f, [t.x, t.z]);
-      if (!room) continue;
-      const node = addNode(g, [t.x, t.z]);
-      if (!attachDevice(g, room, node)) continue;
-      ends.push({ node, member: i });
-    }
-    const { dist, prev } = dijkstra(g, root);
-    // collect the targets behind every edge of the tree
-    const edges = new Map<string, { a: number; b: number; members: number[] }>();
-    for (const e of ends) {
-      if (!Number.isFinite(dist[e.node])) continue;
-      for (let v = e.node; prev[v] >= 0; v = prev[v]) {
-        const u = prev[v];
-        const key = `${u}>${v}`;
-        const cur = edges.get(key) ?? { a: u, b: v, members: [] };
-        cur.members.push(e.member);
-        edges.set(key, cur);
-      }
-    }
-    const base = riserDist.get(f.id) ?? 0;
-    for (const { a, b, members } of edges.values()) {
-      const pa = g.pos[a];
-      const pb = g.pos[b];
-      // a cable shared by the battery and consumers is drawn as consumer cable
-      const kind = sharedKind(members, targets);
-      out.push({ floorId: f.id, a: [pa[0], CABLE_Y, pa[1]], b: [pb[0], CABLE_Y, pb[1]], dist: base + dist[a], members, kind });
-    }
-  }
-  return out;
-}
-
-/** All cable segments: consumers (tree from the meter), grid feed, solar riser and battery cable. */
-export function flowSegments({ building, consumers, summary, battery, fieldPower, devicePower }: FlowInput): FlowSegment[] {
-  const meter = meterPosition(building);
-  if (!meter) return [];
-  const meterFloor = building.floors.find((f) => f.id === meter.floor_id);
-  if (!meterFloor) return [];
-  const own = (id: string) => devicePower?.get(id);
-  const inverters = devicesOf(building, "inverter");
-  const batteries = devicesOf(building, "home_battery");
-  // older plans: the battery sensor placed on its own stands for a battery
-  if (!batteries.length && battery) batteries.push({ id: "battery", type: "home_battery", floorId: battery.floorId, x: battery.x, z: battery.z, h: 1.1, variant: null });
-  const nearest = (p: { floorId: string; x: number; z: number }) => {
-    let best: DevicePos | null = null;
-    for (const inv of inverters) {
-      if (inv.floorId !== p.floorId) continue;
-      if (!best || Math.hypot(inv.x - p.x, inv.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z)) best = inv;
-    }
-    return best;
-  };
-  const closest = <T extends { x: number; z: number }>(list: T[], p: { x: number; z: number }): T | null =>
-    list.reduce((best: T | null, x) => (!best || Math.hypot(x.x - p.x, x.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z) ? x : best), null);
-  // every battery hangs on the nearest inverter of its floor (a hybrid inverter), else on the meter
-  // a further setup (#285) tied to a placed inverter brings its own readings for that inverter and its batteries
-  const systemOf = (invId: string) => summary.systems?.find((x) => x.inverter === invId);
-  const batteryPower = (bat: DevicePos) => {
-    const sys = onInverter.get(bat.id) ? systemOf(onInverter.get(bat.id)!.id) : undefined;
-    if (sys && sys.battery !== null && own(bat.id) === undefined) return sys.battery / Math.max(1, batteries.filter((x) => onInverter.get(x.id) === onInverter.get(bat.id)).length);
-    return own(bat.id) ?? (batteries.length === 1 ? (summary.battery ?? 0) : 0);
-  };
-  const onInverter = new Map<string, DevicePos>();
-  for (const bat of batteries) {
-    const inv = nearest(bat);
-    if (inv) onInverter.set(bat.id, inv);
-  }
-
-  // a consumer inside a circuit has its own branch: the circuit's cable only adds what is left (#43)
-  const loads = ownLoads(consumers);
-  // `load`: what a target draws through a shared cable; a discharging battery gives instead (negative, #43)
-  const targets: (Target & { power: number; load: number })[] = consumers.map((c, i) => ({ floorId: c.floorId, x: c.x, z: c.z, kind: (c.wallbox ? "wallbox" : "consumer") as FlowKind, power: loads[i], load: loads[i] }));
-  for (const bat of batteries) {
-    if (onInverter.has(bat.id) || summary.battery === null) continue;
-    const p = batteryPower(bat);
-    targets.push({ floorId: bat.floorId, x: bat.x, z: bat.z, kind: "battery", power: Math.abs(p), load: -p });
-  }
-  const key = `${meter.floor_id}:${meter.x},${meter.z}|${targets.map((t) => `${t.floorId}:${t.x},${t.z}:${t.kind}`).join(";")}`;
-  let perBuilding = planCache.get(building);
-  if (!perBuilding) planCache.set(building, (perBuilding = new Map()));
-  let plan = perBuilding.get(key);
-  if (!plan) {
-    plan = planRoutes(building, targets);
-    // one layout per building is enough (a new building object comes with every edit)
-    perBuilding.clear();
-    perBuilding.set(key, plan);
-  }
-  const out: FlowSegment[] = plan.map((s) => ({
-    floorId: s.floorId,
-    a: s.a,
-    b: s.b,
-    dist: s.dist,
-    // a battery's own cable carries its watts either way; a cable shared with loads what they draw beyond its discharge
-    power: s.kind === "battery" ? s.members.reduce((sum, m) => sum + targets[m].power, 0) : Math.max(0, s.members.reduce((sum, m) => sum + targets[m].load, 0)),
-    kind: s.kind,
-  }));
-
-  // grid feed: from the street through the nearest exterior wall to the meter
-  const street = summary.grid !== null ? gridPoint(building) : null;
-  const cables = building.settings.roof.cables ?? [];
-  const laid = (key: string) => cables.find((c) => c.id === key);
-  const tag = (segs: FlowSegment[], key: string) => segs.map((seg) => ({ ...seg, key }));
-  if (street) {
-    const importing = summary.grid! >= 0;
-    const hand = laid("grid");
-    const route: V3[] = hand
-      ? manualPoints(building, hand, [street.end[0], meterFloor.elevation + Math.max(CABLE_Y, street.height), street.end[1]], [meter.x, meterFloor.elevation + 0.4 + 1.1, meter.z])
-      : [
-          // a grid connection mounted on a wall: the cable comes down from it first
-          ...(street.height > 0.05 ? [[street.end[0], street.height, street.end[1]] as V3] : []),
-          [street.end[0], CABLE_Y, street.end[1]],
-          [street.wall[0], CABLE_Y, street.wall[1]],
-          [meter.x, CABLE_Y, meter.z],
-        ];
-    const pieces = hand
-      ? absolutePolyline(building, importing ? route : [...route].reverse(), Math.abs(summary.grid!), importing ? "grid" : "export", meterFloor)
-      : polyline(meterFloor.id, importing ? route : [...route].reverse(), Math.abs(summary.grid!), importing ? "grid" : "export", 0);
-    out.push(...tag(pieces, "grid"));
-  }
-  // the battery cable (on the meter) flows towards the meter when discharging
-  if (summary.battery !== null && summary.battery > 0) {
-    for (const s of out) if (s.kind === "battery") [s.a, s.b] = [s.b, s.a];
-  }
-
-  // the solar fields: each to its string's inverter, else the nearest one, else the meter
-  const fields = building.settings.roof.solar ?? [];
-  const strings = building.settings.roof.strings ?? [];
-  const fieldsOf = new Map<string, number>();
-  if (fieldPower && fields.length) {
-    const faces = [...roofFaces(building), ...wallFaces(building)];
-    for (const f of fields) {
-      const power = fieldPower.get(f.id) ?? 0;
-      const named = f.string ? strings.find((x) => x.id === f.string)?.inverter : null;
-      // a string may also end at a battery with its own solar input (a power station such as an EcoFlow, D410)
-      const station = named ? (batteries.find((x) => x.id === named) ?? null) : null;
-      let inv = named && !station ? (inverters.find((x) => x.id === named) ?? null) : null;
-      if (station) {
-        const via = onInverter.get(station.id);
-        if (via) fieldsOf.set(via.id, (fieldsOf.get(via.id) ?? 0) + power);
-        const batY = station.variant === "wall" ? 0.5 + station.h : 0.9;
-        const hand = laid(`solar:${f.id}`);
-        const start = hand ? fieldStart(building, f) : null;
-        const floor = building.floors.find((x) => x.id === station.floorId);
-        if (hand && start && floor) out.push(...tag(absolutePolyline(building, manualPoints(building, hand, start, [station.x, floor.elevation + batY, station.z]), power, "solar", floor), `solar:${f.id}`));
-        else out.push(...tag(solarRoute(building, f, power, station, batY), `solar:${f.id}`));
-        continue;
-      }
-      if (!inv && inverters.length) {
-        const face = fieldFace(building, f, faces);
-        const c = face ? fieldCenter(face, f) : [f.u, f.v];
-        inv = inverters.reduce((best, x) => (!best || Math.hypot(x.x - c[0], x.z - c[1]) < Math.hypot(best.x - c[0], best.z - c[1]) ? x : best), null as DevicePos | null);
-      }
-      if (inv) fieldsOf.set(inv.id, (fieldsOf.get(inv.id) ?? 0) + power);
-      const target = inv ?? { floorId: meter.floor_id, x: meter.x, z: meter.z };
-      const targetY = inv ? 1.1 + inv.h : 1.5;
-      const hand = laid(`solar:${f.id}`);
-      const start = hand ? fieldStart(building, f) : null;
-      const floor = building.floors.find((x) => x.id === target.floorId);
-      if (hand && start && floor) {
-        out.push(...tag(absolutePolyline(building, manualPoints(building, hand, start, [target.x, floor.elevation + targetY, target.z]), power, "solar", floor), `solar:${f.id}`));
-      } else out.push(...tag(solarRoute(building, f, power, target, targetY), `solar:${f.id}`));
-    }
-  }
-  // solar panels placed as items (a garden array, a panel on the shed, #22): each to the nearest inverter of its floor,
-  // else to a battery there (a power station with its own solar input), else to the meter
-  const panels = devicesOf(building, "solar");
-  for (const panel of panels) {
-    const power = Math.max(0, own(panel.id) ?? (fields.length ? 0 : (summary.solar ?? 0) / panels.length));
-    const inv = nearest(panel);
-    const station = inv ? null : closest(batteries.filter((x) => x.floorId === panel.floorId), panel);
-    if (inv) fieldsOf.set(inv.id, (fieldsOf.get(inv.id) ?? 0) + power);
-    else if (station && onInverter.get(station.id)) {
-      const via = onInverter.get(station.id)!;
-      fieldsOf.set(via.id, (fieldsOf.get(via.id) ?? 0) + power);
-    }
-    const target = inv ?? station ?? { floorId: meter.floor_id, x: meter.x, z: meter.z, h: 0, variant: null };
-    const targetY = inv ? 1.1 + inv.h : station ? (station.variant === "wall" ? 0.5 + station.h : 0.9) : 1.5;
-    out.push(...tag(deviceRoute(building, panel, Math.min(0.3, panel.h), target, targetY, power, "solar", 0), `solar:${panel.id}`));
-  }
-  if (!(fieldPower && fields.length) && summary.solar !== null && !inverters.length && !panels.length) {
-    // older plans without fields or an inverter: the sun comes down from above the ceiling to the meter
-    out.push({ floorId: meterFloor.id, a: [meter.x + 0.08, meterFloor.height + 0.6, meter.z + 0.08], b: [meter.x + 0.08, CABLE_Y, meter.z + 0.08], dist: 0, power: summary.solar, kind: "solar" });
-  }
-
-  // every inverter feeds the meter: with its own sensor, else with its fields' sun and its batteries' discharge
-  for (const inv of inverters) {
-    const invTop = 1.1 + inv.h;
-    const mine = batteries.filter((bat) => onInverter.get(bat.id) === inv);
-    let feed = own(inv.id);
-    if (feed === undefined) {
-      feed = fieldsOf.get(inv.id) ?? systemOf(inv.id)?.solar ?? (inverters.length === 1 ? (summary.solar ?? 0) : 0);
-      for (const bat of mine) feed += batteryPower(bat);
-    }
-    const invFloor = building.floors.find((x) => x.id === inv.floorId);
-    if (summary.solar !== null || summary.battery !== null) {
-      const hand = laid(`inv:${inv.id}`);
-      const pieces =
-        hand && invFloor
-          ? absolutePolyline(building, manualPoints(building, hand, [inv.x, invFloor.elevation + invTop, inv.z], [meter.x, meterFloor.elevation + 1.5, meter.z]), Math.max(0, feed), "inverter", invFloor)
-          : deviceRoute(building, inv, invTop, { floorId: meter.floor_id, x: meter.x, z: meter.z }, 1.5, Math.max(0, feed), "inverter", 0);
-      out.push(...tag(pieces, `inv:${inv.id}`));
-    }
-    for (const bat of mine) {
-      const p = batteryPower(bat);
-      if (summary.battery === null && own(bat.id) === undefined) continue;
-      const batY = bat.variant === "wall" ? 0.5 + bat.h : 0.9;
-      const hand = laid(`bat:${bat.id}`);
-      const route =
-        hand && invFloor
-          ? absolutePolyline(building, manualPoints(building, hand, [inv.x, invFloor.elevation + invTop - 0.1, inv.z], [bat.x, invFloor.elevation + batY, bat.z]), Math.abs(p), "battery", invFloor)
-          : deviceRoute(building, inv, invTop - 0.1, bat, batY, Math.abs(p), "battery", 0);
-      // charging: from the inverter to the battery; discharging: the other way round
-      out.push(...tag(p <= 0 ? route : route.map((s) => ({ ...s, a: s.b, b: s.a })).reverse(), `bat:${bat.id}`));
-    }
-  }
-  return out;
-}
-
-// ------------------------------------------------------------------ Pro: the roof and the devices
-
-interface DevicePos {
-  id: string;
-  type: string;
-  floorId: string;
-  x: number;
-  z: number;
-  h: number;
-  variant: string | null;
-}
-
-/**
- * Where the grid cable leaves the house and where it ends: through the exterior wall nearest to the meter and on
- * to the edge of the plot in that direction (the outermost outdoor area, else a few metres out) – the street.
- */
-/** Where the grid cable leaves the house: the wall it passes, its end at the street, and the height of that end above the floor (a grid connection mounted on a wall, #256). */
-export function gridPoint(building: Building): { floorId: string; wall: Vec2; end: Vec2; height: number } | null {
-  const meter = meterPosition(building);
-  const floor = meter ? building.floors.find((f) => f.id === meter.floor_id) : undefined;
-  if (!meter || !floor) return null;
-  const { wall_exterior: ext, wall_interior: int } = building.settings;
-  const { walls } = generateWalls(floor.rooms, { exterior: ext, interior: int }, floor.walls ?? []);
-  const set = devicesOf(building, "grid_point")[0];
-  const exterior = walls.filter((w) => w.exterior);
-  if (set) {
-    // the way out: where the straight line from the meter to the set point crosses an exterior wall first
-    let hit: { q: Vec2; out: Vec2; t: number } | null = null;
-    for (const w of exterior) {
-      const ex = w.b[0] - w.a[0];
-      const ez = w.b[1] - w.a[1];
-      const dx = set.x - meter.x;
-      const dz = set.z - meter.z;
-      const den = dx * ez - dz * ex;
-      if (Math.abs(den) < 1e-9) continue;
-      const t = ((w.a[0] - meter.x) * ez - (w.a[1] - meter.z) * ex) / den;
-      const u = ((w.a[0] - meter.x) * dz - (w.a[1] - meter.z) * dx) / den;
-      if (t <= 0 || t > 1 || u < 0 || u > 1 || (hit && t >= hit.t)) continue;
-      const l = Math.hypot(ex, ez) || 1;
-      hit = { q: [meter.x + dx * t, meter.z + dz * t], out: [ez / l, -ex / l], t };
-    }
-    const wall: Vec2 = hit ? [hit.q[0] + hit.out[0] * (ext / 2 + 0.05), hit.q[1] + hit.out[1] * (ext / 2 + 0.05)] : [meter.x, meter.z];
-    const height = building.floors.flatMap((f) => f.furniture).find((m) => m.id === set.id)?.mount_y ?? 0;
-    return { floorId: floor.id, wall, end: [set.x, set.z], height: Math.max(0, height) };
-  }
-  let best: { q: Vec2; out: Vec2; d: number } | null = null;
-  for (const w of exterior) {
-    const dx = w.b[0] - w.a[0];
-    const dz = w.b[1] - w.a[1];
-    const l2 = dx * dx + dz * dz || 1;
-    const t = Math.min(1, Math.max(0, ((meter.x - w.a[0]) * dx + (meter.z - w.a[1]) * dz) / l2));
-    const q: Vec2 = [w.a[0] + dx * t, w.a[1] + dz * t];
-    const d = Math.hypot(meter.x - q[0], meter.z - q[1]);
-    const l = Math.sqrt(l2);
-    if (!best || d < best.d) best = { q, out: [dz / l, -dx / l], d };
-  }
-  if (!best) return null;
-  const { q, out } = best;
-  // along the way out: the farthest edge of any outdoor area (on any floor) it crosses – the plot's border, at most 15 m
-  let far = 0;
-  for (const fl of building.floors) {
-    for (const area of fl.outdoor ?? []) {
-      const n = area.points.length;
-      for (let i = 0; i < n; i++) {
-        const a = area.points[i];
-        const c = area.points[(i + 1) % n];
-        const ex = c[0] - a[0];
-        const ez = c[1] - a[1];
-        const den = out[0] * ez - out[1] * ex;
-        if (Math.abs(den) < 1e-9) continue;
-        const t = ((a[0] - q[0]) * ez - (a[1] - q[1]) * ex) / den;
-        const u = ((a[0] - q[0]) * out[1] - (a[1] - q[1]) * out[0]) / den;
-        if (t > 0 && u >= 0 && u <= 1) far = Math.max(far, Math.min(15, t));
-      }
-    }
-  }
-  const t = far > ext + 1 ? far : ext + 2.5;
-  return { floorId: floor.id, wall: [q[0] + out[0] * (ext / 2 + 0.05), q[1] + out[1] * (ext / 2 + 0.05)], end: [q[0] + out[0] * t, q[1] + out[1] * t], height: 0 };
-}
-
-/** All energy devices of a role in the plan (where cables start or end): built-in ones and pack items (#22). */
-export function devicesOf(building: Building, role: EnergyRole | "grid_point"): DevicePos[] {
-  const out: DevicePos[] = [];
-  for (const floor of building.floors) for (const m of floor.furniture) if ((energyRole(m.type) ?? m.type) === role) out.push({ id: m.id, type: m.type, floorId: floor.id, x: m.x, z: m.z, h: m.h, variant: m.variant ?? null });
-  return out;
-}
-
-/** Cables between two devices on one floor along the walls of the rooms (like the meter's tree), at floor level. */
-const routeCache = new WeakMap<Building, Map<string, Vec2[]>>();
-
-function roomPath(building: Building, floor: Floor, from: Vec2, to: Vec2): Vec2[] {
-  const key = `${floor.id}:${from.join(",")}>${to.join(",")}`;
-  let per = routeCache.get(building);
-  if (!per) routeCache.set(building, (per = new Map()));
-  const cached = per.get(key);
-  if (cached) return cached;
-  const { wall_exterior: ext, wall_interior: int } = building.settings;
-  const g = buildGraph(floor, ext, int);
-  const path: Vec2[] = [from, to];
-  const a = roomAt(floor, from);
-  const b = roomAt(floor, to);
-  if (a && b) {
-    const na = addNode(g, from);
-    const nb = addNode(g, to);
-    if (attachDevice(g, a, na) && attachDevice(g, b, nb)) {
-      const { dist, prev } = dijkstra(g, na);
-      if (Number.isFinite(dist[nb])) {
-        path.length = 0;
-        for (let v = nb; v >= 0; v = prev[v]) path.unshift(g.pos[v]);
-      }
-    }
-  }
-  per.set(key, path);
-  return path;
-}
-
-/** A cable from a device down its wall, along the rooms' walls and up to the other device. */
-function deviceRoute(building: Building, from: { floorId: string; x: number; z: number }, fromY: number, to: { floorId: string; x: number; z: number }, toY: number, power: number, kind: FlowKind, dist: number): FlowSegment[] {
-  const floor = building.floors.find((f) => f.id === from.floorId);
-  if (!floor || from.floorId !== to.floorId) return [];
-  const path = roomPath(building, floor, [from.x, from.z], [to.x, to.z]);
-  const pts: V3[] = [[from.x, fromY, from.z], ...path.map((p): V3 => [p[0], CABLE_Y, p[1]]), [to.x, toY, to.z]];
-  return polyline(floor.id, pts, power, kind, dist);
-}
-
-/** Consecutive pieces of one cable (floor-local), the distance running on from piece to piece. */
-function polyline(floorId: string, pts: V3[], power: number, kind: FlowKind, dist: number): FlowSegment[] {
-  const out: FlowSegment[] = [];
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    if (len < 1e-4) continue;
-    out.push({ floorId, a, b, dist, power, kind });
-    dist += len;
-  }
-  return out;
-}
-
-/** A cable laid by hand: from its start to its first point, along its points at its height, and on to its end. */
-function manualPoints(building: Building, route: CableRoute, from: V3, to: V3): V3[] {
-  const floor = building.floors.find((f) => f.id === route.floor_id);
-  const y = (floor?.elevation ?? 0) + Math.max(CABLE_Y, route.height);
-  return [from, ...route.points.map((p): V3 => [p[0], y, p[1]]), to];
-}
-
-/** Where a field's cable starts (building coordinates): under its lower edge, or under a garden field's middle. */
-export function fieldStart(building: Building, f: SolarField): V3 | null {
-  const face = fieldFace(building, f, [...roofFaces(building), ...wallFaces(building)]);
-  if (!face) return null;
-  const [w, d] = fieldSize(face, f);
-  const u = f.u + w / 2;
-  const sv = face.unbounded ? f.v + d / 2 : f.v;
-  return [face.o[0] + face.eu[0] * u + face.es[0] * sv, face.o[1] + face.eu[1] * u + face.es[1] * sv, face.o[2] + face.eu[2] * u + face.es[2] * sv];
-}
-
-/** The point of a floor's cable rings (just inside the walls) nearest to a plan point. */
-function nearestRingPoint(building: Building, floor: Floor, p: Vec2): Vec2 {
-  const { wall_exterior: ext, wall_interior: int } = building.settings;
-  const g = buildGraph(floor, ext, int);
-  const room = roomAt(floor, p);
-  const node = room ? attach(g, room.id, p) : null;
-  return node === null ? p : g.pos[node];
-}
-
-/** Pieces of a cable in building coordinates, handed to the floors they run through (vertical runs are split). */
-function absolutePolyline(building: Building, pts: V3[], power: number, kind: FlowKind, homeFloor: Floor): FlowSegment[] {
-  const floors = [...building.floors].sort((a, b) => a.elevation - b.elevation);
-  const floorAt = (y: number): Floor => {
-    let best = homeFloor;
-    for (const f of floors) if (y >= f.elevation - 0.01) best = f;
-    // above the top floor the roof's cables belong to the top floor; below the lowest floor to that floor
-    return best;
-  };
-  const out: FlowSegment[] = [];
-  let dist = 0;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    let a = pts[i];
-    const b = pts[i + 1];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    if (len < 1e-4) continue;
-    // a vertical run through several floors: one piece per floor
-    const cuts: number[] = [];
-    if (Math.abs(b[1] - a[1]) > 0.01) {
-      const lo = Math.min(a[1], b[1]);
-      const hi = Math.max(a[1], b[1]);
-      for (const f of floors) if (f.elevation > lo + 0.01 && f.elevation < hi - 0.01) cuts.push(f.elevation);
-      if (b[1] < a[1]) cuts.reverse();
-    }
-    for (const y of [...cuts, b[1]]) {
-      const t = (y - a[1]) / (b[1] - a[1] || 1);
-      const q: V3 = Math.abs(b[1] - a[1]) > 0.01 ? [a[0] + (b[0] - a[0]) * t, y, a[2] + (b[2] - a[2]) * t] : b;
-      const f = floorAt((a[1] + q[1]) / 2);
-      const l = Math.hypot(q[0] - a[0], q[1] - a[1], q[2] - a[2]);
-      if (l > 1e-4) out.push({ floorId: f.id, a: [a[0], a[1] - f.elevation, a[2]], b: [q[0], q[1] - f.elevation, q[2]], dist, power, kind });
-      dist += l;
-      a = q;
-    }
-  }
-  return out;
-}
-
-/**
- * The cable of a solar field: down the slope to the eave, down the facade, along the outer walls and in to the
- * inverter (building coordinates; a garden field runs along the ground, a wall field straight down its wall).
- */
-function solarRoute(building: Building, f: SolarField, power: number, target: { floorId: string; x: number; z: number }, targetY: number): FlowSegment[] {
-  const faces = [...roofFaces(building), ...wallFaces(building)];
-  const face = fieldFace(building, f, faces);
-  const floor = building.floors.find((x) => x.id === target.floorId);
-  if (!face || !floor) return [];
-  const [w, d] = fieldSize(face, f);
-  const at = (u: number, s: number): V3 => [face.o[0] + face.eu[0] * u + face.es[0] * s, face.o[1] + face.eu[1] * u + face.es[1] * s, face.o[2] + face.eu[2] * u + face.es[2] * s];
-  const u = f.u + w / 2;
-  const ground = floor.elevation + CABLE_Y;
-  const pts: V3[] = [];
-  let into: V3;
-  if (face.unbounded) {
-    // a garden field: its cable starts under the middle of the field and runs over the ground to the house
-    const c = at(u, f.v + d / 2);
-    into = [c[0], ground, c[2]];
-    pts.push(into);
-  } else if (face.wall) {
-    // a wall field: straight down the wall from the field's lower edge
-    const bottom = at(u, f.v);
-    into = [bottom[0], ground, bottom[2]];
-    pts.push(bottom, into);
-  } else {
-    // a roof field: from its lower edge in through the roof to the wall below, and down the wall inside
-    const bottom = at(u, f.v);
-    const top = topFloor(building) ?? floor;
-    const ceiling = Math.max(floor.elevation + 0.5, Math.min(bottom[1] - 0.25, top.elevation + top.height - 0.12));
-    into = [bottom[0], ceiling, bottom[2]];
-    pts.push(bottom);
-  }
-  // to the nearest wall of the device's floor (inside), down to the floor and along the walls to the device
-  const ring = nearestRingPoint(building, floor, [into[0], into[2]]);
-  pts.push([ring[0], into[1], ring[1]]);
-  if (Math.abs(into[1] - ground) > 0.05) pts.push([ring[0], ground, ring[1]]);
-  for (const q of roomPath(building, floor, ring, [target.x, target.z]).slice(1)) pts.push([q[0], ground, q[1]]);
-  pts.push([target.x, floor.elevation + targetY, target.z]);
-  return absolutePolyline(building, pts, power, "solar", floor);
 }
 
 /** Today's solar production for the hologram: energy so far, the peak and the curve since midnight. */
@@ -1261,7 +541,7 @@ export function fieldLevels(building: Building, powers: ReadonlyMap<string, numb
   return out;
 }
 
-/** Power (W) of every solar field: its own sensor, else its string's sensor shared by modules, else the plant's. */
+/** Power (W) of every solar field: its own sensor, else its string's, each shared by modules among its fields, else the plant's. */
 export function fieldPowers(hass: HomeAssistant, building: Building, solar: number | null): Map<string, number> {
   const out = new Map<string, number>();
   const fields = building.settings.roof.solar ?? [];
@@ -1269,25 +549,15 @@ export function fieldPowers(hass: HomeAssistant, building: Building, solar: numb
   const modules = modulesOf;
   const rest: SolarField[] = [];
   let known = 0;
-  const byString = new Map<string, SolarField[]>();
+  const bySensor = new Map<string, SolarField[]>();
   for (const f of fields) {
-    const own = f.entity && f.entity !== "none" ? readPower(hass.states[f.entity]) : null;
-    if (own !== null) {
-      out.set(f.id, Math.max(0, own));
-      known += Math.max(0, own);
-      continue;
-    }
-    const s = f.string ? strings.find((x) => x.id === f.string) : undefined;
-    const sp = s?.entity && s.entity !== "none" ? readPower(hass.states[s.entity]) : null;
-    if (s && sp !== null) {
-      byString.set(s.id, [...(byString.get(s.id) ?? []), f]);
-      continue;
-    }
-    rest.push(f);
+    // its own sensor, else its string's
+    const id = [f.entity, f.string ? strings.find((x) => x.id === f.string)?.entity : null].find((x) => x && x !== "none" && readPower(hass.states[x]) !== null);
+    if (id) bySensor.set(id, [...(bySensor.get(id) ?? []), f]);
+    else rest.push(f);
   }
-  for (const [id, group] of byString) {
-    const s = strings.find((x) => x.id === id)!;
-    const p = Math.max(0, readPower(hass.states[s.entity!]) ?? 0);
+  for (const [id, group] of bySensor) {
+    const p = Math.max(0, readPower(hass.states[id]) ?? 0);
     const total = group.reduce((n, f) => n + modules(f), 0);
     for (const f of group) out.set(f.id, (p * modules(f)) / total);
     known += p;
@@ -1299,60 +569,5 @@ export function fieldPowers(hass: HomeAssistant, building: Building, solar: numb
   return out;
 }
 
-/** Cable colours by source: the sun yellow, the battery green, the grid blue (#28). */
-export const FLOW_COLORS = {
-  solar: [1, 0.78, 0.2] as [number, number, number],
-  battery: [0.25, 1, 0.6] as [number, number, number],
-  grid: [0.3, 0.55, 1] as [number, number, number],
-};
-
-export type Source = keyof typeof FLOW_COLORS;
-/** Where a cable's power comes from right now: the share of each source (0..1, adding up to 1). */
-export type SourceMix = Record<Source, number>;
-
-const SOURCES: Source[] = ["solar", "battery", "grid"];
-
-function shares(solar: number, battery: number, grid: number, fallback: Source): SourceMix {
-  const total = solar + battery + grid;
-  if (total <= 0) return { solar: 0, battery: 0, grid: 0, [fallback]: 1 };
-  return { solar: solar / total, battery: battery / total, grid: grid / total };
-}
-
-/**
- * The source mix of a cable. The sources' own cables carry their source (the battery's only while it discharges);
- * everything that draws power (the house, the wallbox, a charging battery, the export) shares one pool: the sun,
- * the battery's discharge and the grid import, in proportion to what each gives right now.
- */
-export function sourceMix(kind: FlowKind, summary: EnergySummary): SourceMix {
-  const sun = Math.max(0, summary.solar ?? 0);
-  const discharge = Math.max(0, summary.battery ?? 0);
-  const imported = Math.max(0, summary.grid ?? 0);
-  if (kind === "grid") return shares(0, 0, 1, "grid");
-  if (kind === "solar") return shares(1, 0, 0, "solar");
-  if (kind === "battery" && discharge > 0) return shares(0, 1, 0, "battery");
-  // the inverter's feed: the sun and the battery's discharge behind it
-  if (kind === "inverter") return shares(sun, discharge, 0, "solar");
-  return shares(sun, discharge, imported, kind === "battery" ? "battery" : kind === "export" ? "solar" : "grid");
-}
-
-/** The colour of a mix: the sources' colours weighted by their shares, kept as bright as the pure colours. */
-export function mixColor(mix: SourceMix): [number, number, number] {
-  const c: [number, number, number] = [0, 0, 0];
-  let bright = 0;
-  for (const s of SOURCES) {
-    const col = FLOW_COLORS[s];
-    for (let i = 0; i < 3; i++) c[i] += col[i] * mix[s];
-    bright += Math.max(...col) * mix[s];
-  }
-  const top = Math.max(...c);
-  return top > 0 ? (c.map((v) => (v * bright) / top) as [number, number, number]) : c;
-}
-
-/** The light dots of a blended cable: each source's pure colour for its share of the dots (a 50/50 blend of the sun and the grid would wash out to white). */
-export function flowDots(mix: SourceMix): { color: [number, number, number]; share: number }[] {
-  return SOURCES.filter((s) => mix[s] > 0).map((s) => ({ color: FLOW_COLORS[s], share: mix[s] }));
-}
-
-export function flowColor(kind: FlowKind, summary: EnergySummary): [number, number, number] {
-  return mixColor(sourceMix(kind, summary));
-}
+/** The sources of the power (#28): their colours are flow-colors.ts's. */
+export type Source = "solar" | "battery" | "grid";

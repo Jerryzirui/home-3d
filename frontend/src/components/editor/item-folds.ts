@@ -2,6 +2,7 @@
 // the folds (Appearance, Size, Occupancy sensor / Glow, Screen pictures, Energy, Taps and visibility, More options).
 // The fields themselves are item-form.ts's; the frame (header, Position, folds) is item-sections.ts's.
 
+import { asksWhere } from "../../boards.ts";
 import { html, nothing } from "lit";
 import { energySensorFor } from "../../wire-ends.ts";
 import { itemColourRoles, roleColour } from "../../colour-roles.ts";
@@ -314,12 +315,12 @@ export class ItemFoldsPart {
               "furn_run_w_hint",
               this.t("furn_run_w"),
             )}
-            ${this.withInfo(
+            ${asksWhere(this._doc) ? this.renderHangsOn() : this.withInfo(
               this.entitySelect(this.t("energy_circuit"), f.circuit ?? "none", undefined, sensors.filter((o) => o.id !== power), (v) => this.updateFurniture({ circuit: v && v !== "none" ? v : null })),
               "energy_circuit_hint",
               this.t("energy_circuit"),
             )}
-            ${!f.circuit && this.homeHasCircuitMonitor() ? html`<p class="fp3d-sub fp3d-wide fp3d-warn">${this.t("energy_circuit_unset")}</p>` : nothing}
+            ${!f.circuit && !asksWhere(this._doc) && this.homeHasCircuitMonitor() ? html`<p class="fp3d-sub fp3d-wide fp3d-warn">${this.t("energy_circuit_unset")}</p>` : nothing}
             ${this.withInfo(
               this.entitySelect(this.t("energy_wire_sensor"), f.energy ?? null, energySensorFor(hass, power), this.entityOptions((id) => id.startsWith("sensor.") && hass.states[id]?.attributes.device_class === "energy"), (v) => this.updateFurniture({ energy: v })),
               "energy_wire_sensor_hint",

@@ -17,13 +17,13 @@ A floor plan editor and a live 3D house inside Home Assistant.<br>Free, open sou
 
 **[▶️ Live demo](https://home3d.amluto.com)** · **[🛋️ Packs](https://packs.home3d.amluto.com)** · **[📖 Guide](docs/guide.md)** · **[💬 Discussions](https://github.com/amluto-solutions/home-3d/discussions)** · **[🆕 Releases](https://github.com/amluto-solutions/home-3d/releases)**
 
-[![The sample house on a computer, step by step: the ground floor in the evening, the lounge, its menu, the TV with its remote, and the same floor in two other styles](docs/images/readme-hero.webp)](https://home3d.amluto.com)
+[![The sample house on a computer, step by step: the ground floor in the evening, the lounge, its menu, the TV with its remote, and the same floor in the style Neon and by day](docs/images/readme-hero.webp)](https://home3d.amluto.com)
 
 </div>
 
 ## Your house, at a glance
 
-Lamps glow where they stand. Below the house, one line says if all is well, and a row of tiles holds what you use most. Choose the tiles yourself: a light, a sensor, a scene, the car, the front door.
+Lamps glow where they stand. Below the house, one line says if all is well, and a row of tiles holds what you use most. Choose the tiles yourself: a light, a sensor, a scene, the car, the front door. A tile can also switch the 3D view, for example the power flow on and off.
 
 ![The whole house in 3D on a computer, with the rooms at the left, the row of tiles and the line that says all is well](docs/images/view-desktop-house.jpg)
 
@@ -31,7 +31,15 @@ Lamps glow where they stand. Below the house, one line says if all is well, and 
 |:---:|:---:|
 | ![The lounge in 3D with its menu: one slider for the lights, three scenes, the TV and the radiator](docs/images/readme-room.jpg) | ![The sheet of a TV: the picture of the film, how far it is, and a remote](docs/images/readme-tv.jpg) |
 | **The weather, hour by hour** | **Your power, and what uses it now** |
-| ![The weather page: now, the next hours as a curve, and the days ahead](docs/images/readme-weather.jpg) | ![The energy page beside the house: solar, battery, grid and the largest users](docs/images/readme-energy.jpg) |
+| ![The weather page: now, the next hours as a curve, and the days ahead](docs/images/readme-weather.jpg) | ![The list Power now beside the house: solar, battery, grid and the largest users](docs/images/readme-energy.jpg) |
+
+## See where your power goes
+
+Tap the power figure at the bottom, and the cables in the house light up: yellow for the sun, green for the battery, blue for the grid. The biggest users show their name and watts.
+
+![The power flow in the evening: the battery in the garage and the grid feed the house, and the hob, the washing machine and the fridge show their watts](docs/images/readme-flow.jpg)
+
+It also works with a second consumer unit, for example in the garage. You need one consumer unit in your plan and at least one power sensor. [How it works](docs/guide.md#the-power-flow)
 
 ## In your pocket and on the wall
 
@@ -59,6 +67,10 @@ Each screen can have its own style, and the style can follow the time of day. A 
 |:---:|:---:|
 | ![The editor with the plan on the left and the 3D house beside it](docs/images/readme-editor.jpg) | ![The kitchen and the dining table at eye height on a walk](docs/images/readme-walk.jpg) |
 
+## New in 2.1
+
+The power flow, a new furnished Sample Home, and tiles that switch the 3D view. **[See what changed](docs/releases/2.1.0.md)**
+
 ## New in 2.0
 
 The largest release so far. The house is calmer, and everything on it is closer to your finger.
@@ -71,8 +83,6 @@ The largest release so far. The house is calmer, and everything on it is closer 
 - **Undo for settings too**, and up to 100 restore points.
 - **A smaller start:** styles, languages and furniture packs are added with one tap.
 
-**New in 2.0.1:** rooms open cleanly, nothing hangs in the air, and lamps glow softly. [What changed](docs/releases/2.0.1.md)
-
 **[See 2.0 in pictures](docs/releases/2.0.0.md)** · [What moved, if you update](docs/releases/2.0.0.md#if-you-update) · [Every change](CHANGELOG.md)
 
 ## Install
@@ -81,7 +91,7 @@ The largest release so far. The house is calmer, and everything on it is closer 
 
 1. Press the button, or open *Settings → Marketplace → Add from link* and paste `https://github.com/amluto-solutions/home-3d`. Install **Home 3D**. The first time, the Marketplace asks you to connect GitHub.
 2. Add it in *Settings → Devices & services → Add integration → Home 3D*.
-3. Open **Home 3D** in the sidebar. To look around first, choose **Load the sample home** on the empty first screen.
+3. Open **Home 3D** in the sidebar. To look around first, choose **Load the sample home** on the empty first screen. It is a furnished house with demo lamps, cameras and solar panels.
 
 On Home Assistant before 2026.11 the button opens HACS: add the link as a custom repository of type **Integration**, install and restart. Then see [your first 10 minutes](docs/guide.md#your-first-10-minutes), or [updates and install by hand](docs/guide.md#updates-install-by-hand-and-the-sidebar).
 
@@ -154,10 +164,10 @@ Your plan stays in Home Assistant. No account, no licence check, no shop and no 
 | [Guide](docs/guide.md) | [Furniture packs](docs/packs.md) |
 | [Phone view](docs/phone-view.md) | [Language packs](docs/languages.md) |
 | [Card options](docs/card-options.md) | [Style packs](docs/styles.md) |
-| [Settings](docs/settings.md) | [Themes](docs/THEMES.md) |
-| [Let an AI draw your home](docs/ai-import.md) | [Plan format](docs/plan-format.md) |
-| [Show and hide](docs/show-and-hide.md) | [AI agents](docs/agents.md) |
-| [Racks and network gear](docs/racks.md) | [Development](docs/guide.md#development) |
+| [Settings](docs/settings.md) | [Plan format](docs/plan-format.md) |
+| [Let an AI draw your home](docs/ai-import.md) | [AI agents](docs/agents.md) |
+| [Show and hide](docs/show-and-hide.md) | [Development](docs/guide.md#development) |
+| [Racks and network gear](docs/racks.md) | |
 | [3D printers](docs/printers.md) | |
 
 ## Licence

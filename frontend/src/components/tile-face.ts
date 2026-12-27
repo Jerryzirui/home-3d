@@ -20,11 +20,11 @@ export interface FaceState {
 
 /** The classes of a tile. */
 export const faceClass = (v: TileView, s: FaceState): string =>
-  ["tile", v.lit && "lit", v.warn && "warn", s.picture && "picture", s.button && "two", v.says && "says", s.again && "armed", s.place?.full ? "full" : s.place && !s.place.col && "start", s.place?.row && "under"].filter(Boolean).join(" ");
+  ["tile", v.lit && "lit", v.pressed && "is-on", v.warn && "warn", s.picture && "picture", s.button && "two", v.says && "says", s.again && "armed", s.place?.full ? "full" : s.place && !s.place.col && "start", s.place?.row && "under"].filter(Boolean).join(" ");
 
 /** What stands in a tile: the sign, its place, the main line and the small one. */
 export const faceBody = (v: TileView, again?: string | null) =>
-  html`${v.mdi ? html`<ha-icon .icon=${`mdi:${v.mdi}`}></ha-icon>` : icon(ICON[SIGN[v.icon]], 24)}${v.place && !again ? html`<i class="place">${v.place}</i>` : nothing}<b>${v.title}</b>${again || v.detail ? html`<small aria-live=${again ? "polite" : nothing}>${again ?? v.detail.split(" · ").map((x) => html`<span>${x}</span>`)}</small>` : nothing}`;
+  html`${v.mdi ? html`<ha-icon .icon=${`mdi:${v.mdi}`}></ha-icon>` : icon(ICON[v.sign ?? SIGN[v.icon]], 24)}${v.place && !again ? html`<i class="place">${v.place}</i>` : nothing}<b>${v.title}</b>${again || v.detail ? html`<small aria-live=${again ? "polite" : nothing}>${again ?? v.detail.split(" · ").map((x) => html`<span>${x}</span>`)}</small>` : nothing}`;
 
 /** The still of a camera, small at the end of its tile. */
 export const facePicture = (src: string, failed: () => void) =>
@@ -33,6 +33,7 @@ export const facePicture = (src: string, failed: () => void) =>
 export const faceCss = css`
   :host {
     --line: color-mix(in srgb, var(--fp3d-text) 11%, transparent);
+    --tint: color-mix(in srgb, var(--fp3d-accent) 20%, var(--fp3d-chrome-solid));
   }
   /* a short phone: the picture of the house keeps its room */
   @media (max-height: 700px) {
@@ -56,6 +57,13 @@ export const faceCss = css`
   }
   .tile.under {
     border-top: 1px solid var(--line);
+  }
+  /* what it switches in the view is on: as strong as the button of the lights */
+  .tile.is-on {
+    background: var(--tint);
+  }
+  .is-on small {
+    color: color-mix(in srgb, var(--fp3d-text) 85%, transparent);
   }
   .tile:has(button.main:active) {
     background: color-mix(in srgb, var(--fp3d-text) 8%, transparent);
@@ -197,7 +205,7 @@ export const faceCss = css`
     border-radius: 14px;
     font-size: 0.9375rem;
     font-weight: 700;
-    background: color-mix(in srgb, var(--fp3d-accent) 20%, var(--fp3d-chrome-solid));
+    background: var(--tint);
   }
   .act svg {
     display: none;

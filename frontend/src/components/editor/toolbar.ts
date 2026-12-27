@@ -7,6 +7,7 @@ import type { I18nKey } from "../../i18n.ts";
 import type { Floor } from "../../model.ts";
 import { activeCard, TOOL_CARDS, type ToolGroup } from "../../tool-cards.ts";
 import { hintKey, touchOnly, touchWording, type Tool } from "../../editor-hint.ts";
+import { sideFoldOpen } from "./item-sections.ts";
 import { uiIcon, type UiIcon } from "../../ui-icons.ts";
 import { startChecklist, type StartStep } from "../../start-checklist.ts";
 import { furnitureName } from "../../furniture-names.ts";
@@ -56,6 +57,7 @@ export class ToolbarPart {
       poolArea: !!this.poolArea,
       pipeDraft: !!this._pipeDraft,
       poolTech: released("pool"),
+      boards: this._tool === "energy" && sideFoldOpen(this, "energy-boards", !!this._boardSel),
     });
   }
 

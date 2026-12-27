@@ -91,6 +91,8 @@ export class LiveMove {
   /** The last change, said in a line on the plan while the plan is still this one. */
   note: (PlanNote & { doc: Building }) | null = null;
   noteTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The device that its name in "Boards and circuits" shows in the plan (#871). */
+  shown?: { key: string; floorId: string; x: number; z: number; name: string } | null;
   /** Where and when an item was last clicked: a click there again goes on to the one below it. */
   spot: { at: [number, number]; t: number; ids: string[] } | null = null;
 }

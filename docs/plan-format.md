@@ -141,6 +141,39 @@ the meter has a separate export sensor or the battery a separate charging sensor
 no sign is needed). The sign applies wherever the reading is used: the energy cables and their colours, the battery
 chip with its power and charge, and time travel.
 
+## Boards and circuits (stored plan)
+
+A stored plan can say which board (consumer unit) each cable starts at (#871). Every key is optional and needs no new plan
+version: a plan without them hangs everything on the main board, as before. In the editor: **Energy → Boards and circuits**.
+
+`energy.circuits[]`, up to 200:
+
+| Key | Meaning |
+|---|---|
+| `id` | The circuit's id. A device names it in `circuit`. |
+| `name` | Its name, such as "Kitchen sockets". |
+| `power` | Its power sensor, if there is one. A device may also name the circuit by this sensor. |
+| `board` | The id of the board's item. Left out: the main one. |
+| `rooms` | Ids of rooms: what stands there is on this circuit unless it says otherwise. |
+
+On an item (`furniture[]`) or a placed device (`placements[]`):
+
+| Key | Meaning |
+|---|---|
+| `circuit` | The circuit it is on: its id or its power sensor. |
+| `board` | The board it is on when no circuit says so. A battery without `circuit` and `board` is on the nearest inverter of its floor. |
+
+On the item of a consumer unit, or of another meter that is a board:
+
+| Key | Meaning |
+|---|---|
+| `fed_by` | What feeds it: the id of another board, `"grid"`, or `"none"` (no part of the power flow). |
+| `power` | For a board fed by another one: the sensor on its feed. Above 0: power runs into the board. |
+| `feed_invert` | `true`: that sensor counts what leaves the board as positive. |
+
+A cable that you laid by hand (`roof.cables[]`) may have `heights`, one for each point: metres above its floor, or `null`
+for the height of the cable.
+
 ## The stored plan's version (for contributors)
 
 A plan Home 3D stores carries a `version` (`PLAN_VERSION` in `custom_components/home_3d/const.py`). When Home Assistant starts, each plan is brought up to the current version by the steps in `custom_components/home_3d/migrations.py`, then checked against the schema in `schema.py`:
@@ -201,6 +234,7 @@ So **bump `PLAN_VERSION` whenever the stored plan can hold a value an older rele
   floor's ground, in metres (-30 to 30; absent = 0). It sits beside the map and not in it, so Load again keeps it and
   removing the map drops it too. An older plan has none and loads unchanged.
 - **4**: the house's style plan (`settings.style_day`, `style_evening`, `style_night`, `style_switch` = `"sun"` or `"time"`, `style_morning_at`, `style_evening_at`, `style_night_at` as `HH:MM`, `style_entity`). `style_switch` is a new choice, so the version went up; the 3 -> 4 step changes nothing. A Home 3D that reads versions up to 3 shows a version-4 plan read-only.
+- Styles by Home Assistant's theme (`settings.theme_styles`, #869): `{ "light": "cozy", "dark": "evening" }`, two style ids for the screens that follow Home Assistant's theme and have no style of their own. Absent or `null`: Day under a light theme, Neon under a dark one. A style chosen on a device or a card always wins. The Sample Home uses it. Optional key, so the version stays 10; an older Home 3D ignores it and shows Day or Neon.
 - Own styles (`settings.styles_custom`, #441): a list of up to 40 dicts, each with `id` (`my_` and letters or digits), `name` and the settings of a style (`base`, `palette`, `natural`, `ao`, `dim`, `floors`, `cutDark`, `bg`, `signal`, `shadows`, `sun`). It is an optional list of loose dicts, so the version stays 4; the frontend clamps every value it reads and drops what it does not know.
 - Wall and facade colours (#437): a room's optional `wall_color` (all its walls) and `wall_colors` (one per wall, `null` = `wall_color`), and the setting `facade_color`, all `"#rrggbb"`. Optional keys, so the version stays 4.
 - Covers (#453): a window or door's optional `blind_side` (`"inside"` puts the cassette and cloth on the room's side; absent or `"outside"` is the default) and `slat_invert` (`true`: a venetian blind's slats count the other way round, 0 = open). Optional keys, so the version stays 4.
@@ -209,7 +243,7 @@ So **bump `PLAN_VERSION` whenever the stored plan can hold a value an older rele
 - A colour for a single wall (#460): a wall drawn on its own (`floors[].walls[]`) has an optional `color` (`"#rrggbb"`, `null` = the room's wall colour, outside rooms the facade colour), for both its sides. An optional key, so no bump.
 - Floor colours (#644): a room's optional `floor_color` (`"#rrggbb"`, `null` = the material's own colour) colours its floor over `floor_material`. An optional key, so no bump.
 - Sensors chosen by hand for a warning (#817): `settings.alert_sensors`, a list of up to 50 `{entity, kind}` with the kind `"smoke"`, `"co"`, `"gas"` or `"water"`, for a sensor without a device class. An optional key, so no bump: an older Home 3D keeps it and does not warn for it.
-- Tiles of a phone's first screen (#860): `settings.home_tiles`, a list of 1 to 24 tiles in their order; `null` or missing: Home 3D chooses them. A tile is a text, or an object when it has choices of its own. The text (`ref` in the object) is `"lights"`, `"door"`, `"climate"`, `"night"`, `"covers"`, `"room:<id>"`, `"button:<id>"`, `"chip:<id>"` or an entity. The object may have `ref` (none: the tile only does something), `name`, `icon` (a Material Design name without `mdi:`), `show` (`"text"`, `"value"` or `"both"`), `value` (an entity whose value it shows), `attribute`, `tap` (`{action, target, data}` with the action `"more_info"`, `"toggle"`, `"navigate"` with a path as `target`, `"service"` with `domain.service` as `target`, or `"none"`), `confirm` (`true`: a second tap), `button` (`false`: no on and off button) and `wide` (`true`: the whole width). What is absent is automatic. Only an administrator adds or changes a `"service"`. A list of texts with `"auto"` in it, or of exactly four texts, is one of the first kind: four places, and `"auto"` leaves a place to Home 3D. An optional key, so no bump.
+- Tiles of a phone's first screen (#860): `settings.home_tiles`, a list of 1 to 24 tiles in their order; `null` or missing: Home 3D chooses them. A tile is a text, or an object when it has choices of its own. The text (`ref` in the object) is `"lights"`, `"door"`, `"climate"`, `"night"`, `"covers"`, `"room:<id>"`, `"button:<id>"`, `"chip:<id>"`, `"view:<id>"` (a part of Home 3D's own view, #880: for example `"view:flows"`, `"view:tt"`, `"view:saved:<id>"`, `"view:floor:<id>"`, `"view:style:<id>"`) or an entity. The object may have `ref` (none: the tile only does something), `name`, `icon` (a Material Design name without `mdi:`), `show` (`"text"`, `"value"` or `"both"`), `value` (an entity whose value it shows), `attribute`, `tap` (`{action, target, data}` with the action `"more_info"`, `"toggle"`, `"navigate"` with a path as `target`, `"service"` with `domain.service` as `target`, or `"none"`; `"none"` with `view`, an id as after `"view:"`, switches or opens that part of the view, and an older Home 3D does nothing), `confirm` (`true`: a second tap), `button` (`false`: no on and off button) and `wide` (`true`: the whole width). What is absent is automatic. Only an administrator adds or changes a `"service"`. A list of texts with `"auto"` in it, or of exactly four texts, is one of the first kind: four places, and `"auto"` leaves a place to Home 3D. An optional key, so no bump.
 - Links nobody has seen yet (#817): the top-level list `opening_links_new` holds the ids of the doors and windows that Home 3D linked to a sensor by itself. An id goes when somebody says yes or unlinks it, and the key goes with the last one. An optional key, so no bump.
 - An item's `show_when` with an `entity` and no `when` hides the item only with `unavailable: "hide"` (#817). Until 1.25 an unavailable entity hid it without that.
 - Room names (#458): a room's optional `label_offset` (`[x, z]` in metres, -100 to 100: its name moved from the room's middle, in the plan and in 3D; `null` or missing = in the middle) and the setting `label_scale` (0.5 to 2, the size of the room names in 3D; missing = 1). Optional keys, so no bump.

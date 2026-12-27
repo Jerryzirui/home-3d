@@ -5,6 +5,7 @@ import type { Floor, Furniture, Opening, Vec2 } from "../model.ts";
 import { buildFloorGeometry } from "./build.ts";
 import { makeFoldable } from "./fold.ts";
 import { lampWall } from "./hangs.ts";
+import { frontDistance, frontWalls, wallsOf } from "./room-ground.ts";
 import { FLAT, HUNG, HUNG_DEEP, HUNG_UP, HUNG_UP_SMALL, ON_WALL, ON_WALL_UP, SMALL } from "./geo.ts";
 
 // Two rooms side by side, 4 m x 4 m each: the outer walls' inner faces lie on the lines, the wall between them is 12 cm.
@@ -92,4 +93,61 @@ test("the shader: gone with a wall of glass, faint when small or under the ceili
   assert.match(of("glass").vertexShader, /else fp3dShow = fp3dFaint;/);
   assert.match(of("glass").vertexShader, /vFp3dFaint = !fp3dFaint \? 0\.0 : fp3dHangs < 0\.19 \? 0\.4 : 1\.0;/);
   assert.match(of("glass").fragmentShader, /varying float vFp3dFaint;/);
+});
+
+/** The ends of a floor's edge lines, two by two. */
+const linesOf = (geo: ReturnType<typeof buildFloorGeometry>, from = 0, to = Infinity) => {
+  const p = Array.from(geo.lines.getAttribute("position").array as Float32Array);
+  return Array.from({ length: Math.min(to, p.length / 3) / 2 - from / 2 }, (_, i) => [p.slice((from / 2 + i) * 6, (from / 2 + i) * 6 + 3), p.slice((from / 2 + i) * 6 + 3, (from / 2 + i) * 6 + 6)] as const);
+};
+
+test("no line of a stair hangs in the air beside it: each lies on its steps or its rail (#873)", () => {
+  const stair = { type: "stairs", w: 0.9, d: 3, h: 2.5, mount_y: 0 } as Partial<Furniture>;
+  for (const more of [{}, { stair_open: true }, { stair_turn: "left" }, { stair_turn: "right" }, { stair_landing: 3 }, { stair_top: 0.8 }] as Partial<Furniture>[]) for (const rotation of [0, 90, 180, 270]) {
+    const geo = buildFloorGeometry(floorOf([thing("st", 2, 2, rotation, { ...stair, ...more })]), 0.24, 0.12);
+    const at = geo.furnitureTris.find((t) => t.id === "st")!;
+    const p = geo.walls.getAttribute("position").array;
+    const tris = Array.from({ length: at.end - at.start }, (_, t) => [0, 1, 2].map((k) => Array.from(p.slice((at.start + t) * 9 + k * 3, (at.start + t) * 9 + k * 3 + 3))));
+    const sub = (a: number[], b: number[]) => a.map((v, i) => v - b[i]!);
+    const dot = (a: number[], b: number[]) => a.reduce((n, v, i) => n + v * b[i]!, 0);
+    const cross = (a: number[], b: number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+    /** Whether the point lies on a triangle, or 2 cm from it at most. */
+    const on = (q: number[]) => tris.some(([a, b, c]) => {
+      const n = cross(sub(b!, a!), sub(c!, a!));
+      const l = Math.hypot(...n);
+      if (l < 1e-9 || Math.abs(dot(sub(q, a!), n)) / l > 0.02) return false;
+      return [[a, b], [b, c], [c, a]].every(([u, v]) => dot(cross(sub(v!, u!), sub(q, u!)), n) / l > -0.02 * Math.hypot(...sub(v!, u!)));
+    });
+    const lines = linesOf(geo, at.line![0], at.line![1]);
+    assert.ok(lines.length > 10);
+    for (const [a, b] of lines) for (const k of [0.25, 0.5, 0.75]) {
+      const q = a.map((v, i) => v + (b[i]! - v) * k);
+      assert.ok(on(q), `${JSON.stringify(more)} turned by ${rotation}: a line at ${q.map((v) => v.toFixed(2))}`);
+    }
+  }
+});
+
+test("the outline of a wall's sloped top goes with the wall, from all four sides (#873)", () => {
+  const floor = floorOf([]);
+  const slopes: [number, number][] = [[2.5, 1], [1, 2.5], [2.5, 1], [1, 2.5]];
+  (floor.rooms[0] as { wall_slopes?: unknown }).wall_slopes = slopes;
+  floor.openings = [];
+  const geo = buildFloorGeometry(floor, 0.24, 0.12);
+  const ground = { parts: [floor.rooms[0]!.points], walls: wallsOf("a", geo.walls2d) };
+  const sloping = linesOf(geo).filter(([a, b]) => Math.abs(a[1]! - b[1]!) > 0.01 && Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!) > 0.05);
+  assert.ok(sloping.length > 30);
+  for (const camera of [[2, 9], [9, 2], [2, -5], [-5, 2], [9, 9], [-5, -5]] as Vec2[]) {
+    const front = frontWalls(ground, ...camera);
+    assert.ok(front);
+    ground.walls.forEach((w, i) => {
+      const len = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+      const across = (q: readonly number[]) => (q[0]! - w.a[0]) * w.n[0] + (q[2]! - w.a[1]) * w.n[1];
+      const along = (q: readonly number[]) => ((q[0]! - w.a[0]) * (w.b[0] - w.a[0]) + (q[2]! - w.a[1]) * (w.b[1] - w.a[1])) / len;
+      const own = sloping.filter(([a, b]) => [a, b].every((q) => Math.abs(across(q) - w.out) < 0.001 || Math.abs(across(q) + w.inn) < 0.001) && Math.abs(along(a) - along(b)) > 0.05 && [a, b].every((q) => along(q) > 0.3 && along(q) < len - 0.3));
+      assert.ok(own.length, "both faces have one");
+      // (focus.ts lets a line go up to 5 cm before the wall)
+      if (front & (1 << i)) for (const line of own) for (const q of line) assert.ok(frontDistance(ground, front, q[0]!, q[2]!) < 0.05, `seen from ${camera}`);
+      else for (const line of own) for (const q of line) assert.ok(frontDistance(ground, front, q[0]!, q[2]!) > 0.05, `it stays, seen from ${camera}`);
+    });
+  }
 });

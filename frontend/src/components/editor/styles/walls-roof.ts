@@ -198,18 +198,20 @@ export const wallsRoofStyles = css`
         pointer-events: auto;
       }
       /* the cables in the energy tool: faint automatic ways, solid laid ones */
+      /* mixed with the text's colour: light on a dark plan, dark enough on a light one */
       .fp3d-cable line {
-        stroke: #ffd75a;
-        stroke-width: 2;
-        stroke-dasharray: 5 4;
-        opacity: 0.8;
+        stroke: color-mix(in srgb, #ffb000 62%, var(--fp3d-text));
+        stroke-width: 2.5;
+        stroke-dasharray: 7 4;
+        opacity: 0.95;
         pointer-events: none;
       }
       .fp3d-cable-bat line {
-        stroke: #5dffb0;
+        stroke: color-mix(in srgb, #1fdc82 62%, var(--fp3d-text));
       }
-      .fp3d-cable-grid line {
-        stroke: #4ff6ff;
+      .fp3d-cable-grid line,
+      .fp3d-cable-feed line {
+        stroke: color-mix(in srgb, #4d8fff 66%, var(--fp3d-text));
       }
       .fp3d-cable-hit line {
         stroke-width: 12;
@@ -305,20 +307,40 @@ export const wallsRoofStyles = css`
         stroke-width: 3;
         fill: color-mix(in srgb, var(--fp3d-accent) 25%, #0b1426);
       }
+      /* (the device in it stays in sight) */
+      .fp3d-energy-shown circle {
+        fill: none;
+        pointer-events: none;
+      }
       .fp3d-energy-marker text {
         text-anchor: middle;
         pointer-events: none;
       }
+      .fp3d-energy-marker > line {
+        stroke: #ffd75a;
+        stroke-width: 1.5;
+      }
       .fp3d-energy-icon {
         font-size: 17px;
+      }
+      .fp3d-cable-no {
+        font-size: 12px;
+        font-weight: 700;
+        fill: var(--fp3d-text);
+        stroke: var(--fp3d-panel, #0b1220);
+        stroke-width: 3px;
+        paint-order: stroke;
+        pointer-events: none;
       }
       .fp3d-energy-name {
         font-size: 11px;
         font-weight: 700;
         fill: #ffd75a;
+        /* a solid plate: it may stand over a room's name */
         paint-order: stroke;
-        stroke: rgba(0, 0, 0, 0.65);
-        stroke-width: 3px;
+        stroke: #0b1426;
+        stroke-width: 9px;
+        stroke-linejoin: round;
       }
       .fp3d-solar polygon {
         fill: color-mix(in srgb, #1b3a8f 75%, transparent);

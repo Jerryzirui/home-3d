@@ -18,10 +18,11 @@ import { clearLabels, roomRank, type LabelBox } from "../viewer/label-clear.ts";
 import type { DeviceMarker, FlowPiece, ScreenState, Theme, ViewerOptions } from "../viewer/viewer3d.ts";
 import type { ViewerSurface } from "../viewer-surface.ts";
 import type { StyleDef } from "../looks.ts";
+import { CABLE_PX, cableSize, type CableLine } from "../viewer/flow-style.ts";
 import { Gestures } from "./gestures.ts";
 import { SURROUND_PLAN_CSS, surroundPlanSvg } from "../surround-plan.ts";
 import type { Insets } from "../viewer/fit.ts";
-import { anchorSpots, rackDraw, rackOfPick, fitInside, roomFocusView, floorPictures, flowLines, planBounds, planItems, planMarkers, planOpenings, shownFloor, zoomView, type PlanOpening, type PlanView } from "./scene.ts";
+import { anchorSpots, rackDraw, rackOfPick, fitInside, roomFocusView, floorPictures, flowLines, planBounds, planItems, planMarkers, planOpenings, DROP_ROUND, shownFloor, zoomView, type PlanFlow, type PlanOpening, type PlanView } from "./scene.ts";
 
 type View = ReturnType<ViewerSurface["getView"]>;
 type Anchors = Parameters<ViewerSurface["setAnchors"]>[0];
@@ -30,6 +31,13 @@ type AnchorCallback = Parameters<ViewerSurface["setAnchorCallback"]>[0];
 let heatClips = 0;
 const pts = (list: readonly Vec2[]) => list.map((p) => `${p[0]},${p[1]}`).join(" ");
 const EMPTY_VIEW: StartView = { theta: -0.6, phi: 0.85, radius: 16, target: null };
+
+/** One layer of a cable of the power flow: the line round a feed's rim, that rim, its edge, or its colours with the light. */
+function powerPart(l: PlanFlow, part: string, size: number) {
+  const line = (cls: string, color = "", dash = "") => svg`<line class=${cls} style=${`--w:${(l.width * size).toFixed(1)}px;--round:${(l.round ?? 2).toFixed(2)}s;opacity:${((l.seen ?? 1) * (cls === "core" ? 0.6 : cls === "rest" ? 0.3 : 1)).toFixed(2)}${color ? `;stroke:${color}` : ""}`} stroke-dasharray=${dash || nothing} x1=${l.x1} y1=${l.z1} x2=${l.x2} y2=${l.z2} />`;
+  if (part === "core") return l.moving ? [...l.drops!.map((d) => line("core", d.color, l.drops!.length > 1 ? d.body : "")), ...l.drops!.map((d) => line("drop", d.color, d.dash))] : line("rest", l.color);
+  return (part === "edge" ? l.moving : l.feed && l.moving) ? line(part) : nothing;
+}
 
 export class Plan2dViewer implements ViewerSurface {
   readonly low: boolean;
@@ -247,6 +255,25 @@ export class Plan2dViewer implements ViewerSurface {
     this.draw();
   }
 
+  /** The power flow shows: the plan steps back behind its cables (#871). The plan draws them itself. */
+  setFlowQuiet(on: boolean): void {
+    this.content.classList.toggle("fp3d-p2d-quiet", on);
+    this.root.classList.toggle("fp3d-p2d-flowing", on);
+  }
+  attachFlowCables(): void {}
+  /** Where the cables run on the plan (px). */
+  flowLines(): CableLine[] {
+    const floor = this.floor();
+    const { k, tx, ty } = this.view;
+    if (!floor) return [];
+    return flowLines(this.flows, floor.id, this.lane).flatMap((l) => (l.drops && l.moving && (l.seen ?? 1) > 0.25 ? [{ x0: l.x1 * k + tx, y0: l.z1 * k + ty, x1: l.x2 * k + tx, y1: l.z2 * k + ty, half: (l.half ?? 0) * cableSize(k), main: !!l.main, feed: l.feed }] : []));
+  }
+  /** What a px beside a cable's way is (m), for the size the plan had when it was drawn. */
+  private lane = 0;
+  private laneNow(): number {
+    return cableSize(this.view.k) / this.view.k;
+  }
+
   setRoomTint(tint: Map<string, [number, number, number]> | null): void {
     this.roomTint = tint;
     this.draw();
@@ -404,8 +431,7 @@ export class Plan2dViewer implements ViewerSurface {
 
   private placeAnchors(): void {
     if (!this.anchorCb) return;
-    // a cable's end steps just below the device's pin (34 px) on the same point
-    anchorSpots(this.anchors, this.floor()?.id ?? null, this.view, 26).forEach((s, i) => this.anchorCb?.(i, s.x, s.y, s.on, 1));
+    anchorSpots(this.anchors.map((a) => (a.lane ? { ...a, p: [a.p[0] + a.lane[0] * this.lane, a.p[1], a.p[2] + a.lane[1] * this.lane] as [number, number, number] } : a)), this.floor()?.id ?? null, this.view).forEach((s, i) => this.anchorCb?.(i, s.x, s.y, s.on, 1));
   }
 
   /** What the plan is called for a screen reader (#195). */
@@ -558,6 +584,8 @@ export class Plan2dViewer implements ViewerSurface {
     this.layer.classList.toggle("fp3d-p2d-far", !pinsShown(v.k, this.pinCut));
     this.placeAnchors();
     this.clearNames();
+    // cables side by side keep their distance on the screen
+    if (this.flows.some((f) => f.oa) && Math.abs(this.laneNow() / (this.lane || 1) - 1) > 0.08) this.draw();
   }
 
   /** Room names that would sit on each other: the smaller room's hides until zooming in makes room (#263, #341). */
@@ -608,7 +636,9 @@ export class Plan2dViewer implements ViewerSurface {
     const walls = this.wallsOf(b, floor);
     const items = planItems(floor, this.furnitureTargets, this.devices, this.shades).filter((it) => !this.hiddenItems.has(it.f.id));
     const openings = planOpenings(floor, { exterior: b.settings.wall_exterior, interior: b.settings.wall_interior }, this.openingTargets, this.openingStates, walls);
-    const flows = flowLines(this.flows, floor.id);
+    this.lane = this.laneNow();
+    const size = cableSize(this.view.k);
+    const flows = flowLines(this.flows, floor.id, this.lane);
     const markers = planMarkers(this.devices, floor.id, this.roomId, this.roomAll);
     const cut = readPinZoom();
     if (cut !== this.pinCut) {
@@ -647,9 +677,9 @@ export class Plan2dViewer implements ViewerSurface {
           </g>`,
         )}</g>
         <g>${openings.map((o) => this.opening(o))}</g>
-        <g class="fp3d-p2d-flows">${flows.map(
+        <g class="fp3d-p2d-flows" style=${`--size:${size.toFixed(2)}`}>${flows.filter((l) => !l.drops).map(
           (l) => svg`<line class=${l.moving ? "fp3d-p2d-flow fp3d-p2d-flow-on" : "fp3d-p2d-flow"} style=${`stroke:${l.color};stroke-width:${Math.max(2, Math.min(7, 2.5 * l.width))}px`} x1=${l.x1} y1=${l.z1} x2=${l.x2} y2=${l.z2} />`,
-        )}</g>
+        )}${/* the edges lie under all the cables, or they show as rings at the bends; the feeds with their rims over the rest */ [flows.filter((l) => l.drops && !l.feed), flows.filter((l) => l.drops && l.feed)].map((list) => svg`<g class="fp3d-p2d-power">${["line", "rim", "edge", "core"].map((k) => list.map((l) => powerPart(l, k, size)))}</g>`)}</g>
       `,
       this.content,
     );
@@ -667,7 +697,7 @@ export class Plan2dViewer implements ViewerSurface {
           const glow = d.glow ? `--fp3d-glow:rgb(${d.glow.color.map((c) => Math.round(c * 255)).join(",")});` : "";
           const flash = (this.flashing.get(d.id) ?? 0) > now ? " fp3d-p2d-flash" : "";
           return html`<button
-            class=${`fp3d-dev fp3d-p2d-pin${d.active ? " fp3d-dev-on" : ""}${d.sense ? " fp3d-dev-sense" : ""}${d.unavailable ? " fp3d-dev-na" : ""}${d.health ? ` fp3d-dev-h-${d.health}` : ""}${mode}${flash}`}
+            class=${`fp3d-dev fp3d-p2d-pin${d.active ? " fp3d-dev-on" : ""}${d.sense ? " fp3d-dev-sense" : ""}${d.danger ? " fp3d-dev-danger" : ""}${d.unavailable ? " fp3d-dev-na" : ""}${d.health ? ` fp3d-dev-h-${d.health}` : ""}${mode}${flash}`}
             data-pick=${d.id}
             title=${d.name}
             aria-label=${`${d.name}: ${d.text}${d.healthText ? ` (${d.healthText})` : ""}`}
@@ -944,10 +974,19 @@ export const PLAN2D_CSS = `${SURROUND_PLAN_CSS}
 .fp3d-p2d-open-on path { stroke: var(--fp3d-danger, #ff6b8b); stroke-width: 3; stroke-dasharray: none; }
 .fp3d-p2d-open-covered.fp3d-p2d-open-window line:not(.fp3d-p2d-open-hit) { stroke-dasharray: 2 2; opacity: 0.7; }
 .fp3d-p2d-flows { pointer-events: none; }
+.fp3d-p2d-power line { stroke-linecap: round; stroke-width: var(--w); }
+.fp3d-p2d-power .line { stroke: #070d1a; stroke-width: calc(var(--w) + ${2 * (CABLE_PX.edge + CABLE_PX.rim + CABLE_PX.out)}px * var(--size)); }
+.fp3d-p2d-power .rim { stroke: #e6f2ff; stroke-width: calc(var(--w) + ${2 * (CABLE_PX.edge + CABLE_PX.rim)}px * var(--size)); }
+.fp3d-p2d-power .edge { stroke: #070d1a; stroke-width: calc(var(--w) + ${2 * CABLE_PX.edge}px * var(--size)); }
+.fp3d-p2d-power .core { stroke-linecap: butt; }
+.fp3d-p2d-power .core, .fp3d-p2d-power .drop { animation: fp3d-p2d-power var(--round) linear infinite; }
+@keyframes fp3d-p2d-power { to { stroke-dashoffset: -${DROP_ROUND}; } }
+.fp3d-p2d-flowing .fp3d-p2d-label { display: none; }
+.fp3d-p2d-quiet > :not(.fp3d-p2d-flows) { opacity: 0.45; transition: opacity 0.4s ease-out; }
 .fp3d-p2d-flow { stroke-linecap: round; opacity: 0.5; }
 .fp3d-p2d-flow-on { opacity: 0.95; stroke-dasharray: 2 9; animation: fp3d-p2d-run 0.9s linear infinite; }
 @keyframes fp3d-p2d-run { to { stroke-dashoffset: -11; } }
-@media (prefers-reduced-motion: reduce) { .fp3d-p2d-flow-on { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fp3d-p2d-flow-on, .fp3d-p2d-power line { animation: none; } }
 .fp3d-p2d-layer {
   position: absolute;
   inset: 0;
