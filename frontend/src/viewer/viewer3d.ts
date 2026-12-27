@@ -2562,8 +2562,8 @@ export class FloorplanViewer {
     // materials: drawn anew in full colour (#609)
     const light = style.base !== "neon" || natural;
     // only between neon and the light looks (day, blueprint, realistic all draw own colours in full), and only the
-    // floors with such items (#131); natural materials build every floor in their colours
-    const redraw = repaint || ((light !== this.lightLook || ownChanged) && !!this.building?.floors.some((f) => f.furniture.some(hasOwnColours)));
+    // floors with such items (#131); natural materials build every floor in their colours, Realistic its wood and fabric (#875)
+    const redraw = repaint || ownChanged || (light !== this.lightLook && !!this.building?.floors.some((f) => f.furniture.some(hasOwnColours)));
     this.lightLook = light;
     this.usePalette();
     if (redraw) this.rebuilds.request(true);

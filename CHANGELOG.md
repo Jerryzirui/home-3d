@@ -2,6 +2,13 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.2.0 (27 December 2026)
+
+The plan format is still 10.
+
+- **Realistic shows real materials (#875, #890):** tables, beds, cupboards and stairs are brown wood, sofas and bedding are blue-grey fabric, and painted furniture such as wardrobes and kitchen fronts is white. All of it was grey before. Colours that you gave an item yourself stay as they are, and the other styles do not change.
+- **The ring of every open ceiling lamp stands on its shade (#887):** 2.1.3 repaired the lamps from packs, this one the built-in lamps.
+
 ## Home 3D 2.1.3 (27 December 2026)
 
 The plan format is still 10.

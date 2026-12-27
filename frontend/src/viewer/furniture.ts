@@ -13,7 +13,7 @@ import { isLivePart, liveKey, partBind, pathTrack, type PartBind, type PathTrack
 import { rackLayout, rackMarks, readRackFrame, type RackLayout } from "../rack-frame.ts";
 import { rackContents, rackLedSpot } from "../rack.ts";
 import { COLOUR_ROLES, drawnColours, roleColour, type ColourRole, type RoleColours } from "../colour-roles.ts";
-import { ROLE_NATURAL, ROLE_NEON } from "../look-surface.ts";
+import { isRealRole, REAL_ROLES, ROLE_NATURAL, ROLE_NEON } from "../look-surface.ts";
 import { naturalPalette, palette, paletteKey, trueColouring, WALL_TINT } from "./palette.ts";
 import { materialId, roleMaterial, type RoleMaterials } from "../role-materials.ts";
 import { itemKind } from "../item-kind.ts";
@@ -567,12 +567,24 @@ export function furnitureLook(other = false): string {
   return `${lightLook !== other ? "light" : "dark"}${!other && trueColouring() ? "t" : ""}|${householdCountry()}${paletteKey()}`;
 }
 
+/** Drawn for Realistic now: true colours without the natural palette. */
+export const realRoles = (): boolean => lightLook && trueColouring() && !naturalPalette();
+
 /**
  * The theme's palette with an item's own role colours (#12): toned into the neon look like a waste bin (darker sides,
  * a lighter top), in full in the light looks. Roles without an override keep the theme's colour.
  */
 function paletteWith(colors: RoleColours | null | undefined): Palette {
   let out: Palette | null = null;
+  // Realistic: wood and fabric in their natural colours (#875), under the item's own ones
+  if (realRoles()) {
+    out = { ...THEME };
+    for (const role of REAL_ROLES) {
+      out[role] = ROLE_NATURAL[role];
+      const top = `${role}Top` as keyof Palette;
+      if (top in out) out[top] = ROLE_NATURAL[top];
+    }
+  }
   for (const role of COLOUR_ROLES) {
     const hex = roleColour(colors, role);
     if (!hex) continue;
@@ -651,7 +663,9 @@ function withColours<T>(buf: GeoBuffer, f: { type?: string; colors?: RoleColours
 /** The colours an item's own roles are drawn in now (paletteWith in Realistic and the natural styles), null for none. */
 function ownMark(colors: RoleColours | null): Set<number> | null {
   const hexes = COLOUR_ROLES.map((r) => roleColour(colors, r)).filter((h): h is string => !!h);
-  return hexes.length ? new Set(hexes.map((h) => parseInt(h.slice(1), 16))) : null;
+  const own = new Set(hexes.map((h) => parseInt(h.slice(1), 16)));
+  if (realRoles()) for (const role of REAL_ROLES) if (!roleColour(colors, role)) for (const k of [role, `${role}Top`] as (keyof Palette)[]) if (k in C) own.add(C[k]);
+  return own.size ? own : null;
 }
 
 /** Colour → material for a palette: each role's colour (and its top shade) takes the role's material. */
@@ -2482,7 +2496,7 @@ function packColor(value: string | undefined, top: boolean): number | null {
  * top: its colour's top shade); a part that follows a role with a colour takes that one.
  */
 function ownPart(p: PackPart, follow: string | null): boolean {
-  const own = (v: string | undefined) => !!v && (v.startsWith("#") || ((COLOUR_ROLES as readonly string[]).includes(v) && !!roleColour(OWN, v as ColourRole)));
+  const own = (v: string | undefined) => !!v && (v.startsWith("#") || ((COLOUR_ROLES as readonly string[]).includes(v) && (!!roleColour(OWN, v as ColourRole) || (realRoles() && isRealRole(v)))));
   return (!!follow || own(p.color)) && (!p.top || own(p.top));
 }
 

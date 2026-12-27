@@ -169,6 +169,8 @@ interface LampPlace {
   base: number;
   top: number | undefined;
   y: number;
+  /** The middle of what shines: its ring stands there. */
+  mid: number;
   lightY: number | undefined;
 }
 
@@ -6394,14 +6396,17 @@ export class Fp3dView3d extends LitElement {
       bollard: base + f.h + 0.25,
       garden: base + f.h + 0.25,
     }[model as "floor"];
-    return { model, roomId: room?.id ?? null, base, top, y, lightY: item ? (item.mount === "ceiling" ? base : base + f.h * 0.85) : undefined };
+    // where its ring stands while it is open: a hanging one's shade at the lower end, not its cord (#887)
+    const hangs = item ? item.mount === "ceiling" : ["ceiling", "downlight", "spot", "panel", "pendant", "fan"].includes(model);
+    const mid = hangs ? (item ? base : Math.max(0.4, H - f.h)) + Math.min(0.12, f.h / 2) : base + (model === "strip" && !f.upright ? 0 : f.h / 2);
+    return { model, roomId: room?.id ?? null, base, top, y, mid, lightY: item ? (item.mount === "ceiling" ? base : base + f.h * 0.85) : undefined };
   }
 
   /** A lamp: its 3D model glows with the linked light and is tapped directly. */
   private lampMarker(hass: HomeAssistant, floor: Building["floors"][number], f: Furniture, entity: string | null): DeviceMarker & { fromFurniture: boolean } {
     const st = entity ? hass.states[entity] : undefined;
     const at = this.placeOf(floor, f);
-    const { model, roomId, base, top, y, lightY } = (at.lamp ??= this.lampPlace(floor, f, !!at.hold));
+    const { model, roomId, base, top, y, mid, lightY } = (at.lamp ??= this.lampPlace(floor, f, !!at.hold));
     const item = packItem(f.type);
     return {
       // a lamp without a light keeps a key of its own (it is drawn, but not tappable)
@@ -6411,8 +6416,7 @@ export class Fp3dView3d extends LitElement {
       x: f.x,
       z: f.z,
       y,
-      // (a hanging one: its shade at the lower end, not its cord)
-      mid: item ? base + (item.mount === "ceiling" ? Math.min(0.12, f.h / 2) : f.h / 2) : undefined,
+      mid,
       icon: iconSvg("light"),
       name: f.name || (entity ? entityName(hass, entity) : furnitureName(hass, f.type)),
       text: st ? stateText(hass, st) : "",

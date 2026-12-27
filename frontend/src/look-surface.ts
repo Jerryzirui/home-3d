@@ -54,6 +54,15 @@ export const ROLE_NATURAL: typeof ROLE_NEON = {
   paint: 0x7f93ad,
 };
 
+/**
+ * The roles that Realistic draws in real colours (#875, #890): wood is wood, fabric is fabric, painted furniture is white. From the navy they are built
+ * with, its shader made a neutral grey. An item's own colour for the role stays over it.
+ */
+export const REAL_ROLES = ["wood", "fabric", "cushion", "white", "front", "body"] as const;
+
+/** Whether Realistic shows this role in its natural colour. */
+export const isRealRole = (role: string): role is (typeof REAL_ROLES)[number] => (REAL_ROLES as readonly string[]).includes(role);
+
 /** Hex "#rrggbb" to 0–1 channels (black for anything else). */
 const rgbOf = (h: string): [number, number, number] => {
   const n = parseInt(h.replace("#", ""), 16) || 0;
@@ -170,6 +179,7 @@ export function themedSurface(theme: Theme, c: [number, number, number]): [numbe
 export function roleInLook(role: string, look: Theme): string | null {
   const neon = (ROLE_NEON as Record<string, number>)[role];
   if (neon === undefined) return null;
+  if (look === "realistic" && isRealRole(role)) return `#${ROLE_NATURAL[role].toString(16).padStart(6, "0")}`;
   const c = themedSurface(look, [((neon >> 16) & 255) / 255, ((neon >> 8) & 255) / 255, (neon & 255) / 255]);
   return `#${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
 }

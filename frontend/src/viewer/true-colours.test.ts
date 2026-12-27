@@ -121,6 +121,8 @@ for (const look of ["realistic", "natural"] as const) {
         assert.ok(own.length > 10, `${type}: drawn in ${hex}`);
         const max = Math.max(...new Color(hex).toArray());
         assert.ok(own.every((v) => Math.max(...v) <= max * 1.3), `${type}: not lifted`);
+        // Realistic marks its real wood and fabric too (#875, below)
+        if (look === "realistic") continue;
         // the parts in the look's own colours stay as they were: unmarked
         assert.ok(vs.some((v) => !marked(v)), `${type}: its other parts follow the look`);
         // without colours of its own nothing is marked
@@ -182,4 +184,22 @@ test("a picture of an item has no marks in its colours, also beside a house in R
     assert.ok(Math.max(...buf.c) <= WALL_TINT - 0.5, String(Math.max(...buf.c)));
     assert.equal(trueColouring(), true, "the house goes on as before");
   });
+});
+
+/** A built-in item drawn: its vertex colours. */
+function drawPlain(type: string, colors: RoleColours | null = null): number[][] {
+  const buf = new GeoBuffer();
+  pushFurniture(buf, new LineBuffer(), new GeoBuffer(), { id: "f", type, x: 0, z: 0, rotation: 0, w: 1.8, d: 0.9, h: 0.8, variant: null, entity: null, power: null, colors } as unknown as Furniture);
+  return Array.from({ length: buf.c.length / 3 }, (_, i) => buf.c.slice(i * 3, i * 3 + 3));
+}
+
+test("Realistic shows wood and fabric in real colours, the other looks do not, and an item's own colour stays (#875)", () => {
+  inLook("realistic", () => {
+    assert.ok(inHue(drawPlain("sideboard"), "#a67a52").length > 10, "a sideboard of wood");
+    assert.ok(inHue(drawPlain("sofa"), "#8e97a5").length > 10, "a sofa of fabric");
+    const green = drawPlain("sideboard", { wood: "#2f6b45" });
+    assert.ok(inHue(green, "#2f6b45").length > 10);
+    assert.equal(inHue(green, "#a67a52").length, 0);
+  });
+  inLook("day", () => assert.equal(drawPlain("sideboard").filter(marked).length, 0));
 });

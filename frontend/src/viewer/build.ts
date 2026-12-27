@@ -18,7 +18,7 @@ import { clipConvex, isConvex } from "../geometry/area.ts";
 import { hull } from "../surroundings.ts";
 import { fitHead, headAbove, headAt, headCrossings, shapeHead } from "../geometry/window-shape.ts";
 import { holeInRoom, insetHole, mergeHoles } from "../geometry/holes.ts";
-import { currentShellDetail, furnitureLook, hasOwnColours, ownModels, pushFurniture, pushRackGear } from "./furniture.ts";
+import { currentShellDetail, furnitureLook, hasOwnColours, ownModels, pushFurniture, pushRackGear, realRoles } from "./furniture.ts";
 import { mountBase, packItem, packsVersion, type PackItem } from "../packs.ts";
 import { fitParts } from "../pack-scale.ts";
 import { pushOutdoor } from "./outdoor.ts";
@@ -863,6 +863,8 @@ export function* floorGeometrySteps(
   // only items in colours of their own draw differently in the neon and the light looks
   const lookOf = furnitureLook();
   const otherLook = furnitureLook(true);
+  // Realistic draws the wood and the fabric of every item in real colours (#875)
+  const plainLook = realRoles() ? "real" : "";
   // a floor modelled for the first picture of a home (run 6 speed): its pieces may come from an earlier load (stored)
   // and what it draws is collected to be kept for the next one
   const stored = storedPieces.get(floor.id);
@@ -891,7 +893,7 @@ export function* floorGeometrySteps(
     const ceiling = isStair(f.type) && base + f.h > floor.height + 0.05 ? floor.height : 0;
     const { hung, bucket } = hangs.get(item.id) ?? { hung: 0, bucket: -1 };
     const drawn = `|${hung},${bucket}|${base}|${JSON.stringify(f)}${slope}${ceiling ? `|^^${ceiling}` : ""}`;
-    const key = `${own ? lookOf : ""}${drawn}`;
+    const key = `${own ? lookOf : plainLook}${drawn}`;
     const sk = collect ? `${keptLook}|${key}|${packSignature(f.type)}` : "";
     const piece = had?.get(key) ?? stored?.pieces.get(sk);
     if (piece) {
