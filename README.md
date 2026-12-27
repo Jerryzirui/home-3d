@@ -69,7 +69,7 @@ Each screen can have its own style, and the style can follow the time of day. A 
 
 ## New in 2.1
 
-The power flow, a new furnished Sample Home, and tiles that switch the 3D view. **[See what changed](docs/releases/2.1.0.md)** · Repairs in [2.1.1](docs/releases/2.1.1.md) and [2.1.2](docs/releases/2.1.2.md)
+The power flow, a new furnished Sample Home, and tiles that switch the 3D view. **[See what changed](docs/releases/2.1.0.md)** · Repairs in [2.1.1](docs/releases/2.1.1.md), [2.1.2](docs/releases/2.1.2.md) and [2.1.3](docs/releases/2.1.3.md)
 
 ## New in 2.0
 

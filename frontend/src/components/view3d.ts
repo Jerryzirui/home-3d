@@ -6256,6 +6256,20 @@ export class Fp3dView3d extends LitElement {
     return `${translate(hass, power < 0 ? "energy_grid_export" : "energy_grid_import")} ${formatPower(hass, Math.abs(power))}`;
   }
 
+  /** The charger that this device is, for its sheet: its words as a line of their own. */
+  private chargerOf(id: string): SheetArgs["charger"] {
+    const hass = this.rawHass;
+    for (const f of this.building?.floors.flatMap((x) => x.furniture) ?? []) {
+      if (energyRole(f.type) !== "wallbox" || this.whereInput?.furnitureTargets.get(f.id) !== id) continue;
+      const power = this.furnitureLinks.get(f.id)?.power ?? null;
+      const status = f.status && f.status !== "none" ? f.status : null;
+      const watts = power ? readPower(hass?.states[power]) : null;
+      const text = hass ? this.wallboxText(hass, status, watts) : "";
+      return { text: text.charAt(0).toLocaleUpperCase(hass?.language) + text.slice(1), on: (watts ?? 0) > 50 || chargerStatus(String(hass?.states[status ?? ""]?.state ?? "")).charging, from: [status, power] };
+    }
+    return undefined;
+  }
+
   private wallboxText(hass: HomeAssistant, status: string | null, power: number | null): string {
     const st = status ? hass.states[status] : undefined;
     const raw = String(st?.state ?? "").toLowerCase();
@@ -6397,6 +6411,8 @@ export class Fp3dView3d extends LitElement {
       x: f.x,
       z: f.z,
       y,
+      // (a hanging one: its shade at the lower end, not its cord)
+      mid: item ? base + (item.mount === "ceiling" ? Math.min(0.12, f.h / 2) : f.h / 2) : undefined,
       icon: iconSvg("light"),
       name: f.name || (entity ? entityName(hass, entity) : furnitureName(hass, f.type)),
       text: st ? stateText(hass, st) : "",
@@ -8824,6 +8840,7 @@ export class Fp3dView3d extends LitElement {
       car: m.car,
       printer: info && { info, details: (hass) => this.printers!.details(hass, info) },
       pair: this.pairOf.get(m.entity),
+      charger: m.car ? undefined : this.chargerOf(m.entity),
     };
     return html`<fp3d-device-sheet
       .hass=${this.rawHass}

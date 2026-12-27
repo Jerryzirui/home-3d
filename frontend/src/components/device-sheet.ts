@@ -56,6 +56,8 @@ export interface SheetArgs {
   pulse?: boolean;
   /** The parking spot whose car this is. */
   car?: string;
+  /** A car charger: what it does now, in words ("Charging · 6.4 kW"), and the sensors those words come from. */
+  charger?: { text: string; on: boolean; from: readonly (string | null | undefined)[] };
   printer?: { info: PrinterCardInfo; details: (hass: HomeAssistant) => PrinterDetails };
   /** The left and the right speaker that it is one of (#830): the controls are for both. */
   pair?: { ids: readonly string[]; name: string | null };
@@ -734,8 +736,12 @@ export class Fp3dDeviceSheet extends LitElement {
         return [this.fan(st), this.powerButton(st.state === "on")];
       case "humidifier":
         return [this.humidifier(st), this.powerButton(st.state === "on")];
-      case "sensor":
+      case "sensor": {
+        // a charger says first what it does; its own figure (the energy of this charge) stands under it
+        const c = this.args.charger;
+        if (c?.text) return [html`${this.tile(c.text, c.from.includes(st.entity_id) ? null : this.reading(st), c.on)}${this.past()}`, nothing];
         return [html`${this.tile(this.reading(st), null, domain === "binary_sensor" && st.state === "on")}${this.past()}`, nothing];
+      }
       case "select":
         return [this.select(st), nothing];
       case "number":
@@ -793,7 +799,7 @@ export class Fp3dDeviceSheet extends LitElement {
     const kind = this.kind;
     const [control, main] = this.parts(kind, st);
     const icon = kind === "printer" ? PRINTER : kind === "car" ? CAR : (/^binary_sensor\./.test(entity) && readingIcon(st.attributes.device_class)) || iconPath(symbolOf(st));
-    const lit = kind === "printer" ? printer!.info.phase === "printing" : kind === "car" ? !!this.carNow()?.charging : isActive(st);
+    const lit = kind === "printer" ? printer!.info.phase === "printing" : kind === "car" ? !!this.carNow()?.charging : (this.args.charger?.on ?? isActive(st));
     return html`<section class="box k-${kind}" role="dialog" aria-label=${this.name} tabindex="-1" ${modalFocus()}>
       ${frameHead({ icon: svg(icon, 30), on: lit, name: this.name, line: this.line(kind, st), close: this.t("close"), onClose: () => this.close() })}
       <div class="body">${this._past ? this.past() : control}</div>

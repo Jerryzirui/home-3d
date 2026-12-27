@@ -2,6 +2,13 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.1.3 (27 December 2026)
+
+The plan format is still 10.
+
+- **A car charger's card says what the charger does:** "Charging · 6.4 kW" or "Plugged in" stands first, and the energy of this charge stands under it. Without a car it shows the charger's own words. Link a status sensor or a power sensor to the charger in the editor to get this; without them the card is as before.
+- **The ring of an open ceiling lamp stands on its shade (#887):** it hung a little below it.
+
 ## Home 3D 2.1.2 (27 December 2026)
 
 The plan format is still 10. Small repairs after 2.1.1.

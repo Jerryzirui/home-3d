@@ -274,3 +274,14 @@ test("a car that tells neither charge nor range shows what it is linked to, with
   // its charge is silent and the car is there: what it is linked to
   assert.match(at("on", [st("sensor.car", "unavailable")]).text(), /<b>On<\/b>/);
 });
+
+test("a car charger says first what it does, and the energy of this charge under it", () => {
+  const kwh = st("sensor.box_session", "12.4", { unit_of_measurement: "kWh", device_class: "energy" });
+  const { text } = sheet(kwh, { charger: { text: "Charging · 6.4 kW", on: true, from: ["sensor.box_status", "sensor.box_power"] } });
+  assert.match(text(), /class="tile on"><b>Charging · 6\.4 kW<\/b><span>12\.4 kWh<\/span>/);
+  // its power sensor is in the words already
+  const power = st("sensor.box_power", "6400", { unit_of_measurement: "W", device_class: "power" });
+  assert.match(sheet(power, { charger: { text: "Charging · 6.4 kW", on: true, from: ["sensor.box_power"] } }).text(), /<b>Charging · 6\.4 kW<\/b><\/div>/);
+  // nothing known of what it does: its figure, as before
+  assert.match(sheet(kwh, { charger: { text: "", on: false, from: [] } }).text(), /<b>12\.4 kWh<\/b>/);
+});
