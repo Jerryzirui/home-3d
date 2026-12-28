@@ -2295,6 +2295,7 @@ export class Floorplan3dPanel extends LitElement {
           .quality=${this._quality}
           ?showStats=${this._stats}
           @sheet-place=${this.onSheetPlace}
+          @looking=${(e: CustomEvent<boolean>) => void this.viewBar()?.toggleAttribute("looking", e.detail)}
           @heat-off=${this.onHeatOff}
           @room-tap=${this.onRoomTap}
           @room-menu=${() => {

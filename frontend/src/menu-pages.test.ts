@@ -273,6 +273,43 @@ test("beside a device's sheet the bar works at the first press: More, a room, th
   assert.equal(closed, 1, "and the sheet is gone");
 });
 
+test("the sheet stays until the click is there, so the button does not move away under the finger (#918)", async () => {
+  await rest();
+  const page = el("HOME-3D-PANEL");
+  let closed = 0;
+  const off = tapOutside(el("DIV", page) as never, () => (closed++, off(), quietTaps()));
+  const floor = el("BUTTON", page, "[data-goes]");
+  const send = (type: string) => onPress(ev(type, [floor, page]) as never);
+  send("pointerdown");
+  send("pointerup");
+  assert.equal(closed, 0, "nothing moves yet");
+  const click = ev("click", [floor, page]);
+  onPress(click as never);
+  assert.equal(closed, 1);
+  assert.ok(!click.stopped, "and the floor's button hears it");
+  let gone = 0;
+  const away = tapOutside(el("DIV", page) as never, () => (gone++, away()));
+  send("pointerdown");
+  send("pointercancel");
+  await new Promise((ok) => setTimeout(ok, 90));
+  assert.equal(gone, 1, "a press that ends without a click closes it too");
+});
+
+test("a quick press on a floor, away from the press that closed something, is meant (#918)", async () => {
+  await rest();
+  const page = el("HOME-3D-PANEL");
+  const off = tapOutside(el("DIV", page) as never, () => off());
+  assert.deepEqual(tap([el("BUTTON", page), page]), [], "it closes the sheet");
+  const floor = el("BUTTON", page, "[data-goes]");
+  const at = (x: number) => ["pointerdown", "pointerup", "click"].map((type) => ev(type, [floor, page], { clientX: x, clientY: 0 }));
+  const same = at(12);
+  for (const e of same) onPress(e as never);
+  assert.ok(same.every((e) => e.stopped), "the second tap of the same finger at the same place falls on nothing");
+  const away = at(300);
+  for (const e of away) onPress(e as never);
+  assert.ok(away.every((e) => !e.stopped), "the floor's button works at the first press");
+});
+
 test("a small window of the house takes the tap beside it once, however often the house is drawn", async () => {
   await rest();
   const page = el("HOME-3D-PANEL");

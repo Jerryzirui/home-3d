@@ -21,6 +21,10 @@ interface Shared {
   open: Entry[];
   /** The press that closed something, until its click is over. */
   press: { id: number; x: number; y: number; house: boolean; moved: boolean; within: boolean } | null;
+  /** What the press on a floor or a menu closes once its click is there: the page must not move under the finger (#918). */
+  goes?: Entry | null;
+  /** Where the last press that closed something was: a press far from it is another one (#918). */
+  last?: { x: number; y: number } | null;
   /** Clicks are taken away until then (ms, performance.now): a finger that was quick taps on nothing. */
   until: number;
   listening: boolean;
@@ -30,6 +34,8 @@ interface Shared {
 const TRAVEL = 10;
 /** So long after the press, nothing that comes up under the finger is pressed. */
 const QUIET_MS = 350;
+/** From here a quick press is no second tap of the same finger at the same place. */
+const APART = 40;
 /** So soon after the finger lifts its click comes. */
 const CLICK_MS = 60;
 /** What lies above, unless what is open is in it: a press there closes nothing. */
@@ -54,6 +60,11 @@ function around(el: Node | undefined): Node[] {
 }
 const matches = (n: EventTarget, sel: string): boolean => typeof (n as Element).matches === "function" && (n as Element).matches(sel);
 const stop = (e: Event): void => e.stopImmediatePropagation();
+function goes(s: Shared): void {
+  const entry = s.goes;
+  s.goes = null;
+  if (entry && s.open.includes(entry)) entry.close();
+}
 const now = (): number => performance.now();
 
 /** What happens to one event; exported for its test. */
@@ -63,7 +74,11 @@ export function onPress(e: Event): void {
   const type = e.type;
   if (type === "pointerdown") {
     s.press = null;
+    goes(s);
     const top = s.open[s.open.length - 1];
+    // a quick press on a floor or a menu, away from the one before, is meant (#918)
+    const apart = !!s.last && Math.hypot((e as PointerEvent).clientX - s.last.x, (e as PointerEvent).clientY - s.last.y) > APART;
+    if (apart && path.some((n) => matches(n, GOES))) s.until = 0;
     const quick = now() < s.until;
     if (!top && !quick) return;
     const inside = top ? insideOf(top) : [];
@@ -79,7 +94,8 @@ export function onPress(e: Event): void {
       if (page && !path.includes(page)) return top.close();
       if (!quick && path.some((n) => matches(n, GOES))) {
         s.until = 0;
-        return top.close();
+        s.goes = top;
+        return;
       }
     }
     const p = e as PointerEvent;
@@ -87,9 +103,20 @@ export function onPress(e: Event): void {
     s.press = { id: p.pointerId, x: p.clientX, y: p.clientY, house, moved: false, within };
     // inside, the pause is not made longer: who taps fast through the pages gets on
     if (!within) s.until = now() + QUIET_MS;
+    s.last = { x: p.clientX, y: p.clientY };
     if (!house) stop(e);
     if (!within) top?.close();
     return;
+  }
+  if (s.goes) {
+    // before the button hears its click; without a click (the finger went away) soon after it
+    if (type === "click") {
+      goes(s);
+      // closing asks for a pause (quietTaps): not from this click
+      s.until = 0;
+      return;
+    }
+    if (type === "pointerup" || type === "pointercancel") setTimeout(goes, CLICK_MS, s);
   }
   const press = s.press;
   if (type === "pointermove") {
@@ -163,6 +190,7 @@ export class OutsideTaps {
 export function quietTaps(ms = QUIET_MS): void {
   const s = shared();
   listen(s);
+  s.last = null;
   s.until = now() + ms;
 }
 (globalThis as Record<string, unknown>).__fp3dQuiet = quietTaps;

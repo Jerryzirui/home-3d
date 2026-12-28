@@ -1,5 +1,5 @@
-// A camera's live picture beside the mouse (#284): it opens while the pointer rests on a camera, takes no pointer events
-// and has nothing to press; one that stays by itself (`kept`) has a button that closes it. A tap on the camera opens its sheet (device-sheet.ts). A chunk of its own.
+// A camera's live picture (#284): it opens while the pointer rests on a camera and goes with the pointer (which may rest
+// on the picture too), or stays by itself (`kept`). Each has the button that closes it (#918). A tap on the camera opens its sheet (device-sheet.ts). A chunk of its own.
 
 import { css, html, LitElement, nothing } from "lit";
 import { defineElement } from "../define.ts";
@@ -21,7 +21,7 @@ export class Fp3dDevicePopup extends LitElement {
   declare entity: string;
   /** Tablet level: no blur. */
   declare low: boolean;
-  /** It does not go with the mouse: it has its own button to close it. */
+  /** It does not go with the mouse. */
   declare kept: boolean;
   private declare _tick: number;
   private declare _live: LiveCamera | null;
@@ -66,9 +66,7 @@ export class Fp3dDevicePopup extends LitElement {
     const still = stillUrl(st, this._tick);
     return html`${whole({ src: still, cls: "cam", live: this._live, inner: this._live ? html`<small>${translate(this.hass, "dp_cam_live")}</small>` : nothing })}
       <b>${entityName(this.hass, this.entity)}</b>
-      ${this.kept
-        ? html`<button title=${translate(this.hass, "close")} aria-label=${translate(this.hass, "close")} @click=${() => this.dispatchEvent(new CustomEvent("close"))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>`
-        : nothing}`;
+      <button title=${translate(this.hass, "close")} aria-label=${translate(this.hass, "close")} @click=${() => this.dispatchEvent(new CustomEvent("close"))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>`;
   }
 
   static styles = [
@@ -87,7 +85,6 @@ export class Fp3dDevicePopup extends LitElement {
         background: var(--fp3d-panel);
         color: var(--fp3d-text);
         box-shadow: var(--fp3d-shadow, 0 10px 30px rgba(0, 0, 0, 0.35));
-        pointer-events: none;
       }
       :host([low]) {
         backdrop-filter: none;
@@ -126,7 +123,6 @@ export class Fp3dDevicePopup extends LitElement {
         background: rgba(8, 12, 22, 0.72);
         color: #fff;
         cursor: pointer;
-        pointer-events: auto;
       }
       button:hover {
         background: rgba(8, 12, 22, 0.9);

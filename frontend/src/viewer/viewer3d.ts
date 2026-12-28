@@ -1563,7 +1563,10 @@ export class FloorplanViewer {
     this.applyTargets(!animate);
     this.applyHighlight();
     this.aimFocus();
-    if (floorId !== null) this.warmFocus();
+    if (floorId !== null) {
+      this.warmFocus();
+      this.holdForWarm();
+    }
     this.fit(animate ? 700 : 0);
   }
 
@@ -1917,6 +1920,28 @@ export class FloorplanViewer {
     void job.done.then(() => {
       if (this.focusWarm !== warm || this.disposed) return;
       warm.ready = true;
+      this.invalidate();
+    });
+  }
+
+  /** An opened floor waits for this job before its first frame (#918). */
+  private held: object | null = null;
+
+  /**
+   * A floor opens before its programs are there: its first frame would compile them all and stop the page for up to a
+   * second, so the last frame stays while the GPU compiles them and the buttons answer at once (#918).
+   */
+  private holdForWarm(): void {
+    const warm = this.focusWarm;
+    if (!warm || warm.ready || this.held === warm || !this.renderer.info.render.frame) return;
+    this.held = warm;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    void Promise.race([warm.job.done, new Promise<void>((done) => (timer = setTimeout(done, FLOOR_HOLD_MS)))]).then(() => {
+      clearTimeout(timer);
+      if (this.held !== warm) return;
+      this.held = null;
+      this.lastFrame = 0;
+      this.controls.restartFlight();
       this.invalidate();
     });
   }
@@ -5393,13 +5418,14 @@ export class FloorplanViewer {
     if (Math.abs(fv.appliedO - fv.o) < 1e-3) return;
     fv.appliedO = fv.o;
     const m = fv.materials;
-    const solid = fv.o > 0.999;
+    // the last steps of the fade are not seen, the walls behind the walls were (#918)
+    const solid = fv.o > 0.97;
     for (const mat of fadingOf(m)) {
       if (mat.transparent === solid) {
         mat.transparent = !solid;
-        mat.depthWrite = solid;
         mat.needsUpdate = true;
       }
+      mat.depthWrite = fv.o > 0.35;
       mat.opacity = fv.o;
     }
     m.pattern.opacity = fv.o;
@@ -7863,7 +7889,7 @@ export class FloorplanViewer {
     this.frame = 0;
     if (this.disposed || this.contextLost) return;
     // a new look's shaders still compile: the last frame stays (the next one is asked for when they are ready)
-    if (this.warming) return;
+    if (this.warming || this.held) return;
     // a new home with none of its floors built yet: nothing to draw (the first one built asks for a frame)
     if (!this.floors.length && this.pendingFloors.size) return;
     const dt = this.lastFrame ? Math.min(100, now - this.lastFrame) : 16;
@@ -7875,6 +7901,8 @@ export class FloorplanViewer {
     } else this.orbitLast = 0;
     const lensMoving = this.stepLens(now);
     const cameraMoving = this.controls.update(now) || lensMoving;
+    // the view moves under a mouse that rests: what it rested on may be gone from there (#918)
+    if (cameraMoving && this.hoverEntity && this.hoverSpot) this.onHover(...this.hoverSpot);
     const zoomMoving = this.stepZoom(dt);
     // this view's palette for whatever the frame models (several views on a page, #436)
     this.usePalette();
@@ -8987,6 +9015,9 @@ export function pushLampModel(
 
 /** Longest wait for shaders compiling in the background (#131): a frame is drawn after it anyway. */
 const COMPILE_WAIT_MS = 4000;
+
+/** Longest wait of an opened floor for its programs (#918): the frame after it compiles what is left. */
+const FLOOR_HOLD_MS = 1500;
 
 /** So long the first picture stands alone before the page's idle time goes to what an opened floor needs. */
 const AHEAD_WAIT_MS = 1500;

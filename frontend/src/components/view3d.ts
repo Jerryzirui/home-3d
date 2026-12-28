@@ -243,6 +243,10 @@ const RACK_SPARK_MS = 6 * 3600000;
 
 /** How long a detection pin stays after its sensor dropped back. */
 const DETECT_LINGER_MS = 120000;
+/** The preview of a camera waits so long for the mouse to come onto it, and stays away so long after its X (#918). */
+const POPUP_LEAVE_MS = 300;
+const POPUP_REST_MS = 1500;
+
 /** A cloud speaker says "idle" for a moment between two songs: so long its card waits for the next one. */
 const GRACE_MS = 15000;
 
@@ -2218,6 +2222,7 @@ export class Fp3dView3d extends LitElement {
     }
     // however the look through a camera ended, the view gets its own field of view back
     if (changed.has("_through") && !this._through && changed.get("_through")) v.endLook();
+    if (changed.has("_through") && !this._through !== !changed.get("_through")) this.dispatchEvent(new CustomEvent("looking", { detail: !!this._through }));
     // new packs, parked cars and the plan itself each rebuild the scene: handed over together (a home switch brings
     // all three), it is built once (#131)
     let startChanged = false;
@@ -8774,9 +8779,20 @@ export class Fp3dView3d extends LitElement {
 
   /** A camera's picture beside the mouse; `kept`: it stays until its own button closes it. */
   private openPopup(entity: string, x: number, y: number, kept = false): void {
+    // closed a moment ago, and the mouse is back on the camera below it: it does not come up again at once
+    if (!kept && performance.now() < this.popupRest) return;
     clearTimeout(this.popupTimer);
     need(loadDevicePopup);
     this._popup = { entity, x, y, hover: !kept };
+  }
+
+  /** No preview until then (ms, performance.now): the visitor has just closed one. */
+  private popupRest = 0;
+
+  /** The mouse left the camera: its preview goes, unless the mouse goes onto the preview itself (#918). */
+  private leavePopup(): void {
+    clearTimeout(this.popupTimer);
+    if (this._popup?.hover) this.popupTimer = setTimeout(() => this._popup?.hover && (this._popup = null), POPUP_LEAVE_MS);
   }
 
   /** A mouse over a camera's pin (#284): after a short moment its live picture floats beside it; leaving closes it (and the stream). */
@@ -8801,8 +8817,8 @@ export class Fp3dView3d extends LitElement {
     const camera = !!id && popupKind(id) === "camera" && !!this.hass?.states[id];
     // leaving a model (onto its pin too) closes only what the model opened: a pin's own preview stays
     if (this.modelHover) {
-      clearTimeout(this.popupTimer);
-      if (this._popup?.hover && this._popup.entity === this.modelHover) this._popup = null;
+      if (this._popup?.entity === this.modelHover) this.leavePopup();
+      else clearTimeout(this.popupTimer);
       this.modelHover = null;
     }
     if (!camera || !id) return;
@@ -8819,8 +8835,7 @@ export class Fp3dView3d extends LitElement {
     if (e.pointerType !== "mouse") return;
     const pin = (e.target as Element | null)?.closest?.(".fp3d-dev[data-entity]");
     if (!pin || pin.contains(e.relatedTarget as Node | null)) return;
-    clearTimeout(this.popupTimer);
-    if (this._popup?.hover) this._popup = null;
+    this.leavePopup();
   };
 
   private renderPopup() {
@@ -8828,7 +8843,7 @@ export class Fp3dView3d extends LitElement {
     if (!p || !this.hass || this.ro) return nothing;
     const stage = this.renderRoot.querySelector(".fp3d-stage") as HTMLElement | null;
     const pos = popupPosition(p.x, p.y, 320, 230, stage?.clientWidth ?? 800, stage?.clientHeight ?? 600);
-    return html`<fp3d-device-popup style="left:${pos.left}px;top:${pos.top}px" ?low=${this._low} ?kept=${!p.hover} .hass=${this.rawHass} .entity=${p.entity} @close=${() => (this._popup = null)}></fp3d-device-popup>`;
+    return html`<fp3d-device-popup style="left:${pos.left}px;top:${pos.top}px" ?low=${this._low} ?kept=${!p.hover} .hass=${this.rawHass} .entity=${p.entity} @pointerenter=${() => p.hover && clearTimeout(this.popupTimer)} @pointerleave=${() => this.leavePopup()} @close=${() => ((this._popup = null), (this.popupRest = performance.now() + POPUP_REST_MS))}></fp3d-device-popup>`;
   }
 
   whereIs(id: string): Where | null {
@@ -11195,6 +11210,10 @@ export class Fp3dView3d extends LitElement {
         margin: 0;
       }
       /* a phone: the camera's name has the line for itself */
+      /* a phone: below the home's state, not through it */
+      .fp3d-phone-stage .fp3d-through {
+        padding-top: calc(82px + var(--fp3d-safe-t, env(safe-area-inset-top, 0px)));
+      }
       .fp3d-phone-stage .fp3d-through-name {
         flex-direction: column;
         gap: 2px;
@@ -11218,6 +11237,7 @@ export class Fp3dView3d extends LitElement {
       /* wide and flat: the picture fills the stage, the line lies on it */
       @container fp3d (orientation: landscape) {
         .fp3d-through {
+          padding-top: 8px;
           justify-content: flex-end;
         }
         .fp3d-through-pic {

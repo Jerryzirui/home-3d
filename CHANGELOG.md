@@ -2,6 +2,13 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.4.1 (28 December 2026)
+
+The plan format is still 10. Your plan opens as it is.
+
+- **A floor opens at the first press (#918):** in the first ten seconds after the page opened, the first press on a floor stopped the page for up to a second. The button now answers at once, and the picture follows. A quick press on a floor just after a window closed counts too, and so does a press beside an open side window: it closes the window and opens the floor. At night the walls of the new floor are solid from the start.
+- **Every camera picture has an X (#918):** the preview that opens when the mouse rests on a camera or a doorbell had none. You can also move the mouse onto the picture now. It closes when the mouse leaves, or when the view moves away under it.
+
 ## Home 3D 2.4.0 (28 December 2026)
 
 The plan format is still 10. Your plan opens as it is.

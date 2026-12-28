@@ -439,6 +439,7 @@ export class Fp3dViewBar extends LitElement {
       this.watchOutside();
     }
     if (changed.has("_floors")) {
+      this.toggleAttribute("floors-open", this._floors);
       this.backLayers.syncAll([["floors", this._floors, () => this.showFloors(false)]]);
       this.beside?.();
       this.beside = this._floors ? tapOutside(() => [...this.renderRoot.querySelectorAll(".lift")], () => this.showFloors(false)) : null;
@@ -760,6 +761,10 @@ export class Fp3dViewBar extends LitElement {
         --hover: color-mix(in srgb, var(--fp3d-text) 9%, transparent);
         --soft: color-mix(in srgb, var(--fp3d-text) 8%, transparent);
       }
+      /* the open list of floors lies over a camera's small picture (#918) */
+      :host([floors-open]) {
+        z-index: 31;
+      }
       button {
         font: inherit;
         color: inherit;
@@ -835,8 +840,15 @@ export class Fp3dViewBar extends LitElement {
         box-sizing: border-box;
       }
       /* a device's sheet or the styles are open (panel.ts) */
-      :host([under-sheet]) :is(.lift, fp3d-home-tiles) {
+      :host([under-sheet]) :is(.lift, fp3d-home-tiles),
+      :host([looking]) .lift {
         display: none;
+      }
+      @media (max-width: 380px) {
+        /* no room for the tiles below a camera's line */
+        :host([looking]) fp3d-home-tiles {
+          display: none;
+        }
       }
       /* each floor a button of its own, no box around them (#840) */
       .lift button {

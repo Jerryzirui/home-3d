@@ -428,6 +428,11 @@ export class OrbitControls {
     this.events.change();
   }
 
+  /** The view stood still for a moment (an opened floor's programs, #918): the flight begins now, not halfway. */
+  restartFlight(): void {
+    if (this.flight) this.flight.start = performance.now();
+  }
+
   /** Where the view is headed: the end of a running flight, else where it stands. */
   get goal(): OrbitView {
     const v = this.flight?.to ?? this.view;
