@@ -496,7 +496,7 @@ export class Fp3dViewMore extends LitElement {
       case "change":
         return of(t("home_change_house"), this.change());
       case "lights":
-        return of(t("home_lights_on"), lightsPage({ hass, building: b!, t, lit: this.lit, seen: this.seen, guarded: this.guarded, undo: this.undo, go: (r) => this.run("room", `${r.floorId}|${r.roomId}`) }));
+        return of(t("home_lights"), lightsPage({ hass, building: b!, t, lit: this.lit, seen: this.seen, guarded: this.guarded, undo: this.undo, go: (r) => this.run("room", `${r.floorId}|${r.roomId}`) }));
       case "night": {
         if (!b) break;
         const plan = nightPlan(hass, b, this.input, this.guarded);

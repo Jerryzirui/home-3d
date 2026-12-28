@@ -446,7 +446,9 @@ test("the clock shows from the start and stays; a place chosen on this device is
   delete g.localStorage;
 });
 
-test("a floor and a room are one tap; the open room again opens its menu, and then shuts it (#803)", () => {
+test("a floor and a room are one tap; on a phone the open room again opens its menu, and then shuts it (#803)", (t) => {
+  g.matchMedia = () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined });
+  t.after(() => delete g.matchMedia);
   const p = panel();
   const [ground, first] = p.data.building.floors;
   const room = ground.rooms[0].id;

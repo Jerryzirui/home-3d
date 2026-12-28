@@ -30,6 +30,7 @@ import { PHONE_MEDIA, SHORT_MEDIA } from "../phone.ts";
 import { controls, tokens } from "../styles.ts";
 import { besideSheet, placeParts, type PlaceInput } from "../view-places.ts";
 import { confirmEntities, runButton } from "../devices.ts";
+import { withRoomAsks } from "../room-asks.ts";
 import { callServiceSafe } from "../failure.ts";
 import { usedRooms, usedRoomsSoon } from "../room-rows.ts";
 import { roomTiles, type RoomTile } from "../room-tiles.ts";
@@ -628,7 +629,7 @@ export class Fp3dViewBar extends LitElement {
     const b = this.building;
     if (!b || !this.hass) return new Set();
     if (this.guardedMemo?.b !== b || this.guardedMemo.entities !== this.hass.entities) this.guardedMemo = { b, entities: this.hass.entities, ids: confirmEntities(this.hass, b.floors, b.settings?.roof?.windows) };
-    return this.guardedMemo.ids;
+    return withRoomAsks(this.guardedMemo.ids, this.hass, b);
   }
 
   private sheetOf(info: BarInfo | undefined, input: NowInput | null, s: HomeState, rooms: RoomTile[], lit: LitRoom[], warn: ReadonlySet<string>) {

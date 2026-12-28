@@ -14,6 +14,8 @@ import { formatNumber, type I18nKey } from "../../i18n.ts";
 import { bounds, centroid, labelPoint, FLOOR_MATERIALS, isLamp, splitAliases, FURNITURE_SIZE, isAxisRect, spotGrid, step, type Direction, inZone, polygonArea, uid, type Building, type Floor, type Furniture, type FurnitureType, type Room, type Vec2 } from "../../model.ts";
 import { FLOOR_HEAT_KINDS, floorHeatSource, roomLiveSensors, type LiveKind } from "../../room-effects.ts";
 import { askConfirm } from "../../ask.ts";
+import { ASK_WHEN } from "../../room-asks.ts";
+import type { LightsAsk } from "../../model.ts";
 import { cornerLoss, removeCorner } from "../../geometry/room-corners.ts";
 import { type ResizeNote, round, patchItem, numberish } from "./helpers.ts";
 import { pointKeys } from "./points.ts";
@@ -26,7 +28,7 @@ import { iso } from "../../text-direction.ts";
  * What ties a room to Home Assistant or to its own spot: a duplicate leaves these with the original (#186), else two
  * rooms claim one area (and its voice names, chosen sensors, entity lists, start view and module links).
  */
-const ROOM_LINKS = ["aliases", "climate", "live", "floor_heating", "start_view", "panel", "hidden", "no_state", "mods"] as const satisfies readonly (keyof Room)[];
+const ROOM_LINKS = ["aliases", "climate", "live", "floor_heating", "start_view", "panel", "hidden", "no_state", "lights_ask", "mods"] as const satisfies readonly (keyof Room)[];
 
 /** RoomsPart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
 export class RoomsPart {
@@ -735,7 +737,7 @@ export class RoomsPart {
   /** More options of a room (#416): other names, hide from the room list and the start view, each with its "i". */
   renderRoomMore(this: Fp3dEditor, room: Room) {
     const admin = this.isEditor;
-    const summary = [(room.aliases ?? []).join(", "), room.hide_in_picker ? this.t("room_hidden_short") : "", room.start_view ? this.t("room_start_view_set") : ""].filter(Boolean);
+    const summary = [(room.aliases ?? []).join(", "), room.hide_in_picker ? this.t("room_hidden_short") : "", room.start_view ? this.t("room_start_view_set") : "", room.lights_ask ? this.t("room_ask") : ""].filter(Boolean);
     return this.sideFold("room-more", "", false, this.t("fold_more"), summary.join(" · ") || this.t("room_more_none"), summary.length, () => html`<div class="fp3d-form">
         ${this.withInfo(
           html`<label class="fp3d-field"
@@ -758,8 +760,46 @@ export class RoomsPart {
           "room_start_view_hint",
           this.t("room_start_view"),
         )}
+        ${this.renderRoomAsk(room)}
         ${room.start_view ? html`<button class="fp3d-btn fp3d-wide" ?disabled=${!admin} @click=${() => this.updateRoom({ start_view: null })}>${this.t("room_start_view_reset")}</button>` : nothing}
       </div>`);
+  }
+
+  /** "Ask before the lights switch" (#901): which way, and when (a rule, as for an item's card). */
+  renderRoomAsk(this: Fp3dEditor, room: Room) {
+    const ask = room.lights_ask ?? null;
+    const set = (next: LightsAsk | null) => this.updateRoom({ lights_ask: next });
+    const label = this.t("room_ask");
+    return html`${this.withInfo(
+        html`<label class="fp3d-field"
+          >${label}
+          <select ?disabled=${!this.isEditor} @change=${(e: Event) => {
+            const when = (e.target as HTMLSelectElement).value as LightsAsk["when"] | "";
+            set(when ? { ...ask, when } : null);
+          }}>
+            <option value="" ?selected=${!ask}>${this.t("room_ask_never")}</option>
+            ${ASK_WHEN.map((w) => html`<option value=${w} ?selected=${ask?.when === w}>${this.t(`room_ask_${w}`)}</option>`)}
+          </select></label
+        >`,
+        "room_ask_hint",
+        label,
+      )}
+      ${ask
+        ? html`<div class="fp3d-wide fp3d-rules">
+            ${this.renderRules((m) =>
+              m.renderRuleBlock(this, {
+                id: `room:${room.id}:ask`,
+                title: this.t("room_ask_when"),
+                rule: ask.rule,
+                self: null,
+                selfPick: false,
+                say: "room_ask_says",
+                none: this.t("room_ask_always"),
+                set: (rule) => set({ when: ask.when, ...(rule && { rule }) }),
+              }),
+            )}
+          </div>`
+        : nothing}`;
   }
 
   /** Adds the furniture of a room package (lamps link to the room's lights automatically). */

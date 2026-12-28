@@ -13,6 +13,7 @@ import { itemShown, setIntervalPart } from "../../show-when.ts";
 import { entityName } from "../../devices.ts";
 import { copyRule, copiedRule, ruleNeedsSelf } from "../../rule-clip.ts";
 import { uses12Hours } from "../../time-format.ts";
+import type { I18nKey } from "../../i18n.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { once } from "../../lazy-part.ts";
 import { intlLocales, MARK, presetOf, presetRule, ruleWords, SUN, whenPresetOf, whenPresetRule, whenWords, type Preset, type WhenPreset, type Words } from "./rule-words.ts";
@@ -44,6 +45,8 @@ export interface RuleBlock {
   set: (rule: ShowRule | null) => void;
   /** A line in the open rule that says what it does here (the icon rule: it replaces Automatic, Hide still wins). */
   note?: string;
+  /** The sentence of a rule that decides something else than what shows ("Asks {list}", #901): no "hidden now", no copies. */
+  say?: I18nKey;
   /** What happens with no rule, in words (default: it shows as usual). */
   none?: string;
 }
@@ -114,8 +117,8 @@ function withCondition(rule: ShowRule, i: number, c: RuleCondition | null): Show
 export function renderRuleBlock(host: Fp3dEditor, b: RuleBlock) {
   const off = !host.isEditor;
   const rule = b.rule?.conditions?.length ? b.rule : null;
-  const hidden = !!rule && !!host.hass && !ruleShows(rule, b.self, host.hass.states, new Date());
-  const sentence = ruleWords(rule, words(host), b.none ?? host.t("rules_s_none"));
+  const hidden = !b.say && !!rule && !!host.hass && !ruleShows(rule, b.self, host.hass.states, new Date());
+  const sentence = ruleWords(rule, words(host), b.none ?? host.t("rules_s_none"), b.say);
   return ruleRow(host, b.id, b.tag, b.title, sentence, !!rule, hidden, () => renderOpen(host, b, rule, off));
 }
 
@@ -161,7 +164,7 @@ function renderOpen(host: Fp3dEditor, b: RuleBlock, rule: ShowRule | null, off: 
     ...(sun || p === "dark" ? ([["dark", host.t("rules_p_dark")]] as [Preset, string][]) : []),
     ["custom", host.t("rules_p_custom")],
   ];
-  const clip = copiedRule();
+  const clip = b.say ? null : copiedRule();
   return html`<div class="fp3d-rule-body">
     ${b.note ? html`<p class="fp3d-sub">${b.note}</p>` : nothing}
     <div class="fp3d-rule-choices" role="group" aria-label=${b.tag ?? b.title}>
@@ -173,7 +176,7 @@ function renderOpen(host: Fp3dEditor, b: RuleBlock, rule: ShowRule | null, off: 
     ${off
       ? nothing
       : html`<div class="fp3d-rule-tools">
-          ${rule
+          ${rule && !b.say
             ? html`<button class="fp3d-rule-link" @click=${() => {
                 copyRule(rule);
                 host.requestUpdate();

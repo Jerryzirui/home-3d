@@ -768,7 +768,7 @@ export class Fp3dDeviceSheet extends LitElement {
     else if (isUnavailable(st)) parts.push(soft(this.t("state_unavailable")));
     else if (kind === "climate") {
       const h = heatOf(st, tempUnit(this.hass));
-      parts.push(h.now !== null ? this.t("ds_temp_now", { temp: this.degrees(h.now) }) : null, h.action === "heating" ? this.t("ds_warming") : h.action === "cooling" ? this.t("ds_cooling") : null);
+      parts.push(h.now !== null ? this.t("ds_temp_now", { temp: this.degrees(h.now) }) : null, !h.on ? null : h.action === "heating" ? this.t("ds_warming") : h.action === "cooling" ? this.t("ds_cooling") : null);
     } else if (kind === "vacuum") {
       const n = vacuumRun(this.hass, st).battery;
       parts.push(soft(this.vacuumWord(st.state)), n === null ? null : n >= 100 ? this.t("ds_battery_full") : this.t("ds_battery", { n }));

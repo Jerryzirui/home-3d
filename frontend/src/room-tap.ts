@@ -1,5 +1,6 @@
 // What a tap does to the open room (#803), for the panel and the dashboard card, in 3D and on the flat plan: one tap
-// opens a room (the camera goes there), also from the whole house, a second one its menu, a tap beside every room closes it
+// opens a room (the camera goes there), also from the whole house; where there is width for it (a tablet, an open foldable, a
+// computer) its menu opens with it (#900), on a phone a second tap opens that, a tap beside every room closes it
 // (its menu first) and shows what was there before: the floor, or the whole house. From the whole house a roof or an outer wall opens its
 // floor. A double tap goes straight to the menu. Nothing here waits: the first tap acts at once and the second one goes on
 // from it.
@@ -42,6 +43,8 @@ export interface TapHost {
   floors: boolean;
   /** A garden or terrace that acts as a room: from inside the house it counts as outside. */
   outdoor(roomId: string): boolean;
+  /** Wide enough for the picture and the menu side by side: a room that is chosen opens with its menu (#900). */
+  wide?: boolean;
 }
 
 /** The room closes: back to what was there before it. */
@@ -80,13 +83,13 @@ export function roomTapped(at: RoomPlace, e: RoomTap, host: TapHost): RoomPlace 
     if (other || !e.roomId || (host.outdoor(e.roomId) && !host.outdoor(at.roomId))) return at.menu ? { ...at, menu: false } : closed;
   }
   // from the whole house: the room at once with its floor (its roof or outer wall: the floor alone)
-  if (other) return e.roomId ? roomOpened(at, e.floorId, e.roomId, !!e.double) : { floorId: e.floorId, roomId: null, menu: false };
-  return e.roomId ? roomOpened(at, at.floorId, e.roomId, !!e.double) : at;
+  if (other) return e.roomId ? roomOpened(at, e.floorId, e.roomId, !!e.double || !!host.wide) : { floorId: e.floorId, roomId: null, menu: false };
+  return e.roomId ? roomOpened(at, at.floorId, e.roomId, !!e.double || !!host.wide) : at;
 }
 
-/** The room's name pressed (its chip in the bar, its name under the picture): into the room, then its menu open or shut. */
-export const roomNamed = (at: RoomPlace, floorId: string | null, roomId: string): RoomPlace =>
-  at.roomId === roomId ? { ...at, menu: !at.menu } : roomOpened(at, floorId, roomId);
+/** The room's name pressed (its chip in the bar, its name under the picture): into the room, then its menu open or shut (`wide`: at once, as with a tap). */
+export const roomNamed = (at: RoomPlace, floorId: string | null, roomId: string, wide = false): RoomPlace =>
+  at.roomId === roomId ? { ...at, menu: !at.menu } : roomOpened(at, floorId, roomId, wide);
 
 /** How long after a tap its `click` can still come. */
 const CLICK_MS = 500;

@@ -44,6 +44,12 @@ export interface PanelLayout {
   groups?: string[];
 }
 
+/** A room that asks before its lights switch (#901): on, off or both, and only while the rule is met (none: always). */
+export interface LightsAsk {
+  when: "on" | "off" | "both";
+  rule?: ShowRule | null;
+}
+
 export interface Room {
   /** An outdoor area acting as a room (made by outdoorZones, never stored among the rooms). */
   outdoor?: boolean;
@@ -53,6 +59,8 @@ export interface Room {
   live?: RoomLive | null;
   /** Underfloor heating (#664): "auto" = the room's thermostat says when it heats, else the entity that does (null or missing: none). */
   floor_heating?: string | null;
+  /** Its lights ask before they switch (#901; null or missing: they do not). */
+  lights_ask?: LightsAsk | null;
   id: string;
   name: string;
   /** Further names the voice answers to ("Stube", "Lounge"). */

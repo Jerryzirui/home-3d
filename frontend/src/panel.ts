@@ -51,8 +51,9 @@ import type { CustomStyle } from "./looks.ts";
 import type { StylePlan } from "./looks.ts";
 import { keepInRoom, snapToWall } from "./geometry/snap.ts";
 import { furnitureName } from "./furniture-names.ts";
-import { confirmEntities, defaultHeight, entityName, kindOf } from "./devices.ts";
+import { defaultHeight, entityName, kindOf } from "./devices.ts";
 import { HouseLeft, roomClosed, roomNamed, roomOpened, roomTapped, type RoomPlace, type RoomTap } from "./room-tap.ts";
+import { asksFirst } from "./room-asks.ts";
 import { canLift, startFloorOf, zonesOf, type LampMount } from "./model.ts";
 import { itemKind } from "./item-kind.ts";
 import { mountBase } from "./packs.ts";
@@ -886,7 +887,7 @@ export class Floorplan3dPanel extends LitElement {
     const d = e.detail;
     // a phone, the whole house in sight, and the finger on the empty sky: the rows over the house go, or come back (#813)
     if (d.tap && !d.double && !d.roomId && !this._roomId && (floors.length < 2 || (!d.floorId && !this._floorId)) && onPhone()) return this.setClean(!this._clean);
-    this.place = roomTapped(this.houseLeft.place(this.place, e.detail), e.detail, { floors: floors.length > 1, outdoor: (id) => !floors.some((f) => f.rooms.some((r) => r.id === id)) });
+    this.place = roomTapped(this.houseLeft.place(this.place, e.detail), e.detail, { floors: floors.length > 1, outdoor: (id) => !floors.some((f) => f.rooms.some((r) => r.id === id)), wide: !onPhone() });
   }
 
   private setClean(on: boolean): void {
@@ -1537,7 +1538,7 @@ export class Floorplan3dPanel extends LitElement {
       this._roomId = null;
     } else if (what === "room") {
       const [floorId, roomId] = value!.split("|") as [string, string];
-      this.place = roomNamed(this.place, (this.data.building?.floors.length ?? 0) > 1 ? floorId : this._floorId, roomId);
+      this.place = roomNamed(this.place, (this.data.building?.floors.length ?? 0) > 1 ? floorId : this._floorId, roomId, !onPhone());
       if (this._menuRoom) void this.focusRoomPanel();
     } else if (what === "plan2d") this.setPlan2d(value === "1");
     else if (what === "look") {
@@ -2324,7 +2325,7 @@ export class Floorplan3dPanel extends LitElement {
               .room=${b.floors.flatMap((f) => zonesOf(f)).find((r) => r.id === this._roomId) ?? null}
               .floor=${b.floors.find((f) => zonesOf(f).some((r) => r.id === this._roomId)) ?? null}
               .building=${b}
-              .confirmEntities=${confirmEntities(this.hass, b.floors, b.settings.roof?.windows)}
+              .confirmEntities=${asksFirst(this.hass!, b)}
               .sheets=${this._roomId ? (this.view3d()?.roomSheets(this._roomId) ?? null) : null}
               @sheet-open=${(e: CustomEvent<{ id: string }>) => this._roomId && this.view3d()?.openRoomSheet(this._roomId, e.detail.id)}
               .tvs=${this.roomTvs}

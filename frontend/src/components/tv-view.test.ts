@@ -194,7 +194,15 @@ test("power: one press while the TV wakes up, a double click too, and it says so
     await el.onPower();
     assert.deepEqual(calls, ["media_player turn_on media_player.den"]);
     let html = text(el.render());
-    assert.ok(html.includes("aria-label=Turning on …") && html.includes("aria-busy=true") && html.includes("turning on …"));
+    assert.ok(html.includes("aria-label=Turn off") && html.includes("aria-busy=true") && html.includes("turning on …"));
+    // on its way, a later press is the way back (#899)
+    mock.timers.tick(1000);
+    await el.onPower();
+    again();
+    assert.deepEqual(calls.splice(1), ["media_player turn_off media_player.den"]);
+    assert.equal(el.tv.turning, "off");
+    mock.timers.tick(1000);
+    await el.onPower();
     again(hass(states("on")));
     html = text(el.render());
     assert.ok(html.includes("aria-label=Turn off") && html.includes("aria-busy=false"));

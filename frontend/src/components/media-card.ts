@@ -106,7 +106,8 @@ export function mediaCard(o: MediaCardOptions) {
   const st = hass.states[now.id];
   const state = heard(now.id, tv?.state ?? now.state);
   const way = tv ? tv.turning : turning(now.id);
-  const act = o.locked ? null : (way ?? (tv ? tvAct(tv, state) : mainAct(st && { ...st, state }, now.tv)));
+  // on its way, the button is the way back (#899)
+  const act: MediaAct | null = o.locked ? null : way ? (way === "on" ? "off" : "on") : (tv ? tvAct(tv, state) : mainAct(st && { ...st, state }, now.tv));
   const word = t(way ? TURNING[way] : stateKey(state));
   // a TV that shows something needs no word for it
   const line = way ? word : tv?.on && tv.home ? t("tv_key_home") : now.title && !/^(off|standby|unavailable)$/.test(state) ? (state === "playing" || state === "on" ? now.title : `${word} · ${now.title}`) : word;
@@ -114,15 +115,14 @@ export function mediaCard(o: MediaCardOptions) {
   // the card that a tap on a TV brought has the picture large (#843)
   const large = !!tv?.on && !!now.asked && !!picture && !broken.has(picture);
   const live = state === "playing" || state === "buffering";
-  const button = act ? (way ? word : t(ACT_KEYS[act])) : "";
+  const button = act ? t(ACT_KEYS[act]) : "";
   // the button acts once, by the lifted finger or by the click: while something plays the view draws all the time, and
   // some tablets then drop the click (#400)
   const once = (e: Event) => {
     const el = e.currentTarget as HTMLElement;
     if (Date.now() - Number(el.dataset.acted ?? 0) < 700) return;
     el.dataset.acted = String(Date.now());
-    // on its way: a second press would undo the first
-    if (act && !way) pressMain(o, act);
+    if (act) pressMain(o, act);
   };
   return html`<svg class="fp3d-holo-link" data-holo=${o.index} hidden aria-hidden="true"><line x1="0" y1="0" x2="0" y2="0" /><circle cx="0" cy="0" r="3" /></svg>
     <div class="fp3d-holo fp3d-mc ${now.asked ? "fp3d-mc-asked" : ""} ${o.plain ? "fp3d-holo-plain" : ""}" data-holo=${o.index} hidden role="group" aria-label=${name}>
@@ -135,7 +135,6 @@ export function mediaCard(o: MediaCardOptions) {
             aria-label=${button}
             title=${button}
             aria-busy=${!!way}
-            aria-disabled=${way ? "true" : nothing}
             @pointerdown=${(e: PointerEvent) => ((e.currentTarget as HTMLElement).dataset.pressed = String(e.pointerId))}
             @pointerup=${(e: PointerEvent) => {
               const el = e.currentTarget as HTMLElement;
@@ -250,7 +249,6 @@ export const mediaCss = css`
     color: var(--fp3d-accent-text);
   }
   .fp3d-mc-main[aria-busy="true"] {
-    cursor: default;
     animation: mc-wait 1.2s ease-in-out infinite alternate;
   }
   @keyframes mc-wait {

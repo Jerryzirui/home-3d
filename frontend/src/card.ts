@@ -4,7 +4,9 @@ import { HEAT_COLOR_MODES, heatModesOffered } from "./heat-modes.ts";
 import { defineElement } from "./define.ts";
 import { zonesOf, type Building } from "./model.ts";
 import { HouseLeft, roomClosed, roomOpened, roomTapped, type RoomPlace, type RoomTap } from "./room-tap.ts";
-import { confirmEntities, haNavigate } from "./devices.ts";
+import { asksFirst } from "./room-asks.ts";
+import { PHONE_MAX_PX } from "./phone.ts";
+import { haNavigate } from "./devices.ts";
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { uiIcon } from "./ui-icons.ts";
 import { BuildingController, type PlanChange } from "./building-controller.ts";
@@ -768,6 +770,7 @@ export class Floorplan3dCard extends LitElement {
                 this.place = roomTapped(this.houseLeft.place(this.place, e.detail), e.detail, {
                   floors: this.canSwitch && (b?.floors.length ?? 0) > 1,
                   outdoor: (id) => !b?.floors.some((f) => f.rooms.some((r) => r.id === id)),
+                  wide: this.offsetWidth > PHONE_MAX_PX,
                 });
               }}
               @floor-tap=${(e: CustomEvent<{ floorId: string | null }>) => {
@@ -794,7 +797,7 @@ export class Floorplan3dCard extends LitElement {
               .room=${b.floors.flatMap((f) => zonesOf(f)).find((r) => r.id === this._roomId) ?? null}
               .floor=${b.floors.find((f) => zonesOf(f).some((r) => r.id === this._roomId)) ?? null}
               .building=${b}
-              .confirmEntities=${confirmEntities(this.hass, b.floors, b.settings.roof?.windows)}
+              .confirmEntities=${asksFirst(this.hass!, b)}
               .sheets=${this._roomId ? (this.view3d()?.roomSheets(this._roomId) ?? null) : null}
               @sheet-open=${(e: CustomEvent<{ id: string }>) => this._roomId && this.view3d()?.openRoomSheet(this._roomId, e.detail.id)}
               .tvs=${this.roomTvs}

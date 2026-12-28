@@ -100,12 +100,12 @@ export function conditionWords(c: RuleCondition, w: Words): string {
 }
 
 /** The whole rule as one sentence; no rule: `none` (the item's usual behaviour in words). Long rules end in "+2 more". */
-export function ruleWords(rule: ShowRule | null | undefined, w: Words, none: string): string {
+export function ruleWords(rule: ShowRule | null | undefined, w: Words, none: string, say: I18nKey = "rules_s_show"): string {
   const cs = rule?.conditions ?? [];
   if (!cs.length) return none;
   const shown = cs.slice(0, cs.length > 3 ? 2 : 3).map((c) => conditionWords(c, w));
   if (shown.length < cs.length) shown.push(w.t("rules_c_more", { n: cs.length - shown.length }));
-  return w.t("rules_s_show", { list: w.list(shown, rule!.match === "any") });
+  return w.t(say, { list: w.list(shown, rule!.match === "any") });
 }
 
 // The Object row (#547): the item's "When it shows" rule (`show_when`, #15, #338) in the same sentence form. Only what

@@ -7,7 +7,8 @@
 //   "tv", "hoover"    words people use, for each language in the texts (find_w_*), small typing errors forgiven
 // Pure code: components/search-results.ts draws the rows and switches.
 
-import { confirmEntities, furnitureEntities, isActive, isUnavailable, kindOf, openingEntities, openingState, openingOpen, type DeviceKind } from "./devices.ts";
+import { asksFirst } from "./room-asks.ts";
+import { furnitureEntities, isActive, isUnavailable, kindOf, openingEntities, openingState, openingOpen, type DeviceKind } from "./devices.ts";
 import { fuzzyEquals } from "./fuzzy.ts";
 import { translate, type I18nKey } from "./i18n.ts";
 import { maySwitch } from "./may-switch.ts";
@@ -253,7 +254,7 @@ export function searchAnswers(hass: HomeAssistant, b: Building, query: string, l
   const t = (k: I18nKey, v?: Record<string, string | number>) => translate(hass, k, v);
   const words = (key: I18nKey) => translate(hass, key).split(",").flatMap(split);
   const lit = litRooms(hass, b);
-  const guarded = confirmEntities(hass, b.floors, b.settings.roof?.windows);
+  const guarded = asksFirst(hass, b);
   /** What asks first or must stay on (a server, a freezer) has no switch here: its sheet asks. */
   const free = (id: string) => maySwitch(hass, id, guarded, planName(b, id)) === "free";
   const rows: Answer[] = [];

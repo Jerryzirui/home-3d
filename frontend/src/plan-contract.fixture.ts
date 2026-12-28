@@ -39,6 +39,28 @@ export const PLAN_CONTRACT = {
             "motion": "text"
           },
           "floor_heating": "text",
+          "lights_ask": {
+            "when": "both",
+            "rule": {
+              "match": "all",
+              "conditions": [
+                {
+                  "type": "state",
+                  "entity": "sensor.text",
+                  "when": "above",
+                  "state": "text",
+                  "value": 50.0,
+                  "unavailable": "hide"
+                },
+                {
+                  "type": "time",
+                  "start": "09:00",
+                  "end": "18:00",
+                  "days": [0, 4]
+                }
+              ]
+            }
+          },
           "id": "text",
           "name": "text",
           "aliases": [

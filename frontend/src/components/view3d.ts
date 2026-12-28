@@ -266,6 +266,7 @@ import { furnitureName } from "../furniture-names.ts";
 import { PREFS_EVENT } from "../change-note.ts";
 import { getPref, setPref, setPrefQuietly } from "../device-prefs.ts";
 import { cleanName, cleanNames, planName } from "../names.ts";
+import { withRoomAsks } from "../room-asks.ts";
 import { cardRests, cardWhen, readCardChoice, type CardWhen } from "../card-rests.ts";
 import type { RackDraw, RackElevation } from "../rack-elevation.ts";
 import type { RoomTv } from "./room-panel.ts";
@@ -821,6 +822,10 @@ export class Fp3dView3d extends LitElement {
   private sunPathCache: SunPath | null = null;
   /** Entities that ask before a tap switches them. */
   private confirmSet = new Set<string>();
+  /** What asks at this moment: the marked devices, and the lights of a room that asks now (#901). */
+  private get asks(): ReadonlySet<string> {
+    return this.hass && this.building ? withRoomAsks(this.confirmSet, this.hass, this.building) : this.confirmSet;
+  }
   /** History rows of the trail's sensors (fetched while the trail is shown, again every minute). */
   private trailRows: Record<string, HistoryRow[]> = {};
   private trailTimer: ReturnType<typeof setInterval> | undefined;
@@ -4156,7 +4161,7 @@ export class Fp3dView3d extends LitElement {
   }
 
   private tvArgs() {
-    return { hass: this.hass, building: this.building, links: this.furnitureLinks, asks: this.confirmSet, locked: this.locked, past: this.ro, now: this.now() };
+    return { hass: this.hass, building: this.building, links: this.furnitureLinks, asks: this.asks, locked: this.locked, past: this.ro, now: this.now() };
   }
 
   /** The zoom view (#541): the card near full screen, drawn by the 3D view's own card code inside a lazy frame (card-zoom.ts). */
@@ -8964,7 +8969,7 @@ export class Fp3dView3d extends LitElement {
     if (!this.deviceActions) return owner;
     return withDeviceActions(owner, this.deviceActions, entityId, {
       viewOnly: this.viewOnly,
-      asks: this.confirmSet,
+      asks: this.asks,
       question: (id) => translate(this.hass, "confirm_switch", { name: entityName(this.hass, id) }),
     });
   }
@@ -9009,7 +9014,7 @@ export class Fp3dView3d extends LitElement {
 
   /** Whether a device may be switched from an icon (may-switch.ts), with the name the plan gives it. */
   private may(id: string): MaySwitch {
-    return maySwitch(this.hass, id, this.confirmSet, planName(this.building, id));
+    return maySwitch(this.hass, id, this.asks, planName(this.building, id));
   }
 
   /** Asks first for devices marked so ("ask before switching"). */

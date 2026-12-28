@@ -69,13 +69,15 @@ def test_the_sample_names_its_styles_by_theme() -> None:
 def test_every_pack_item_in_the_sample_comes_from_a_bundled_pack() -> None:
     """No household's own items: the sample renders the same on every install.
 
-    What a built-in kit made (the staircase, #869) has no pack: the plan carries its recipe, and its id is one that no
-    household gives an item of its own, whose recipe would take its place.
+    What a built-in kit made (the staircase, #869) and the 3D printer (a copy of the one in Makers, #894) have no pack:
+    the plan carries their recipes, and their ids are ones that no household gives an item of its own, whose recipe
+    would take their place.
     """
     building = _sample()
     bundled = {f"pack:{p['id']}:{i['id']}" for p in load_bundled() for i in p["items"]}
-    kits = {"pack:household.custom:sample_home_stairs"}
-    assert all(building["recipes"][t]["recipe"]["kit"]["id"] == "stairs" for t in kits)
+    stairs, printer = (f"pack:household.custom:sample_home_{i}" for i in ("stairs", "3d_printer"))
+    kits = {stairs, printer}
+    assert building["recipes"][stairs]["recipe"]["kit"]["id"] == "stairs"
     assert used_pack_types(building) - bundled == kits
     assert set(building["recipes"]) - kits <= bundled
 

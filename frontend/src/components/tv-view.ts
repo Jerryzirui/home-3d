@@ -76,11 +76,20 @@ async function send(hass: HomeAssistant, call: Call): Promise<boolean> {
   }
 }
 
+/** Two presses closer together than this are one double click. */
+const DOUBLE_MS = 700;
+const lastPower = new Map<string, number>();
+/** On, or on its way there: the next press turns it off. */
+const isOn = (tv: Pick<TvInfo, "on" | "turning">): boolean => (tv.turning ? tv.turning === "on" : tv.on);
+
 /** Turns the TV on or off, asking first where it is marked so. It says that it is on its way until the TV has done it (tv-remote.ts). */
 async function power(hass: HomeAssistant, tv: TvInfo): Promise<void> {
-  // a second press meanwhile, or a double click, would undo the first
-  if (!tv.power || tv.turning) return;
-  if (tv.ask && !(await askConfirm(translate(hass, "ds_ask", { verb: translate(hass, tv.on ? "tv_off" : "tv_on"), name: tv.name }), { ok: translate(hass, tv.on ? "tv_off" : "tv_on"), cancel: translate(hass, "cancel") }))) return;
+  if (!tv.power) return;
+  // the second half of a double click would undo the first; a later press while it turns is the way back (#899)
+  if (Date.now() - (lastPower.get(tv.name) ?? 0) < DOUBLE_MS) return;
+  lastPower.set(tv.name, Date.now());
+  const verb = translate(hass, isOn(tv) ? "tv_off" : "tv_on");
+  if (tv.ask && !(await askConfirm(translate(hass, "ds_ask", { verb, name: tv.name }), { ok: verb, cancel: translate(hass, "cancel") }))) return;
   const failed = tv.pressed();
   if (!(await send(hass, tv.power))) failed();
 }
@@ -370,8 +379,8 @@ export class Fp3dTvView extends LitElement {
   private powerButton() {
     if (!this.tv.power || this.locked) return nothing;
     const { on, turning } = this.tv;
-    const label = this.t(turning ? TURNING[turning] : on ? "tv_off" : "tv_on");
-    return html`<button class="power big ${on || turning ? "" : "strong"}" aria-label=${label} aria-busy=${!!turning} aria-disabled=${turning ? "true" : nothing} @click=${() => void this.onPower()}>${icon(POWER)}${label}</button>`;
+    const label = this.t(isOn(this.tv) ? "tv_off" : "tv_on");
+    return html`<button class="power big ${on || turning ? "" : "strong"}" aria-label=${label} aria-busy=${!!turning} @click=${() => void this.onPower()}>${icon(POWER)}${label}</button>`;
   }
 
   /** The picture that is on show; null: there is none, or nothing is on it. */

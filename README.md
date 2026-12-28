@@ -67,14 +67,6 @@ Each screen can have its own style, and the style can follow the time of day. A 
 |:---:|:---:|
 | ![The editor with the plan on the left and the 3D house beside it](docs/images/readme-editor.jpg) | ![The kitchen and the dining table at eye height on a walk](docs/images/readme-walk.jpg) |
 
-## New in 2.2
-
-The Realistic style shows real materials: brown wood, soft fabric, white painted furniture. **[See what changed](docs/releases/2.2.0.md)**
-
-## New in 2.1
-
-The power flow, a new furnished Sample Home, and tiles that switch the 3D view. **[See what changed](docs/releases/2.1.0.md)** · Repairs in [2.1.1](docs/releases/2.1.1.md), [2.1.2](docs/releases/2.1.2.md) and [2.1.3](docs/releases/2.1.3.md)
-
 ## New in 2.0
 
 The largest release so far. The house is calmer, and everything on it is closer to your finger.
@@ -87,7 +79,7 @@ The largest release so far. The house is calmer, and everything on it is closer 
 - **Undo for settings too**, and up to 100 restore points.
 - **A smaller start:** styles, languages and furniture packs are added with one tap.
 
-**[See 2.0 in pictures](docs/releases/2.0.0.md)** · [What moved, if you update](docs/releases/2.0.0.md#if-you-update) · [Every change](CHANGELOG.md)
+**[See 2.0 in pictures](docs/releases/2.0.0.md)** · [What moved, if you update](docs/releases/2.0.0.md#if-you-update) · [All releases since then](https://github.com/amluto-solutions/home-3d/releases) · [Every change](CHANGELOG.md)
 
 ## Install
 

@@ -127,6 +127,12 @@ _HEX_COLOR = vol.All(str, vol.Match(r"^#[0-9a-fA-F]{6}$"))
 # (and no PLAN_VERSION bump) for optional keys an older release keeps as they are
 _SURFACE = vol.Any(None, vol.All(str, vol.Length(max=16)))
 
+
+def _rule(value: Any) -> Any:
+    """A rule as for an item's icon or card (SHOW_RULE_SCHEMA stands further down)."""
+    return SHOW_RULE_SCHEMA(value)
+
+
 ROOM_SCHEMA = vol.Schema(
     {
         # room climate read from chosen sensors (None = automatic, "none" = no value)
@@ -149,6 +155,18 @@ ROOM_SCHEMA = vol.Schema(
         # underfloor heating (#664): the floor glows as it heats; "auto" = the room's thermostat, else the entity that
         # says so (None or missing = no floor heating)
         vol.Optional("floor_heating"): vol.Any(None, vol.All(str, vol.Length(max=255))),
+        # its lights ask before they go on, off or both (#901), while the rule is met (None or missing = always).
+        # An open word and open keys: an older Home 3D reads such a plan and only does not ask, so no new plan version
+        vol.Optional("lights_ask"): vol.Any(
+            None,
+            vol.Schema(
+                {
+                    vol.Required("when"): vol.All(str, vol.Length(min=1, max=20)),
+                    vol.Optional("rule"): vol.Any(None, _rule),
+                },
+                extra=vol.ALLOW_EXTRA,
+            ),
+        ),
         vol.Required("id"): _ID,
         vol.Required("name"): _NAME,
         # further names the voice answers to

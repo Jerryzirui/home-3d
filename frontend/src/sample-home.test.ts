@@ -82,7 +82,7 @@ test("the Sample Home is the demo house of the website, made from one source (#8
   assert.equal(readFileSync(SAMPLE, "utf8"), JSON.stringify(made[SAMPLE_FILE]()), "the Sample Home is not what tools/demo-scene.mjs makes: run `node tools/demo-scene.mjs`");
   const [site, app] = [made["demo/scene.json"](), made[SAMPLE_FILE]()];
   // all that each may have of its own: the website's areas, and no holiday greeting in its picture; the app's empty keys,
-  // and its TVs, speakers and car, whose cards come with a tap only
+  // and its TVs, speakers, printer and car, whose cards come with a tap only
   assert.equal((site.settings as { easter_eggs?: boolean }).easter_eggs, false);
   delete (site.settings as { easter_eggs?: boolean }).easter_eggs;
   // the page brings a style of its own, the app's plan names two (theme-styles.test.ts)
@@ -94,8 +94,8 @@ test("the Sample Home is the demo house of the website, made from one source (#8
     for (const r of f.rooms) r.area_id = null;
     for (const i of f.furniture) i.variant ??= null;
   }
-  const quiet = app.floors.flatMap((f) => f.furniture).filter((i) => i.car || i.entity?.startsWith("media_player."));
-  assert.equal(quiet.length, 5);
+  const quiet = app.floors.flatMap((f) => f.furniture).filter((i) => i.car || i.type.endsWith("_3d_printer") || i.entity?.startsWith("media_player."));
+  assert.equal(quiet.length, 8);
   for (const i of quiet) {
     for (const state of ["playing", "on", "off"]) assert.equal(ruleShows(i.show_rules?.card, i.entity!, { [i.entity!]: { state } as never }, new Date()), false, i.id);
     delete i.show_rules;

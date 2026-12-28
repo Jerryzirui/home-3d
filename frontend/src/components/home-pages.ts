@@ -1,6 +1,9 @@
-// Three pages of the first screen (#813), drawn inside view-more.ts: the lights that are on, the favourites and "Good night".
+// Three pages of the first screen (#813), drawn inside view-more.ts: the lights of every room, the favourites and "Good night".
 
 import { css, html, nothing, type TemplateResult } from "lit";
+import { repeat } from "lit/directives/repeat.js";
+import { askConfirm } from "../ask.ts";
+import { confirmGroup } from "../confirm-group.ts";
 import { tileFacts, tileView, type TileDeed } from "../home-tiles.ts";
 import { favouriteRefs } from "../own-buttons.ts";
 import type { NightPlan } from "../home-night.ts";
@@ -16,12 +19,25 @@ import { ICON, icon } from "./view-icons.ts";
 
 type T = (key: I18nKey, vars?: Record<string, string | number>) => string;
 
-/** Every room that had a light on since the page opened, so that a row (and its "Undo") stays where it is. */
+/** The lights room by room: first those with a light on since the page opened, so that a row (and its "Undo") stays where
+ *  it is, then the dark ones, which can be lit from here (#895). */
 export function lightsPage(o: { hass: HomeAssistant; building: Building; t: T; lit: readonly LitRoom[]; seen: Set<string>; guarded: ReadonlySet<string>; undo: UndoSpot; go: (room: LitRoom) => void }): TemplateResult {
   for (const r of o.lit) if (r.on.length) o.seen.add(r.roomId);
-  const rows = o.lit.filter((r) => o.seen.has(r.roomId)).sort((p, q) => q.lights.length - p.lights.length);
+  const rows = o.lit.filter((r) => r.lights.length).sort((p, q) => Number(o.seen.has(q.roomId)) - Number(o.seen.has(p.roomId)) || q.lights.length - p.lights.length);
   const free = (ids: readonly string[]) => ids.filter((id) => !o.guarded.has(id));
   const all = free(rows.flatMap((r) => r.on));
+  const name = (id: string, room?: string) => cleanName(o.hass, id, { room, plan: o.building });
+  /** One room's lights: what asks first is asked for here, with its name. */
+  const flip = async (r: LitRoom, ids: string[], to: "on" | "off") => {
+    const ok = await confirmGroup(ids, o.guarded, (id) => name(id), (names) => askConfirm(o.t("confirm_switch", { name: names }), { ok: o.t("action_confirm_ok"), cancel: o.t("cancel") }));
+    if (ok) o.undo.switch(o.hass, r.roomId, ids, to);
+  };
+  const roomAct = (r: LitRoom) => {
+    if (o.undo.at === r.roomId) return html`<button class="act undo" @click=${() => o.undo.undo()}>${o.t("undo")}</button>`;
+    const to = r.on.length ? "off" : "on";
+    const word = o.t(r.on.length ? "do_off" : "do_on");
+    return html`<button class="act ${to === "on" ? "quiet" : ""}" aria-label="${r.name}: ${word}" @click=${() => void flip(r, r.on.length ? r.on : r.lights, to)}>${word}</button>`;
+  };
   const act = (at: string, ids: string[], label: string, cls: string) =>
     o.undo.at === at
       ? html`<button class="act undo ${cls}" @click=${() => o.undo.undo()}>${o.t("undo")}</button>`
@@ -30,10 +46,10 @@ export function lightsPage(o: { hass: HomeAssistant; building: Building; t: T; l
         : nothing;
   if (!rows.length) return html`<p class="empty">${o.t("home_all_off")}</p>`;
   return html`<div class="cards">
-      ${rows.map((r) => {
-        const names = r.on.slice(0, 3).map((id) => cleanName(o.hass, id, { room: r.name, plan: o.building }));
+      ${repeat(rows, (r) => r.roomId, (r) => {
+        const names = r.on.slice(0, 3).map((id) => name(id, r.name));
         const detail = r.on.length ? [...new Set(names)].join(", ") + (r.on.length > 3 ? ` +${r.on.length - 3}` : "") : o.t("home_all_off");
-        return html`<div class="card"><button class="main" @click=${() => o.go(r)}><b>${r.name}</b><small>${detail}</small></button>${act(r.roomId, free(r.on), `${r.name}: ${o.t("do_off")}`, "")}</div>`;
+        return html`<div class="card"><button class="main" @click=${() => o.go(r)}><b>${r.name}</b><small>${detail}</small></button>${roomAct(r)}</div>`;
       })}
     </div>
     ${rows.length > 1 ? html`<div class="foot">${act("sheet-all", all, o.t("home_all_lights_off"), "big")}</div>` : nothing}`;
@@ -202,6 +218,14 @@ export const pagesCss = css`
     bottom: 0;
     padding-top: 6px;
     background: var(--fp3d-chrome-solid);
+  }
+  /* the list goes on behind the edge of the window: nothing of it shows below the button */
+  .foot::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 14px;
+    background: inherit;
   }
   .tick {
     flex: none;

@@ -59,7 +59,22 @@ const { Fp3dView3d } = (await import("./components/view3d.ts")) as unknown as { 
 const tap = (p: any, roomId: string) => p.onRoomTap(new CustomEvent("room-tap", { detail: { floorId: "f1", roomId, tap: true } }));
 const update = (p: any, prev: Record<string, unknown>) => p.willUpdate(new Map(Object.entries(prev)));
 
-test("one tap opens a room, a second one its menu; its X keeps the room, a tap beside it closes the room (#354, #803)", () => {
+/** A phone's screen; the menu of a room then takes the picture's place, so it waits for a second tap (#900). */
+const phone = () => (g.matchMedia = () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
+
+test("where there is width for it, a room opens with its menu; the same room again shuts it, a tap beside the menu too (#900)", () => {
+  const p = panel("f1");
+  tap(p, "f1r");
+  assert.deepEqual([p._roomId, p.roomPanelShown], ["f1r", true]);
+  tap(p, null as never);
+  assert.deepEqual([p._roomId, p.roomPanelShown], ["f1r", false]);
+  tap(p, null as never);
+  assert.equal(p._roomId, null);
+});
+
+test("on a phone one tap opens a room, a second one its menu; its X keeps the room, a tap beside it closes the room (#354, #803)", (t) => {
+  phone();
+  t.after(() => delete g.matchMedia);
   const p = panel("f1");
   tap(p, "f1r");
   assert.deepEqual([p._roomId, p.roomPanelShown], ["f1r", false]);
@@ -79,7 +94,9 @@ test("one tap opens a room, a second one its menu; its X keeps the room, a tap b
   assert.deepEqual([p._roomId, p.roomPanelShown, p._floorId], [null, false, "f1"]);
 });
 
-test("a room that closes forgets its menu; Back closes the menu first, then the room (#803)", () => {
+test("a room that closes forgets its menu; Back closes the menu first, then the room (#803)", (t) => {
+  phone();
+  t.after(() => delete g.matchMedia);
   const p = panel("f1");
   tap(p, "f1r");
   tap(p, "f1r");

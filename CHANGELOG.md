@@ -2,6 +2,17 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.3.0 (28 December 2026)
+
+The plan format is still 10. Your plan opens as it is.
+
+- **Lights can ask before they switch (#901):** a room can ask first when its lights go on, go off or both. It is off until you set it, in the editor under the room's "More options". A rule can limit it: at night, on weekdays, or while somebody is at home. The question comes from the 3D view, the lists, the tiles and the search alike.
+- **A room opens with its panel on a wide screen (#900):** one click on a room, on a computer, a tablet or an open foldable, takes you there and opens its panel. A phone still needs a second tap, so the picture stays free.
+- **"Lights" lists every room (#895):** the page showed only the lamps that were on, so by day it was empty. Dark rooms now have an "On" button.
+- **A TV can be turned back at once (#899):** after "Turn on" the button was blocked until the TV answered. It now turns the TV off again, and the other way round. The same for speakers.
+- **No "warming" when the heating is off (#898):** a thermostat that you turned off said "warming" until its next report.
+- **The front rooms of the Sample Home (#894):** the upper floor has a teenager's room with a games TV, a 3D printer and a lava lamp, and a landing with an aquarium and an air purifier.
+
 ## Home 3D 2.2.0 (27 December 2026)
 
 The plan format is still 10.
