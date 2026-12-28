@@ -121,8 +121,24 @@ export interface Room {
    * #635). Only an outer wall shows it; the room's own side keeps its wall colour.
    */
   facades?: (string | null)[] | null;
+  /** Tiles on the room's side of each wall (aligned with the points, null = none, #923). */
+  wall_tiles?: (WallTiles | null)[] | null;
   /** What a module keeps for this room (a speaker for the announcements …), by the module's id. */
   mods?: ModuleData | null;
+}
+
+/** The tiles on one wall of a room (#923), shown in their colours where wall colours show. */
+export interface WallTiles {
+  /** How high they reach above the floor in m (null or missing = the whole wall). */
+  height?: number | null;
+  /** How high above the floor they begin in m (null or missing = at the floor): a splashback over a worktop. */
+  from?: number | null;
+  /** One tile's width and height in m. */
+  w: number;
+  h: number;
+  /** The colours of the tiles and of the joints between them ("#rrggbb"). */
+  color: string;
+  grout: string;
 }
 
 export type OpeningType = "door" | "window" | "garage";
@@ -163,6 +179,16 @@ export interface Opening {
   shape?: "slope_left" | "slope_right" | "peak" | null;
   /** Shaped windows: height of the low side(s) above the sill in m; 0 = a triangle, null = half the height. */
   shape_low?: number | null;
+  /** The colour of its frame ("#rrggbb"); null or missing = the house's `frame_color` (#923). */
+  frame_color?: string | null;
+  /** The colour of a door's or garage door's leaf ("#rrggbb"); null or missing = the house's `door_color` inside, else the style's (#923). */
+  leaf_color?: string | null;
+  /** Another colour for the leaf's side away from the opening's room: outside, for an outer door (null = as `leaf_color`). */
+  leaf_color_out?: string | null;
+  /** Glass doors: small panes in each leaf, [columns, rows] (null = one pane, #923). */
+  panes?: [number, number] | null;
+  /** Glass doors: height of the solid part at the bottom of each leaf in m (null = the glass starts at its rail). */
+  panel_height?: number | null;
   /** One sidelight: on the hinge side instead of opposite the hinge. */
   sidelight_hinge?: boolean;
   /** Width of the sidelight(s) in m (null = automatic); with two, `sidelight_width2` is the right one (seen from the room). */
@@ -1069,6 +1095,10 @@ export interface EffectSettings {
 export interface BuildingSettings {
   /** The outside of the house in the Homely styles and Realistic ("#rrggbb", null = like the walls, #437). */
   facade_color?: string | null;
+  /** The frames of all windows and doors ("#rrggbb", null = the style's own, #923); an opening's own `frame_color` wins. */
+  frame_color?: string | null;
+  /** The leaves of all doors inside the house ("#rrggbb", null = the style's own, #923); a door's own `leaf_color` wins. */
+  door_color?: string | null;
   /**
    * The house's style plan (#440, from NeonPlan 3D 3.1, MIT): the styles a screen set to "house" shows by day, in the
    * evening and at night, switched by the sun or by the clock (`style_*_at`, "HH:MM"). A helper entity (an input_select
@@ -2622,6 +2652,12 @@ export type OpeningStyle = (typeof DOOR_STYLES)[number] | (typeof WINDOW_STYLES)
 /** The styles an opening of this type can have. */
 export function openingStyles(type: OpeningType): readonly OpeningStyle[] {
   return type === "door" ? DOOR_STYLES : type === "garage" ? GARAGE_STYLES : WINDOW_STYLES;
+}
+
+/** The panes of a leaf, columns by rows: as many as it says (#923), else `plain` each way (a glass door 1, glazing bars 2). */
+export function panesOf(o: Pick<Opening, "panes">, plain = 1): [number, number] {
+  const n = (v: number | undefined) => Math.min(12, Math.max(1, Math.round(v ?? plain) || 1));
+  return [n(o.panes?.[0]), n(o.panes?.[1])];
 }
 
 /** The style an opening is drawn with: its own, or the automatic one for its wall. */

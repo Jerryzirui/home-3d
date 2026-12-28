@@ -972,3 +972,64 @@ test("a tree of many round clumps casts a round, soft shadow; a box with round f
     setPacks([]);
   }
 });
+
+test("a stair takes its own colour for the steps, the risers and the handrail; without one it is as it was (#923)", () => {
+  const draw = (type: "stairs" | "stairs_u", colors?: Furniture["colors"], variant: string | null = null) => {
+    const [w, d, h] = FURNITURE_SIZE[type];
+    const buf = new GeoBuffer();
+    pushFurniture(buf, new LineBuffer(), new GeoBuffer(), { id: "s", type, x: 0, z: 0, rotation: 0, w, d, h, variant, entity: null, power: null, colors } as Furniture);
+    return buf;
+  };
+  for (const type of ["stairs", "stairs_u"] as const) {
+    const plain = draw(type);
+    assert.deepEqual(draw(type, { wood: "#885522" }).p, plain.p, "one colour: the same shape");
+    const three = draw(type, { wood: "#885522", white: "#ffffff", dark: "#0000ff" });
+    assert.ok(three.p.length > plain.p.length, "a board over each riser");
+    const own = (c: number[]) => {
+      const seen = new Set<string>();
+      for (let i = 0; i < c.length; i += 3) {
+        const [r, b] = [c[i] % 2, c[i + 2] % 2];
+        seen.add(b > 3 * r ? "rail" : r > 2 * b ? "step" : "riser");
+      }
+      return seen;
+    };
+    assert.deepEqual([...own(three.c)].sort(), ["rail", "riser", "step"]);
+  }
+});
+
+test("a screen that is off is near black where real colours show, unless its glass has a colour; Neon keeps its own (#923)", async () => {
+  const { setTrueColours, setWallTints, WALL_TINT } = await import("./palette.ts");
+  const PC = { id: "t.pc", name: "PC", publisher: "t", items: [{ id: "monitor", name: { en: "Monitor" }, size: [0.6, 0.1, 0.4], parts: [{ shape: "box", x: 0, z: 0, w: 1, d: 0.5, y: 0, h: 1, color: "glass", screen: true }] }] } as unknown as FurniturePack;
+  const brightest = (type: string, colors?: Furniture["colors"]) => {
+    const [w, d, h] = [0.6, 0.1, 0.4];
+    const buf = new GeoBuffer();
+    pushFurniture(buf, new LineBuffer(), new GeoBuffer(), { id: "s", type, x: 0, z: 0, rotation: 0, w, d, h, variant: null, entity: null, power: null, colors } as Furniture);
+    return Math.max(...buf.c.map((v) => v % WALL_TINT));
+  };
+  setPacks([PC]);
+  try {
+    const neon = brightest("pack:t.pc:monitor");
+    setLightLook(true);
+    setWallTints(true);
+    setTrueColours(true);
+    assert.ok(brightest("pack:t.pc:monitor") < 0.02, String(brightest("pack:t.pc:monitor")));
+    assert.ok(brightest("pack:t.pc:monitor", { glass: "#ffffff" }) > 0.3, "a colour chosen for the glass wins");
+    setWallTints(false);
+    setTrueColours(false);
+    setLightLook(false);
+    assert.equal(brightest("pack:t.pc:monitor"), neon);
+  } finally {
+    setWallTints(false);
+    setTrueColours(false);
+    setLightLook(false);
+    setPacks([]);
+  }
+});
+
+test("the drain gully and the unvented cylinders have parts that take a colour (#923)", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["amluto.outdoor-hardscape/outdoor/drain_gully_grid", ...[150, 210, 300].map((n) => `amluto.devices/heating/hot_water_cylinder_unvented_${n}`)]) {
+    const item = JSON.parse(readFileSync(new URL(`../../../packs/${f}.json`, import.meta.url), "utf-8")) as { parts: { finish?: string }[] };
+    assert.ok(item.parts.some((p) => p.finish), f);
+  }
+});

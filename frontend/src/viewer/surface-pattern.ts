@@ -4,6 +4,8 @@
 // and fade into their mean shade before they get finer than a pixel, so nothing shimmers or makes moire at a distance.
 // Our own designs. Part of the patterns' lazy chunk (surface-fx.ts); the maths has TypeScript twins for the tests.
 
+import { JOINT_GLSL } from "./joint-glsl.ts";
+
 /** The real sizes (metres) every pattern is drawn with. */
 export const SIZES = {
   brick: { length: 0.215, height: 0.065, joint: 0.01 },
@@ -70,14 +72,7 @@ float fp3dNoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(fp3dH(i), fp3dH(i + vec2(1.0, 0.0)), f.x), mix(fp3dH(i + vec2(0.0, 1.0)), fp3dH(i + 1.0), f.x), f.y);
 }
-// a joint of width w every P along x, filtered by the pixel footprint fw, faded to its mean when the period gets small
-float fp3dJoint(float x, float P, float w, float fw) {
-  float d = abs(fract(x / P + 0.5) - 0.5) * P;
-  float f = max(fw, 1e-5);
-  float line = clamp((0.5 * (w + f) - d) / f, 0.0, 1.0) * min(1.0, w / f);
-  return mix(line, min(1.0, w / P), smoothstep(0.25, 0.75, f / P));
-}
-// the distance from a joint is known already (inside a cell): the same filtering
+${JOINT_GLSL}// the distance from a joint is known already (inside a cell): the same filtering
 float fp3dEdge(float d, float P, float w, float fw) {
   float f = max(fw, 1e-5);
   float line = clamp((0.5 * w + 0.5 * f - d) / f, 0.0, 1.0) * min(1.0, w / f);

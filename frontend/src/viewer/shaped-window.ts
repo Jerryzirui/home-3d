@@ -7,8 +7,17 @@ import type { Vec2 } from "../model.ts";
 import { clipWhere, frameBars, inset, outlineOfHead, rectInside, spanAt, type Bar } from "../geometry/window-shape.ts";
 import type { OpeningInfo } from "./build.ts";
 import { ALWAYS, type GeoBuffer, shade } from "./geo.ts";
+import { WALL_TINT } from "./palette.ts";
 
 type Tf = (x: number, n: number, y: number) => number[];
+
+/** Frame colours someone chose (#923): what is drawn in one keeps it in every look that shows wall colours (palette.ts WALL_TINT). */
+const OWN = new WeakSet<Color>();
+export const ownPaint = (c: Color): Color => (OWN.add(c), c);
+/** Marks what was drawn since `from` when its colour is one of those. */
+export function keepOwn(buf: GeoBuffer, from: number, side: Color): void {
+  if (OWN.has(side)) for (let i = from; i < buf.c.length; i++) buf.c[i] += WALL_TINT;
+}
 
 /** What openings.ts draws a window with: its buffers, the window's local frame and the colours of this look. */
 export interface WindowPen {
@@ -55,6 +64,7 @@ export function slab(buf: GeoBuffer, tf: Tf, bar: Bar, n0: number, n1: number, s
   const back = shade(side.getHex(), 0.85);
   const upright = shade(side.getHex(), 0.92);
   const under = shade(side.getHex(), 0.6);
+  const from = buf.c.length;
   for (const [poly, fold] of parts(bar.poly, cut, bucket)) {
     for (let i = 1; i + 1 < poly.length; i++) {
       const [a, b, c] = [poly[0], poly[i], poly[i + 1]];
@@ -73,6 +83,7 @@ export function slab(buf: GeoBuffer, tf: Tf, bar: Bar, n0: number, n1: number, s
       buf.tri(a, d, e, c, c, c, undefined, fold);
     }
   }
+  keepOwn(buf, from, side);
 }
 
 const whole = (poly: Vec2[]): Bar => ({ poly, joint: poly.map(() => false) });
@@ -96,7 +107,8 @@ export interface ShapedSash {
   side: Color;
   top: Color;
   glass: Color;
-  bars: boolean;
+  /** The panes its glazing bars part it into, columns by rows; null: one sheet. */
+  bars: readonly [number, number] | null;
   /** The free edge's colours while a smart lock is unlocked. */
   edge: [Color, Color] | null;
   openAngle: number;
@@ -164,10 +176,10 @@ export function shapedWindow(info: OpeningInfo, pen: WindowPen, s: ShapedSash, m
   const put = (poly: Vec2[], a: number, b: number, side: Color, top: Color) => poly.length && slab(frames, sashTf, whole(poly), a, b, side, top, sashCut, bucket);
   if (s.edge && hinge !== "sill") put(clipWhere(inset(own, 0.004), (p) => p[0] - (x1 - x0 - 0.022)), n0 - 0.006, n1 + 0.006, s.edge[0], s.edge[1]);
   if (s.bars && pane.length) {
-    const ym = (y0 + Math.max(...own.map((p) => p[1]))) / 2;
-    const um = (x1 - x0) / 2;
-    put(rectInside(pane, 0, x1 - x0, ym - 0.012, ym + 0.012), nm - 0.012, nm + 0.012, s.side, s.top);
-    put(rectInside(pane, um - 0.012, um + 0.012, y0, info.top), nm - 0.012, nm + 0.012, s.side, s.top);
+    const high = Math.max(...own.map((p) => p[1])) - y0;
+    const [cols, rows] = s.bars;
+    for (let i = 1; i < rows; i++) put(rectInside(pane, 0, x1 - x0, y0 + (high * i) / rows - 0.012, y0 + (high * i) / rows + 0.012), nm - 0.012, nm + 0.012, s.side, s.top);
+    for (let i = 1; i < cols; i++) put(rectInside(pane, ((x1 - x0) * i) / cols - 0.012, ((x1 - x0) * i) / cols + 0.012, y0, info.top), nm - 0.012, nm + 0.012, s.side, s.top);
   }
 }
 

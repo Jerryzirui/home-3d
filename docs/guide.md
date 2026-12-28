@@ -51,7 +51,7 @@ At the top of the editor, choose **Plan**, **3D** or **Both**. It opens with the
 - **The bar beside the item:** move, turn, copy, swap, colour, lock and delete. Drag the dot on the ring to turn it. With Shift or Ctrl you select several.
 - **Walls, doors and windows:** select a room and pull an arrow on its wall. Select a door or a window to slide it, or to make it wider or higher.
 - **The library:** open **Furniture**, then drag an item into the house or tap it. **Fits the room** hides what is too large. Packs, size and order are beside the search.
-- **Colours:** press **Colours**, choose one and tap a room. **One wall** and **Floor** are there too. Hold to paint every room of the storey.
+- **Colours:** press **Colours**, choose one and tap a room. **Tiles**, **Floor** and **One wall** are there too. Hold to paint every room of the storey.
 - **Warnings:** the amber counter lists blocked doors, items in each other, devices in no room and rooms that overlap. Press a line to fly there, **Repair** to put it right, or **Put aside**.
 
 Lock what must stay. A locked item does not move, and a tap on it offers **Unlock**.
@@ -311,6 +311,17 @@ Switching style does not reload the 3D view, and two cards on one dashboard can 
 ### Wall and facade colours
 
 In the editor, a room's **Walls** fold sets one colour for all its walls. Each wall's own settings can override it for the room's side of that wall, so a wall between two rooms shows each room's colour. **Facade colour** in the Settings page colours the outside of the walls and the gables. **Floor colour**, under the floor material in the room form, colours the floor over its material; the planks, tiles or other pattern stay. Wall and floor colours show in Realistic and in the styles with natural materials, such as Cozy. Neon and the other styles ignore them. The first time you colour a wall or a floor, the 3D view beside the plan switches to Cozy so you can see the result, and tells you so.
+
+### Tiles, frames, stairs and lamp shades
+
+- **Tiles:** in a room's **Walls** fold choose **Whole wall** or **Up to a height**, for all walls or for one. **Tiled from** starts the tiles above the floor, for a splashback over a worktop. Then set the size of a tile and the colours of the tiles and the joints. In the 3D editor press **Colours** and **Tiles**, choose one and tap a room; **One wall** and **Half height** are there too.
+- **Window and door frames:** **Window and door frames** in the Settings page colours them all. A window or door with its own **Frame colour** keeps that.
+- **Doors and garage doors:** **Inside doors** in the Settings page colours all doors inside the house. A door with its own **Door colour** keeps that, and a second one is for the other side or the outside. An open door stays orange.
+- **Glass doors:** a door of the type glass door has **Panes across**, **Panes down** and **Solid lower part**. A window with glazing bars has the panes too.
+- **Stairs:** under **Appearance** the steps, the risers and the handrail each take a colour.
+- **Lamps:** under **Appearance** the shade takes a colour. The lamp glows in it when it is on.
+
+The colours of tiles, frames and doors show where wall colours show. The other styles draw the joints of the tiles only.
 
 ### Own styles
 

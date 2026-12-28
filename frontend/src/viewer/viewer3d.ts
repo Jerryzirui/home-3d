@@ -67,7 +67,7 @@ import type { FloorHeatState } from "../room-effects.ts";
 import type { FloorWarmth } from "./floor-warmth.ts";
 import { lampWall, bodiless } from "./hangs.ts";
 import { itemHit, type ItemHit } from "./item-hit.ts";
-import { fadeUnlit, UP_THERE, LINEN_SHADE, litShade, PLAIN_SHADE, recolorLamps, SHADE_SENTINEL, shadeFactors, unlitOwn, unlitShade } from "./lamp-colors.ts";
+import { fadeUnlit, UP_THERE, LINEN_SHADE, litShade, ownShade, PLAIN_SHADE, recolorLamps, SHADE_SENTINEL, shadeFactors, unlitOwn, unlitShade } from "./lamp-colors.ts";
 import type { QuietEl, QuietLayer } from "./quiet-pins.ts";
 import { SpotMark, type SpotThing } from "./spot-mark.ts";
 import type { RoomPin, RoomPlaces } from "../room-pins.ts";
@@ -97,7 +97,7 @@ import { FLOOR_DEPTH, NEAR_PLANE, nearPlane } from "./depth.ts";
 import { CameraProjections, PROJECTION_LAYER, type ProjectionSurface, type ProjectorPose } from "./projection.ts";
 import type { RoleColours } from "../colour-roles.ts";
 import type { RoleMaterials } from "../role-materials.ts";
-import { MIN_SIZE, packGlowCentre, pushAwning, pushCameraModel, pushPackGlow, pushPackRobot, pushRobotShadow, packShadeColor, pushPackLamp, pushPackMotion, screenRect, screenPictureSize, pushFridgeDoors, pushFurniture, pushRackLeds, setLightLook, hasOwnColours, furnitureLook, setShellDetail } from "./furniture.ts";
+import { MIN_SIZE, packGlowCentre, pushAwning, pushCameraModel, pushPackGlow, pushPackRobot, pushRobotShadow, chosenShade, packShadeColor, pushPackLamp, pushPackMotion, screenRect, screenPictureSize, pushFridgeDoors, pushFurniture, pushRackLeds, setLightLook, hasOwnColours, furnitureLook, setShellDetail } from "./furniture.ts";
 import { pushPipeTube, type PipeTube } from "./pipes.ts";
 import { LiveParts } from "./live-view.ts";
 import type { FxExtra, LiveFx } from "./fx-view.ts";
@@ -153,6 +153,7 @@ import type { Carry, EditHook } from "./edit-hook.ts";
 import { buildLightSurface, lightSurfaceSteps, relight, roomIndexAt, type GlowCache, type LightKind, type LightSource, type LightSurface, zoneOf, UNSEEN } from "./lighting.ts";
 import { outlineOfHead, rectInside } from "../geometry/window-shape.ts";
 import { meanHeight } from "./shaped-window.ts";
+import { jointMaterial } from "./tile-joints.ts";
 import { buildOpeningParts, CLOSED, lightCover, type OpeningState } from "./openings.ts";
 import { circlePath, cleaningPath, crossesOutline, freeWay, roundTrip, stepRobot, type RobotInfo, type RobotMotion } from "./robot.ts";
 import { decorDelay, lowEndDevice, petDelay } from "./pace.ts";
@@ -610,6 +611,8 @@ interface FloorMaterials {
   pattern: MeshBasicMaterial;
   wall: MeshBasicMaterial;
   glassWall: MeshBasicMaterial;
+  /** The joints of tiled walls (#923); only on a floor that has some. */
+  joints?: MeshBasicMaterial;
   shadow: MeshBasicMaterial;
   lines: LineBasicMaterial;
   glow: MeshBasicMaterial;
@@ -2718,7 +2721,7 @@ export class FloorplanViewer {
     const p = this.zoomPalette;
     if (!p) return;
     setNaturalPalette(p.natural, p.cutTop);
-    setWallTints(p.tints, this.building?.settings.facade_color);
+    setWallTints(p.tints, this.building?.settings.facade_color, this.building?.settings.frame_color, this.building?.settings.door_color);
     setTrueColours(p.own);
     setLightLook(p.natural || this.zoomStyle?.base !== "neon");
   }
@@ -2839,7 +2842,7 @@ export class FloorplanViewer {
     setNaturalPalette(this.palette.natural, this.palette.cutTop);
     // a home that got its first wall colour (or lost its last) builds them in without a style change
     this.palette.tints = this.wallTintsOn(this.palette.natural);
-    setWallTints(this.palette.tints, this.building?.settings.facade_color);
+    setWallTints(this.palette.tints, this.building?.settings.facade_color, this.building?.settings.frame_color, this.building?.settings.door_color);
     setTrueColours(this.palette.own);
     setLightLook(this.lightLook);
   }
@@ -2867,7 +2870,7 @@ export class FloorplanViewer {
     if (this.themeUniform.value !== STYLE_LOOK && (!this.zoomStyle || this.themeUniform.zoom?.uZTheme.value !== STYLE_LOOK)) return;
     for (const fv of this.floors) {
       const y = fv.group.getWorldPosition(this.levelAt).y;
-      for (const m of [fv.materials.floor, fv.materials.wall]) floorLevelUniform(m).value = y;
+      for (const m of [fv.materials.floor, fv.materials.wall, ...(fv.materials.joints ? [fv.materials.joints] : [])]) floorLevelUniform(m).value = y;
     }
   }
   private readonly levelAt = new Vector3();
@@ -4603,6 +4606,7 @@ export class FloorplanViewer {
       const geo = modelled ?? this.zoomTwin(() => buildFloorGeometry(...args));
       const mask: FoldMasks = { standing: { value: 0xffff }, glass: { value: 0 } };
       const materials = this.makeMaterials(mask);
+      if (geo.tileJoints) materials.joints = jointMaterial(mask, this.themeUniform);
       const group = new Group();
       const floorMesh = new Mesh(geo.floor, materials.floor);
       const shadowMesh = new Mesh(geo.shadow, materials.shadow);
@@ -4682,6 +4686,7 @@ export class FloorplanViewer {
       // glass walls are drawn after everything opaque in the room, so doors and furniture show through
       const glassWalls = new Mesh(geo.walls, materials.glassWall);
       const wallMesh = new Mesh(geo.walls, materials.wall);
+      const jointsMesh = geo.tileJoints ? new Mesh(geo.tileJoints, materials.joints) : null;
       glassWalls.renderOrder = 6;
       // pool water after the basin, see-through
       const waterMesh = new Mesh(geo.water, materials.water);
@@ -4699,6 +4704,7 @@ export class FloorplanViewer {
         pattern,
         glowMesh,
         wallMesh,
+        ...(jointsMesh ? [jointsMesh] : []),
         waterMesh,
         new LineSegments(geo.lines, materials.lines),
         framesMesh,
@@ -5435,6 +5441,7 @@ export class FloorplanViewer {
     // natural materials: the glass is a light tint over what lies behind (styleFloors, #436)
     m.glass.opacity = fv.o * (this.palette.natural ? 0.28 : 1);
     m.glassWall.opacity = fv.o;
+    if (m.joints) m.joints.opacity = fv.o;
     m.itemGlass.opacity = fv.o;
     m.flow.opacity = fv.o;
     m.solarLive.opacity = fv.o;
@@ -5626,18 +5633,25 @@ export class FloorplanViewer {
       const range = fv.lampRanges.get(d.furnitureId ?? d.id);
       if (!range) return;
       const glow = glows[i];
+      const packed = d.pack ? packItem(d.pack) : undefined;
       (unlit.array as Float32Array).fill(glow ? 0 : d.model === "camera_ceiling" ? (d.motion ? 0 : UP_THERE) : range.wall >= 0 ? 2 + range.wall : d.lamp && HANGING.has(d.lamp) ? 1 : 0, range.start * 3, range.end * 3);
       // a lit shade glows in the light's colour, brighter with more brightness, and an unlit one is dark in every look, so the
       // pair reads at a glance (#216); a tap flashes it white
       const shadeC = glow ? new Color(...litShade(glow.color, glow.level)) : new Color(unlitShade(this.theme, natural));
       const f = flash(d.id);
+      // a colour chosen for the shade (#923): off it is there as it is, on it glows in it
+      const chosen = d.lamp ? chosenShade(packed, d.colors) : null;
+      if (chosen !== null) {
+        const [c, mark] = ownShade(chosen, glow, f);
+        recolorLamps(colors, fv.lampShade, range, c, mark);
+        return;
+      }
       if (f > 0) shadeC.lerp(new Color(1, 1, 1), 0.7 * f);
       // the model's colours come from hex values: convert the same way (colour management)
       const c = new Color(shadeC.getHex());
       // in Realistic (#703) and the natural styles (#869: grey discs in the air) a lamp that is off shows its shade's own
       // colour; a camera keeps its dark lens
       if (!glow && !f && d.lamp && (this.theme === "realistic" || natural)) {
-        const packed = d.pack ? packItem(d.pack) : undefined;
         const own = new Color((packed && packShadeColor(packed, d.colors)) ?? (natural ? LINEN_SHADE : PLAIN_SHADE));
         recolorLamps(colors, fv.lampShade, range, unlitOwn([own.r, own.g, own.b], d.pickable !== false), WALL_TINT);
         return;

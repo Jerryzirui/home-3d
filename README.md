@@ -67,7 +67,7 @@ Each screen can have its own style, and the style can follow the time of day. A 
 |:---:|:---:|
 | ![The editor in the 3D house: the furniture library on the left, and an armchair that fits, with green on the floor](docs/images/readme-editor.jpg) | ![The kitchen and the dining table at eye height on a walk](docs/images/readme-walk.jpg) |
 
-Pull a wall, slide a window, drag a sofa from the library into the room. Green shows that it fits. The flat plan is one tap away. [How the editor works](docs/guide.md#edit-in-the-3d-house)
+Pull a wall, slide a window, drag a sofa from the library into the room. Green shows that it fits. Tile the bathroom, paint the walls, the window frames and the stairs. The flat plan is one tap away. [How the editor works](docs/guide.md#edit-in-the-3d-house)
 
 ## New in 2.0
 

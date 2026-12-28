@@ -127,6 +127,21 @@ _HEX_COLOR = vol.All(str, vol.Match(r"^#[0-9a-fA-F]{6}$"))
 # (and no PLAN_VERSION bump) for optional keys an older release keeps as they are
 _SURFACE = vol.Any(None, vol.All(str, vol.Length(max=16)))
 
+# the tiles on one wall of a room (#923): up to `height` m (None = the whole wall), one tile `w` x `h` m,
+# and the colours of the tiles and of the joints
+WALL_TILES_SCHEMA = vol.Schema(
+    {
+        vol.Optional("height"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.05, max=20))),
+        # how high above the floor they begin (a splashback over a worktop; None = at the floor)
+        vol.Optional("from"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=20))),
+        vol.Required("w"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=3)),
+        vol.Required("h"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=3)),
+        vol.Required("color"): _HEX_COLOR,
+        vol.Required("grout"): _HEX_COLOR,
+    },
+    extra=vol.ALLOW_EXTRA,
+)
+
 
 def _rule(value: Any) -> Any:
     """A rule as for an item's icon or card (SHOW_RULE_SCHEMA stands further down)."""
@@ -206,6 +221,10 @@ ROOM_SCHEMA = vol.Schema(
         vol.Optional("floor_color"): vol.Any(None, _HEX_COLOR),
         # finish of the outer face of each wall (aligned with the points, None = plain, #635)
         vol.Optional("facades"): vol.Any(None, vol.All([_SURFACE], vol.Length(max=MAX_POINTS))),
+        # tiles on the room's side of each wall (aligned with the points, None = none, #923)
+        vol.Optional("wall_tiles"): vol.Any(
+            None, vol.All([vol.Any(None, WALL_TILES_SCHEMA)], vol.Length(max=MAX_POINTS))
+        ),
         # thickness of the wall on each edge in m (None = the building's exterior / interior thickness)
         vol.Optional("wall_thickness"): vol.All(
             [vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.02, max=1.5)))],
@@ -274,6 +293,16 @@ OPENING_SCHEMA = vol.Schema(
         # shape_low: height of the low side(s) above the sill (0 = a triangle, None = half the height)
         vol.Optional("shape"): vol.Any(None, vol.All(str, vol.Length(max=16))),
         vol.Optional("shape_low"): vol.Any(None, _LENGTH),
+        # the colour of this one's frame (None = the house's frame_color, #923)
+        vol.Optional("frame_color"): vol.Any(None, _HEX_COLOR),
+        # the colour of a door's or garage door's leaf, and another one for its other side (outside, for an outer door)
+        vol.Optional("leaf_color"): vol.Any(None, _HEX_COLOR),
+        vol.Optional("leaf_color_out"): vol.Any(None, _HEX_COLOR),
+        # glass doors: small panes per leaf, columns x rows (None = one pane), and the height of the solid part (m)
+        vol.Optional("panes"): vol.Any(
+            None, vol.All([vol.All(vol.Coerce(int), vol.Range(min=1, max=12))], vol.Length(min=2, max=2))
+        ),
+        vol.Optional("panel_height"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=3))),
         # front doors with sidelights: one on the hinge side, and the widths (None = automatic)
         vol.Optional("sidelight_hinge", default=False): bool,
         vol.Optional("sidelight_width", default=None): vol.Any(
@@ -1649,6 +1678,10 @@ SETTINGS_SCHEMA = vol.Schema(
         ),
         # the outside of the house in the Homely styles and Realistic (#437)
         vol.Optional("facade_color"): vol.Any(None, _HEX_COLOR),
+        # colour of the window and door frames (None = the style's own, #923)
+        vol.Optional("frame_color"): vol.Any(None, _HEX_COLOR),
+        # colour of the leaves of all doors inside the house (None = the style's own, #923)
+        vol.Optional("door_color"): vol.Any(None, _HEX_COLOR),
         # the house's style plan (#440): a style per time of day for the screens set to "house", switched by the sun or
         # the clock; a helper entity (input_select / input_text) naming a style wins (ported from NeonPlan 3D 3.1, MIT)
         vol.Optional("style_day"): vol.Any(None, vol.All(str, vol.Length(max=64))),

@@ -1345,3 +1345,43 @@ def test_the_tiles_of_the_first_screen(tiles: object) -> None:
 def test_tiles_that_are_refused(tiles: object) -> None:
     with pytest.raises(vol.Invalid):
         _with_tiles(tiles)
+
+
+def test_wall_tiles_of_a_room() -> None:
+    """Tiles per wall (#923): sizes and two colours, a height or the whole wall."""
+    tiles = {"height": 1.2, "w": 0.2, "h": 0.1, "color": "#F2F2EE", "grout": "#8a8c8f"}
+    assert "wall_tiles" not in ROOM_SCHEMA(ROOM)
+    room = ROOM_SCHEMA({**ROOM, "wall_tiles": [tiles, None, {**tiles, "height": None}]})
+    assert room["wall_tiles"][0]["height"] == 1.2
+    assert room["wall_tiles"][1] is None
+    assert room["wall_tiles"][2]["height"] is None
+    assert "from" not in room["wall_tiles"][0]
+    assert ROOM_SCHEMA({**ROOM, "wall_tiles": [{**tiles, "from": 0.9}]})["wall_tiles"][0]["from"] == 0.9
+    for bad in ({"w": 0}, {"h": 9}, {"color": "white"}, {"grout": None}, {"height": 0}, {"from": -1}, {"from": "low"}):
+        with pytest.raises(vol.Invalid):
+            ROOM_SCHEMA({**ROOM, "wall_tiles": [{**tiles, **bad}]})
+
+
+def test_frame_colour_panes_and_solid_part_of_an_opening() -> None:
+    """The frame's colour, the panes and the solid lower part (#923)."""
+    door = {"id": "d", "room_id": "r", "edge": 0, "offset": 1, "width": 0.9, "type": "door"}
+    door |= {"style": "glass", "sill": 0, "height": 2.1}
+    plain = OPENING_SCHEMA(door)
+    assert not {"frame_color", "leaf_color", "leaf_color_out", "panes", "panel_height"} & set(plain)
+    leaf = OPENING_SCHEMA({**door, "leaf_color": "#8a5a34", "leaf_color_out": None})
+    assert leaf["leaf_color"] == "#8a5a34"
+    assert leaf["leaf_color_out"] is None
+    full = OPENING_SCHEMA({**door, "frame_color": "#2f3236", "panes": [3, 5], "panel_height": 0.7})
+    assert full["panes"] == [3, 5]
+    assert full["panel_height"] == 0.7
+    for bad in (
+        {"frame_color": "red"},
+        {"leaf_color": "red"},
+        {"leaf_color_out": 3},
+        {"panes": [3]},
+        {"panes": [0, 2]},
+        {"panes": [2, 13]},
+        {"panel_height": 4},
+    ):
+        with pytest.raises(vol.Invalid):
+            OPENING_SCHEMA({**door, **bad})

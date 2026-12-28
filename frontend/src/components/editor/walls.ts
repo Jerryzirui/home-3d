@@ -1,6 +1,8 @@
 // Walls on the plan: free walls, wall heights, slopes and splits (the Walls fold of the room form, one row per
 // wall), the edge highlight.
 
+import { drawnStyle } from "../../drawn-style.ts";
+import { houseInLook } from "../../look-surface.ts";
 import { html, nothing, svg } from "lit";
 import type { FreeWall } from "../../model.ts";
 import { generateWalls, type Wall, type WallResult, type WallSource } from "../../geometry/walls.ts";
@@ -11,6 +13,7 @@ import { colourField } from "../../colour-field-tag.ts";
 import { colourReset } from "../../colour-reset.ts";
 import { hasWallColours } from "../../viewer/palette.ts";
 import { FACADE_MATERIALS, facadeOf } from "../../surface-materials.ts";
+import { tileFields } from "./wall-tiles.ts";
 import { setSideFold, sideFoldOpen } from "./item-sections.ts";
 import type { Fp3dEditor } from "../editor.ts";
 
@@ -90,7 +93,7 @@ export class WallsPart {
         ${this.len(this.t("wall_thickness"), w.thickness ?? this._doc.settings.wall_interior, (v) => this.updateFreeWall({ thickness: Math.min(1, Math.max(0.02, v)) }), 0.01, 0.02)}
         ${this.len(this.t("wall_height"), w.height ?? this.floor?.height ?? 2.5, (v) => this.updateFreeWall({ height: v >= (this.floor?.height ?? 2.5) - 0.005 ? null : Math.max(0.05, v) }), 0.05, 0.05)}
       </div>
-      ${this.wallColourRow(this.t("wall_colour_free"), w.color ?? null, (hex) => this.setFreeWallColour(hex), null, "wall_colour_free_hint")}
+      ${this.wallColourRow(this.t("wall_colour_free"), w.color ?? null, (hex) => this.setFreeWallColour(hex), houseInLook("wall", drawnStyle(this.hass, this._doc)), "wall_colour_free_hint")}
       <p class="fp3d-sub">${this.t("free_wall_hint")}</p>
     </section>`;
   }
@@ -295,16 +298,17 @@ export class WallsPart {
           <button class="fp3d-btn fp3d-wv-open" title=${this.t("wall_view_open")} @click=${() => this.openRoomWalls(room)}>${this.t("wall_view_room")}</button>
           ${this.infoButton("room_wall_hint", this.t("walls_section", { n: sum.walls }))}
         </div>
-        ${this.wallColourRow(this.t("wall_colour_all"), room.wall_color ?? null, (hex) => this.setWallColour(room, null, hex))}
+        ${this.wallColourRow(this.t("wall_colour_all"), room.wall_color ?? null, (hex) => this.setWallColour(room, null, hex), houseInLook("wall", drawnStyle(this.hass, this._doc)))}
+        ${tileFields(this, room, null)}
         ${room.points.map((_, i) => this.renderWallRow(room, i))}`,
     );
   }
 
-  /** How many settings of its own one wall of a room has (height, slope, thickness, split points, colour). */
+  /** How many settings of its own one wall of a room has (height, slope, thickness, split points, colour, tiles). */
   wallOwnSettings(this: Fp3dEditor, room: Room, i: number): number {
     const h = room.wall_heights?.[i] ?? null;
     const height = Array.isArray(h) ? h.some((x) => x !== null) : h !== null;
-    return (height ? 1 : 0) + (room.wall_slopes?.[i] ? 1 : 0) + (room.wall_thickness?.[i] != null ? 1 : 0) + (room.wall_splits?.[i]?.length ? 1 : 0) + (room.wall_colors?.[i] ? 1 : 0) + (room.facades?.[i] ? 1 : 0);
+    return (height ? 1 : 0) + (room.wall_slopes?.[i] ? 1 : 0) + (room.wall_thickness?.[i] != null ? 1 : 0) + (room.wall_splits?.[i]?.length ? 1 : 0) + (room.wall_colors?.[i] ? 1 : 0) + (room.facades?.[i] ? 1 : 0) + (room.wall_tiles?.[i] ? 1 : 0);
   }
 
   /** What a closed wall row says (#416): its length and height ("4 m · 2.5 m high"), sloping, no wall or its parts. */
@@ -408,7 +412,8 @@ export class WallsPart {
             >
             <button class="fp3d-btn" title=${this.t("wall_view_open")} @click=${() => this.openWallView(room.id, i)}>${this.t("wall_view")}</button>
           </div>
-          ${this.wallColourRow(this.t("wall_colour_side"), room.wall_colors?.[i] ?? null, (hex) => this.setWallColour(room, i, hex), room.wall_color ?? null)}
+          ${this.wallColourRow(this.t("wall_colour_side"), room.wall_colors?.[i] ?? null, (hex) => this.setWallColour(room, i, hex), room.wall_color ?? houseInLook("wall", drawnStyle(this.hass, this._doc)))}
+          ${tileFields(this, room, i)}
           ${outer
             ? html`<label class="fp3d-field fp3d-wide fp3d-wall-facade" title=${this.t("facade_finish_hint")}
                 >${this.t("facade_finish")}
@@ -425,7 +430,7 @@ export class WallsPart {
    * A wall colour row (#438, from NeonPlan 3D 3.1, MIT, Mastershort): the shared colour field and a reset. `base` is the
    * colour the wall has without its own (the room's colour). Wall colours show in the Homely styles and Realistic.
    */
-  wallColourRow(this: Fp3dEditor, label: string, own: string | null, set: (hex: string | null) => void, base: string | null = null, hint: "wall_colour_hint" | "wall_colour_free_hint" | "roofing_colour_hint" | "floor_colour_hint" = "wall_colour_hint") {
+  wallColourRow(this: Fp3dEditor, label: string, own: string | null, set: (hex: string | null) => void, base: string | null = null, hint: "leaf_colour_hint" | "leaf_colour_back_hint" | "wall_colour_hint" | "wall_colour_free_hint" | "roofing_colour_hint" | "floor_colour_hint" | "wall_tiles_hint" | "frame_colour_hint" = "wall_colour_hint") {
     const t = (k: Parameters<Parameters<typeof colourField>[0]["t"]>[0], v: { label: string }) => this.t(k, v);
     return html`<div class="fp3d-field fp3d-wall-colour" title=${this.t(hint)}><span>${label}</span><span class="fp3d-colour-row">${colourField({ value: own, base, label, t, disabled: !this.isEditor, clearable: true, onChange: set })}${colourReset({ value: own, fallback: null, label: this.t("colour_reset"), disabled: !this.isEditor, onReset: () => set(null) })}</span></div>`;
   }

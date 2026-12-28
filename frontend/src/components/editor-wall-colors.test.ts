@@ -3,9 +3,10 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Room } from "../model.ts";
+import type { Opening, Room } from "../model.ts";
 import { makeEditor, square } from "./editor-harness.ts";
 import { setSideFold } from "./editor/item-sections.ts";
+import { PLAIN_TILES, sameTiles, setWallTiles } from "./editor/wall-tiles.ts";
 
 /** A lit template as flat text (strings with their values). */
 const flat = (v: unknown): string => {
@@ -114,4 +115,88 @@ test("a room's floor colour sits under its material with a reset; the first one 
   assert.equal("floor_color" in roomOf(ed), false);
   ed.undo();
   assert.equal(roomOf(ed).floor_color, "#27303f");
+});
+
+test("tiles for all walls or one, each change one undo step; the wall counts them as its own (#923)", async () => {
+  const ed = await makeEditor([square("r", 0, 0, 4, 3)]);
+  ed._roomId = "r";
+  setWallTiles(ed as never, roomOf(ed), null, PLAIN_TILES);
+  assert.equal(ed._notice, ed.t("wall_colors_shown"));
+  assert.deepEqual(roomOf(ed).wall_tiles, [PLAIN_TILES, PLAIN_TILES, PLAIN_TILES, PLAIN_TILES]);
+  setWallTiles(ed as never, roomOf(ed), 1, { ...PLAIN_TILES, height: 1.2 });
+  assert.equal(sameTiles(roomOf(ed)), null, "not all the same now");
+  assert.equal(ed.wallOwnSettings(roomOf(ed), 1), 1);
+  ed.setWallsOpen(true);
+  assert.ok(flat(ed.renderEdgeHeights(ed.room)).includes(ed.t("wall_tiles_mixed")));
+  ed.undo();
+  assert.deepEqual(sameTiles(roomOf(ed)), PLAIN_TILES);
+  setWallTiles(ed as never, roomOf(ed), 0, null);
+  assert.deepEqual(roomOf(ed).wall_tiles, [null, PLAIN_TILES, PLAIN_TILES, PLAIN_TILES]);
+  setWallTiles(ed as never, roomOf(ed), null, null);
+  assert.equal("wall_tiles" in roomOf(ed), false);
+});
+
+test("a glass door's panes and solid part and a frame's colour are fields of the opening; the defaults are not saved (#923)", async () => {
+  const ed = await makeEditor([square("r", 0, 0, 4, 3)]);
+  const door = { id: "d", room_id: "r", edge: 0, offset: 2, width: 1.6, type: "door", style: "glass", sill: 0, height: 2.1, hinge: "left", leaves: 2, swing: "in", cover: null, contact: null, contact2: null, tilt: null } as unknown as Opening;
+  ed.change((_: unknown, f: { openings: Opening[] }) => void f.openings.push(door));
+  ed._openingId = "d";
+  const now = () => ed._doc.floors[0].openings[0];
+  const form = flat(ed.renderOpeningForm(now()));
+  for (const k of ["panes_across", "panes_down", "frame_colour"] as const) assert.ok(form.includes(ed.t(k)), k);
+  assert.ok(form.includes("Solid lower part"));
+  ed.setOpeningColour("frame_color", "#223344");
+  assert.equal(now().frame_color, "#223344");
+  assert.equal(ed._notice, ed.t("wall_colors_shown"));
+  ed.undo();
+  assert.equal(now().frame_color ?? null, null);
+  assert.ok(!flat(ed.renderPaneFields({ ...now(), style: "interior" })).includes("Panes"), "a solid door has no panes");
+  assert.ok(flat(ed.renderPaneFields({ ...now(), type: "window", style: "bars", sill: 0.9 })).includes("Panes across"));
+});
+
+test("a door has a colour and one for its other side, a window has neither; the fields show what is drawn (#923)", async () => {
+  const { houseInLook } = await import("../look-surface.ts");
+  const { styleById } = await import("../looks.ts");
+  const ed = await makeEditor([square("r", 0, 0, 4, 3)]);
+  const door = { id: "d", room_id: "r", edge: 0, offset: 2, width: 0.9, type: "door", style: "interior", sill: 0, height: 2.1, hinge: "left", leaves: 1, swing: "in", cover: null, contact: null, contact2: null, tilt: null } as unknown as Opening;
+  ed.change((_: unknown, f: { openings: Opening[] }) => void f.openings.push(door));
+  ed._openingId = "d";
+  const now = () => ed._doc.floors[0].openings[0];
+  const form = () => flat(ed.renderOpeningColours(now()));
+  // in the look this device has, the field shows the colour of the frame there, never an empty "#rrggbb"
+  const neon = styleById("neon")!;
+  for (const part of ["frame", "leaf"] as const) assert.ok(form().includes(`.base=${houseInLook(part, neon)}`), part);
+  ed.setOpeningColour("leaf_color", "#8a5a34");
+  assert.equal(now().leaf_color, "#8a5a34");
+  assert.equal(ed._notice, ed.t("wall_colors_shown"));
+  // now the picture beside the form shows Cozy, and the other side has the door's colour until it gets one
+  assert.ok(form().includes(`.base=${houseInLook("frame", styleById("cozy")!)}`));
+  assert.ok(form().includes(".base=#8a5a34"));
+  ed.setOpeningColour("leaf_color_out", "#ffffff");
+  ed.undo();
+  assert.equal(now().leaf_color_out ?? null, null);
+  ed.redo();
+  assert.equal(now().leaf_color_out, "#ffffff");
+  assert.ok(!flat(ed.renderOpeningColours({ ...now(), type: "window", style: null })).includes(ed.t("leaf_colour")));
+  assert.ok(flat(ed.renderOpeningColours({ ...now(), type: "garage", style: null })).includes(ed.t("leaf_colour")));
+});
+
+test("part of a wall is tiled from a height up to another; from the floor is not saved (#923)", async () => {
+  const { tileFields } = await import("./editor/wall-tiles.ts");
+  const ed = await makeEditor([square("r", 0, 0, 4, 3)]);
+  ed._roomId = "r";
+  setWallTiles(ed as never, roomOf(ed), 0, { ...PLAIN_TILES, height: 1.5 });
+  const lens: Record<string, (v: number) => void> = {};
+  const len = ed.len.bind(ed);
+  ed.len = (label: string, v: number, set: (v: number) => void, ...rest: number[]) => ((lens[label] = set), len(label, v, set, ...rest));
+  const draw = () => tileFields(ed as never, roomOf(ed), 0);
+  draw();
+  lens[ed.t("wall_tiles_start")](0.9);
+  assert.equal(roomOf(ed).wall_tiles![0]!.from, 0.9);
+  draw();
+  lens[ed.t("wall_tiles_height")](0.2);
+  assert.ok(Math.abs(roomOf(ed).wall_tiles![0]!.height! - 0.95) < 1e-9, "never under its start");
+  draw();
+  lens[ed.t("wall_tiles_start")](0);
+  assert.equal("from" in roomOf(ed).wall_tiles![0]!, false);
 });

@@ -13,7 +13,7 @@ from __future__ import annotations
 import math
 import random
 
-from pack_builder import Item, write_pack
+from pack_builder import Item, let_recolour, write_pack
 
 PACK = "amluto.outdoor-hardscape"
 TAU = 2 * math.pi
@@ -653,6 +653,7 @@ def gully() -> None:
     for i in range(1, 6):
         it.box(-0.225 + i * 0.075, 0, 0.012, 0.26, 0.03 - 0.004, 0.004, "#5a5d60")
     it.rect_symbol()
+    let_recolour(it, {"dark": {"#2c2e30"}, "metal": {"#5a5d60"}})
     M.add(it, ["drain", "gully", "grating", "road gully", "drainage"], "drain_gully", "45 × 30 cm")
 
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 
 from gen_festive import FI
-from pack_builder import Item, add_items
+from pack_builder import Item, add_items, let_recolour
 
 BAD: list[str] = []
 
@@ -311,6 +311,7 @@ def cylinder_unvented(litres: int, dia: float, h: float) -> None:
     it.post(dia * 0.35, dia * 0.28, 0.022, 0.06, h * 0.3, "#c9ced2")  # tundish pipe
     close(it, ["utility", "loft", "garage", "plantroom", "hall"], ["hot water tank", "unvented", "megaflo", "pressurised cylinder", "mains pressure", "immersion", "tundish", f"{litres} litre", "airing cupboard"],
           "hot_water_cylinder", f"Unvented {litres} L", electric=True, slots=[{"id": "status", "kind": "status", "name": {"en": "Heating"}}])
+    let_recolour(it, {"white": {"#e6e9ec"}, "dark": {DARK}, "metal": {BRASS, "#c9ced2"}})
     DEVICES.append(it)
 
 

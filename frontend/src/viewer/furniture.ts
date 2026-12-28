@@ -13,8 +13,8 @@ import { isLivePart, liveKey, partBind, pathTrack, type PartBind, type PathTrack
 import { rackLayout, rackMarks, readRackFrame, type RackLayout } from "../rack-frame.ts";
 import { rackContents, rackLedSpot } from "../rack.ts";
 import { COLOUR_ROLES, drawnColours, roleColour, type ColourRole, type RoleColours } from "../colour-roles.ts";
-import { isRealRole, REAL_ROLES, ROLE_NATURAL, ROLE_NEON } from "../look-surface.ts";
-import { naturalPalette, palette, paletteKey, trueColouring, WALL_TINT } from "./palette.ts";
+import { isRealRole, REAL_ROLES, ROLE_NATURAL, ROLE_NEON, SCREEN_OFF } from "../look-surface.ts";
+import { hexColor, naturalPalette, palette, paletteKey, trueColouring, WALL_TINT } from "./palette.ts";
 import { materialId, roleMaterial, type RoleMaterials } from "../role-materials.ts";
 import { itemKind } from "../item-kind.ts";
 import { binColors, binShape, householdCountry, mailboxShape, type BinShape, type MailboxShape } from "../household.ts";
@@ -468,7 +468,7 @@ function desk(b: Builder, w: number, d: number, h: number): void {
   for (const y of [h * 0.35, h * 0.66]) b.seg(x1 - dw, y, zf, x1, y, zf, EDGE_FAINT);
   for (const y of [h * 0.2, h * 0.5, h * 0.82]) b.seg(x1 - dw / 2 - 0.07, y, zf + 0.012, x1 - dw / 2 + 0.07, y, zf + 0.012, EDGE_GLOW);
   // screen
-  b.box(-0.3, 0.3, h + 0.08, h + 0.42, -d / 2 + 0.08, -d / 2 + 0.11, C.dark, C.dark, EDGE_GLOW);
+  b.box(-0.3, 0.3, h + 0.08, h + 0.42, -d / 2 + 0.08, -d / 2 + 0.11, screenDark(), screenDark(), EDGE_GLOW);
   b.box(-0.03, 0.03, h, h + 0.1, -d / 2 + 0.09, -d / 2 + 0.13, C.metal);
 }
 
@@ -663,11 +663,18 @@ function withColours<T>(buf: GeoBuffer, f: { type?: string; colors?: RoleColours
   }
 }
 
+/** The face of a screen that shows nothing (#923): near black in the styles with real colours; the others keep their glass. */
+const screenOff = (): number | null => (trueColouring() ? hexColor(SCREEN_OFF) : null);
+/** The same for a built-in item, whose screen is its `dark` part: a colour chosen for that wins. */
+const screenDark = (): number => (OWN && roleColour(OWN, "dark") ? C.dark : (screenOff() ?? C.dark));
+
 /** The colours an item's own roles are drawn in now (paletteWith in Realistic and the natural styles), null for none. */
 function ownMark(colors: RoleColours | null): Set<number> | null {
   const hexes = COLOUR_ROLES.map((r) => roleColour(colors, r)).filter((h): h is string => !!h);
   const own = new Set(hexes.map((h) => parseInt(h.slice(1), 16)));
   if (realRoles()) for (const role of REAL_ROLES) if (!roleColour(colors, role)) for (const k of [role, `${role}Top`] as (keyof Palette)[]) if (k in C) own.add(C[k]);
+  const off = screenOff();
+  if (off !== null) own.add(off);
   return own.size ? own : null;
 }
 
@@ -1222,7 +1229,7 @@ function tvBoard(b: Builder, w: number, d: number, h: number): void {
   const th = tw * 0.56;
   b.box(-0.1, 0.1, h, h + 0.02, -d / 2 + 0.08, -d / 2 + 0.24, C.metal);
   b.box(-0.02, 0.02, h + 0.02, h + 0.12, -d / 2 + 0.14, -d / 2 + 0.18, C.metal);
-  b.box(-tw / 2, tw / 2, h + 0.1, h + 0.1 + th, -d / 2 + 0.12, -d / 2 + 0.16, C.dark, C.dark, EDGE_GLOW);
+  b.box(-tw / 2, tw / 2, h + 0.1, h + 0.1 + th, -d / 2 + 0.12, -d / 2 + 0.16, screenDark(), screenDark(), EDGE_GLOW);
 }
 
 function plant(b: Builder, w: number, d: number, h: number): void {
@@ -1257,6 +1264,24 @@ export { STAIR_WINDERS };
 /** Thickness of an open (floating) stair's treads. */
 const OPEN_TREAD = 0.045;
 
+/** The board of a step over its riser, and how far its nose stands out (m), once the risers have a colour of their own (#923). */
+const TREAD = 0.035;
+const NOSE = 0.02;
+
+/** The risers and the body of a stair in their own colour, null: like the steps. */
+function stairPaint(): { riser: number; riserTop: number } | null {
+  return OWN && roleColour(OWN, "white") ? { riser: C.white, riserTop: C.whiteTop } : null;
+}
+/** The handrail's and the posts' own colour, else the steps'. */
+const railPaint = (): [number, number] => (OWN && roleColour(OWN, "dark") ? [C.dark, C.dark] : [C.wood, C.woodTop]);
+
+/** One step from y0 to y1: a block of wood, or a riser in its colour under a board. `nose`: the side it is climbed from (1 = +z), null for none. */
+function tread(b: Builder, paint: ReturnType<typeof stairPaint>, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, nose: 1 | -1 | null, edge: Color | null = null): void {
+  if (!paint) return void (edge ? b.box(x0, x1, y0, y1, z0, z1, C.wood, C.woodTop, edge) : b.box(x0, x1, y0, y1, z0, z1, C.wood, C.woodTop));
+  b.box(x0, x1, y0, y1 - TREAD, z0, z1, paint.riser, paint.riserTop);
+  b.box(x0, x1, y1 - TREAD, y1, z0 - (nose === -1 ? NOSE : 0), z1 + (nose === 1 ? NOSE : 0), C.wood, C.woodTop, edge);
+}
+
 /**
  * Straight stair rising towards -z (the back), with a handrail on the +x side (mirror it for the other side).
  * `open`: treads and stringers only, so the stair floats and what is beneath shows through. `turn`: a quarter turn
@@ -1267,6 +1292,7 @@ const OPEN_TREAD = 0.045;
  * metres (a few steps up to a landing, the flight going on from its side).
  */
 function stairs(b: Builder, w: number, d: number, h: number, open = false, turn: "left" | "right" | null = null, landing = 0, top = 0): void {
+  const paint = stairPaint();
   const { n, flat, winders, skip } = stairPlan({ w, d, h, stair_turn: turn, stair_landing: landing }); // skip: steps taken before the straight flight starts
   const rise = h / n;
   const z0s = d / 2 - (skip ? w : 0); // where the straight flight starts
@@ -1276,7 +1302,7 @@ function stairs(b: Builder, w: number, d: number, h: number, open = false, turn:
   if (flat) {
     // the landing stands on the floor (it is usually built over a cupboard or the stair below)
     const yl = rise * flat;
-    b.box(-w / 2, w / 2, 0, yl, z0s, d / 2, C.wood, C.woodTop, EDGE_FURN);
+    tread(b, paint, -w / 2, w / 2, 0, yl, z0s, d / 2, null, EDGE_FURN);
   }
   if (winders) {
     // the winders fan from the inner corner (entry side, top of the turn) along the outer edges of the square
@@ -1290,7 +1316,11 @@ function stairs(b: Builder, w: number, d: number, h: number, open = false, turn:
       if (t0 < w && t1 > w) pts.push(along(w));
       pts.push(along(t1));
       const y1 = rise * (i + 1);
-      b.prism(pts, bottom(y1), y1, C.wood, C.woodTop, EDGE_FURN);
+      if (!paint || open) b.prism(pts, bottom(y1), y1, C.wood, C.woodTop, EDGE_FURN);
+      else {
+        b.prism(pts, 0, y1 - TREAD, paint.riser, paint.riserTop);
+        b.prism(pts, y1 - TREAD, y1, C.wood, C.woodTop, EDGE_FURN);
+      }
     }
   }
   for (let i = skip; i < n; i++) {
@@ -1298,7 +1328,7 @@ function stairs(b: Builder, w: number, d: number, h: number, open = false, turn:
     // the top step runs on to the back when it is a flat landing
     const z0 = i === n - 1 && flatTop > 0 ? -d / 2 : z1 - run;
     const y1 = rise * (i + 1);
-    b.box(-w / 2, w / 2, bottom(y1), y1, z0, z1, C.wood, C.woodTop);
+    tread(b, open ? null : paint, -w / 2, w / 2, bottom(y1), y1, z0, z1, 1);
     b.seg(-w / 2, y1, z1, w / 2, y1, z1, EDGE_FURN);
   }
   if (!skip) b.seg(-w / 2, 0, d / 2, -w / 2, rise, d / 2, EDGE_FURN);
@@ -1333,14 +1363,16 @@ function stairs(b: Builder, w: number, d: number, h: number, open = false, turn:
 
 /** A stair's handrail between two points: a wooden rail one can grip (a line of one pixel was all of it, #869). */
 function handrail(b: Builder, p: V3, q: V3): void {
-  b.bar(p, q, 0.05, C.wood, C.woodTop);
+  const [side, top] = railPaint();
+  b.bar(p, q, 0.05, side, top);
   b.seg(p[0], p[1] + 0.026, p[2], q[0], q[1] + 0.026, q[2], EDGE_GLOW);
 }
 
 /** What stands under a handrail, from the step at `y0` to the rail at `y1`: a post, or a slim spindle. */
 function post(b: Builder, x: number, y0: number, y1: number, z: number, stout: boolean): void {
   const k = stout ? 0.025 : 0.01;
-  b.box(x - k, x + k, y0, y1, z - k, z + k, C.wood, C.woodTop);
+  const [side, top] = railPaint();
+  b.box(x - k, x + k, y0, y1, z - k, z + k, side, top);
 }
 
 /**
@@ -1386,6 +1418,7 @@ function loftLadder(b: Builder, w: number, d: number, h: number): void {
 }
 
 function stairsU(b: Builder, w: number, d: number, h: number): void {
+  const paint = stairPaint();
   const { k, steps1, steps2, fw, landing, run, rise } = stairsULayout(w, d, h);
   const xa0 = -w / 2;
   const xa1 = -w / 2 + fw;
@@ -1395,22 +1428,22 @@ function stairsU(b: Builder, w: number, d: number, h: number): void {
   for (let i = 0; i < steps1; i++) {
     const z1 = d / 2 - run * i;
     const y1 = rise * (i + 1);
-    b.box(xa0, xa1, 0, y1, z1 - run, z1, C.wood, C.woodTop);
+    tread(b, paint, xa0, xa1, 0, y1, z1 - run, z1, 1);
     b.seg(xa0, y1, z1, xa1, y1, z1, EDGE_FURN);
   }
   b.seg(xa0, 0, d / 2, xa0, rise, d / 2, EDGE_FURN);
   // the landing across both flights: solid under the first flight's half, a slab over the second's
   const yl = rise * k;
   const slab = 0.2;
-  b.box(xa0, xa1, 0, yl, -d / 2, zl, C.wood, C.woodTop);
-  b.box(xa1, xb1, Math.max(0, yl - slab), yl, -d / 2, zl, C.wood, C.woodTop);
+  tread(b, paint, xa0, xa1, 0, yl, -d / 2, zl, 1);
+  tread(b, paint, xa1, xb1, Math.max(0, yl - slab), yl, -d / 2, zl, null);
   b.seg(xa0, yl, zl, xa1, yl, zl, EDGE_FURN);
   // the second flight rises from the landing towards the front as stepped slabs (open below, so it
   // does not stand like a wall); its top step is the upper floor
   for (let j = 0; j < steps2; j++) {
     const z0 = zl + run * j;
     const y1 = rise * (k + 1 + j);
-    b.box(xb0, xb1, Math.max(0, y1 - rise - slab), y1, z0, z0 + run, C.wood, C.woodTop);
+    tread(b, paint, xb0, xb1, Math.max(0, y1 - rise - slab), y1, z0, z0 + run, -1);
     b.seg(xb0, y1, z0, xb1, y1, z0, EDGE_FURN);
   }
   // stringer lines along the outer sides
@@ -1622,7 +1655,7 @@ function tvWall(b: Builder, w: number, d: number, h: number): void {
   // flat screen on a wall bracket, centred at 1.3 m
   const y0 = 1.3 - h / 2;
   b.box(-0.12, 0.12, y0 + h * 0.3, y0 + h * 0.7, -d / 2, -d / 2 + 0.03, C.metal);
-  b.box(-w / 2, w / 2, y0, y0 + h, -d / 2 + 0.03, d / 2, C.dark, C.dark, EDGE_GLOW);
+  b.box(-w / 2, w / 2, y0, y0 + h, -d / 2 + 0.03, d / 2, screenDark(), screenDark(), EDGE_GLOW);
 }
 
 /** Neon sign: a dark acrylic plate on four little spacers; its text is a picture on the plate (see screenRect). */
@@ -2541,9 +2574,11 @@ function packModel(
     // a part in a colour of its own that follows a colour role (a gaming chair's red cover, a table's oak top, #478)
     // takes the placed item's colour for that role; without one it keeps its own
     const follow = p.finish && OWN && roleColour(OWN, p.finish) ? p.finish : null;
-    const side = lit ? glow : ((follow ? packColor(follow, false) : packColor(p.color, false)) ?? C.body);
+    // a screen that is off is near black, unless its glass has a colour of its own
+    const off = p.screen && p.color === "glass" && !lit && !(OWN && roleColour(OWN, "glass")) ? screenOff() : null;
+    const side = off ?? (lit ? glow : ((follow ? packColor(follow, false) : packColor(p.color, false)) ?? C.body));
     // without a top colour, the top is the role's top shade or a little lighter
-    const top = lit ? glow : follow ? (packColor(follow, true) ?? shade(side, 1.25).getHex()) : (packColor(p.top, false) ?? packColor(p.color, true) ?? shade(side, 1.25).getHex());
+    const top = off ?? (lit ? glow : follow ? (packColor(follow, true) ?? shade(side, 1.25).getHex()) : (packColor(p.top, false) ?? packColor(p.color, true) ?? shade(side, 1.25).getHex()));
     const y0 = base + p.y * h;
     const y1 = base + Math.min(h, (p.y + p.h) * h);
     const c0 = b.colors.length;
@@ -2583,7 +2618,7 @@ function packModel(
     // follow the look and stay as they are)
     // (in Realistic and the natural styles a part all in colours of its own shows them as they are instead, #602)
     const ownLook = lightLook && !lit && !onlyGlow;
-    if (ownLook && trueColouring() && ownPart(p, follow)) markOwn(b.colors, c0);
+    if (ownLook && trueColouring() && (off !== null || ownPart(p, follow))) markOwn(b.colors, c0);
     else if (ownLook && !follow && (p.color?.startsWith("#") || p.top?.startsWith("#"))) keepBright(b.colors, c0);
     // a blue colour of the placed item stays blue on the darker faces in the homely styles (#478)
     else if (ownLook && OWN && naturalPalette()) keepBlue(b.colors, c0);
@@ -2740,16 +2775,29 @@ export function packGlowCentre(item: PackItem, f: Pick<Furniture, "x" | "z" | "r
  * pack item's colour for the part's role; null for a shade without either.
  */
 export function packShadeColor(item: PackItem, colors: RoleColours | null | undefined): number | null {
+  const best = shadePart(item);
+  if (!best) return null;
+  const all = { ...(item.colors as RoleColours | undefined), ...colors };
+  const hex = (best.finish && roleColour(all, best.finish)) || (best.color?.startsWith("#") ? best.color : roleColour(all, best.color as ColourRole));
+  return hex ? parseInt(hex.slice(1), 16) : null;
+}
+
+/** The colour someone chose for this placed lamp's shade (#923), null when it has none: a built-in lamp's is its `fabric`. */
+export function chosenShade(item: PackItem | undefined, colors: RoleColours | null | undefined): number | null {
+  const part = item && shadePart(item);
+  const hex = item ? part && ((part.finish && roleColour(colors, part.finish)) || roleColour(colors, part.color as ColourRole)) : roleColour(colors, "fabric");
+  return hex ? parseInt(hex.slice(1), 16) : null;
+}
+
+/** The part of a pack lamp that is its shade: the largest one that glows. */
+function shadePart(item: PackItem): PackPart | null {
   let best: PackPart | null = null;
   let most = 0;
   for (const p of item.parts) {
     const size = p.glow ? p.w * item.size[0] * p.d * item.size[1] * p.h * item.size[2] : 0;
     if (size > most) [best, most] = [p, size];
   }
-  if (!best) return null;
-  const all = { ...(item.colors as RoleColours | undefined), ...colors };
-  const hex = (best.finish && roleColour(all, best.finish)) || (best.color?.startsWith("#") ? best.color : roleColour(all, best.color as ColourRole));
-  return hex ? parseInt(hex.slice(1), 16) : null;
+  return best;
 }
 
 export function pushPackLamp(buf: GeoBuffer, item: PackItem, f: Pick<Furniture, "x" | "z" | "rotation" | "w" | "d" | "h" | "mirror" | "colors" | "materials">, base: number, glow: number, still = false): void {

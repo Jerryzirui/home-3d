@@ -43,6 +43,14 @@ test("paint: a room's walls lose their own colours, a new floor loses the old on
   paintRoom(room, { floor: null });
   paintRoom(room, { wall: null });
   assert.equal("floor_color" in room || "wall_color" in room, false);
+  // tiles (#923) lie on every wall and leave its colour alone
+  const tiled = { wall_color: "#c9785a", points: [[0, 0], [1, 0], [1, 1]] } as unknown as Room;
+  const tiles = { height: 1.2, w: 0.2, h: 0.1, color: "#ffffff", grout: "#999999" };
+  assert.equal(paintRoom(tiled, { tiles }), true);
+  assert.deepEqual([tiled.wall_tiles, tiled.wall_color], [[tiles, tiles, tiles], "#c9785a"]);
+  assert.equal(paintRoom(tiled, { tiles }), false);
+  assert.equal(paintRoom(tiled, { tiles: null }), true);
+  assert.equal("wall_tiles" in tiled, false);
 });
 
 test("the bar at the bottom of the 3D view shows no second time beside the one at the item", async () => {

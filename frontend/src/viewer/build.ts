@@ -10,6 +10,7 @@
 //   fold = 32 + b    lower wall part: always visible, glass when the bucket is
 //   fold = 48 + b    top face of the lower part at the cut height: visible while bucket b is cut
 
+import { HOUSE_NATURAL, HOUSE_NEON } from "../look-surface.ts";
 import { Color, type BufferGeometry } from "three";
 import type { Floor, Furniture, Opening, Room, SolarField, Vec2 } from "../model.ts";
 import { GANG_TYPES, isLamp, pointInPolygon, polygonArea, STAIR_TYPES } from "../model.ts";
@@ -28,6 +29,7 @@ import { cutAbove, cutLinesAbove, FURN_OFFSET, ON_WALL, ON_WALL_UP, OUTSIDE, ALW
 import { runAll } from "./slices.ts";
 import type { StoredFloor } from "./piece-store.ts";
 import { cutTopColor, facadeColor, FLOOR_MARK, hexColor, naturalPalette, palette, paletteKey, signColor, WALL_TINT, wallTinting } from "./palette.ts";
+import { layTiles, tilesOf } from "./wall-tiles.ts";
 import { FACADE_COLOURS, facadeOf, FLOOR_REAL, PATTERN_FLOORS } from "../surface-materials.ts";
 
 export { FLOOR_REAL } from "../surface-materials.ts";
@@ -37,11 +39,11 @@ export { ALWAYS, CUT_OFFSET, FURN_OFFSET, GeoBuffer, LineBuffer, pushPrism, shad
 
 /** The house's colours: neon, or natural materials while a homely style is on (palette.ts, #436). */
 export const NEON = palette(
-  { floor: 0x0e1629, slab: 0x0a1120, wall: 0x131d31, wallTop: 0x14303f, edge: 0x37e0ff, edgeSoft: 0x5b7cff },
+  { floor: 0x0e1629, slab: 0x0a1120, wall: HOUSE_NEON.wall, wallTop: 0x14303f, edge: 0x37e0ff, edgeSoft: 0x5b7cff },
   {
     floor: 0xd9d3c9,
     slab: 0xc9c3b9,
-    wall: 0xf0ede8,
+    wall: HOUSE_NATURAL.wall,
     get wallTop() {
       return cutTopColor() ?? 0xf7f5f1;
     },
@@ -137,6 +139,8 @@ export interface FloorGeometry {
   walls: BufferGeometry;
   /** The walls' own triangles come first in `walls`: this many (#635: the facades' patterns look only at them). */
   wallTris?: number;
+  /** The joints of tiled walls (#923, wall-tiles.ts); only on a floor that has some. */
+  tileJoints?: BufferGeometry;
   /** Water surfaces of pools (see-through: the basin shows below). */
   water: BufferGeometry;
   lines: BufferGeometry;
@@ -557,7 +561,10 @@ export function* floorGeometrySteps(
   const cut = Math.min(floor.cut_height, floor.height);
   const wallBuf = new GeoBuffer();
   const floorSide = wallColors(floor);
+  const tiled = floor.rooms.filter((r) => r.points.length >= 3).some((r) => r.points.some((_, i) => tilesOf(r, i))) ? floor.rooms.filter((r) => r.points.length >= 3) : null;
+  const joints = tiled ? new GeoBuffer(true, true) : null;
   for (const wall of walls) {
+    const wallStart = wallBuf.count;
     const b = wallBucket.get(wall)!;
     const ax = unit([wall.b[0] - wall.a[0], wall.b[1] - wall.a[1]]);
     const list = (spans.get(wall) ?? []).sort((p, q) => p.s0 - q.s0);
@@ -768,6 +775,7 @@ export function* floorGeometrySteps(
         if (y1 > cut + 1e-6 && roofTop > cut - 1e-4) pushPrism(wallBuf, poly, Math.max(y0, cut), sloped ? (x: number, z: number) => Math.max(cut, topOf(x, z)) : y1, NEON.wall, NEON.wallTop, { sideColor, sideParts, topParts: sill, bottomParts: inHole, aoFrom: 0, fold: b, bottom: lintel && y0 >= cut, skipSide, sideBands });
       }
     }
+    if (joints && !wall.free) layTiles(wallBuf, wallStart, ax, tiled!, joints);
     yield;
   }
 
@@ -1000,6 +1008,7 @@ export function* floorGeometrySteps(
     holes: cutHoles,
     walls: wallsGeo,
     wallTris,
+    ...(joints?.count ? { tileJoints: joints.geometry() } : {}),
     water: waterBuf.geometry(),
     lines: linesGeo,
     shadow: shadow.geometry(),

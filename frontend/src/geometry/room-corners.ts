@@ -2,7 +2,7 @@
 // wall_thickness, wall_slopes, wall_splits, the openings) is indexed by edge, so it is remapped in the same step that
 // edits the corner list: one place, used by the mid-edge "+" handle and by deleting a corner.
 
-import type { Floor, Opening, Vec2, WallHeight } from "../model.ts";
+import type { Floor, Opening, Room, Vec2, WallHeight } from "../model.ts";
 import { generateWalls } from "./walls.ts";
 
 const EPS = 1e-3;
@@ -57,6 +57,11 @@ function tidySplits(list: (number[] | null)[]): (number[] | null)[] | undefined 
   return out.some((l) => l) ? out : undefined;
 }
 
+/** What each wall of a room wears (its colour, its facade, its tiles) goes with its edge when the corners change. */
+function alignFinishes(room: Room, move: (list: unknown[]) => void): void {
+  for (const list of [room.wall_colors, room.facades, room.wall_tiles]) if (list) move(list);
+}
+
 /**
  * Add a corner at `p` on edge `i` of a room (points[i] -> points[i + 1]): both halves keep the wall's height,
  * thickness and slope; split points and the per-part heights go with the half they lie on; openings too.
@@ -74,6 +79,10 @@ export function insertCorner(floor: Floor, roomId: string, i: number, p: Vec2): 
 
   room.points.splice(i + 1, 0, p);
   if (room.wall_thickness) room.wall_thickness.splice(i + 1, 0, room.wall_thickness[i] ?? null);
+  alignFinishes(room, (list) => {
+    while (list.length <= i) list.push(null);
+    list.splice(i + 1, 0, structuredClone(list[i]));
+  });
   if (room.wall_slopes) {
     const sl = room.wall_slopes[i] ?? null;
     const hm = sl ? mm(sl[0] + ((sl[1] - sl[0]) * first) / whole) : 0;
@@ -187,6 +196,7 @@ export function removeCorner(floor: Floor, roomId: string, index: number, keep: 
   const m = room.points.length;
   const joinedEdge = (index - 1 + m) % m;
   if (room.wall_thickness) room.wall_thickness.splice(index, 1);
+  alignFinishes(room, (list) => list.splice(index, 1));
   if (room.wall_slopes) {
     room.wall_slopes.splice(index, 1);
     room.wall_slopes[joinedEdge] = null;

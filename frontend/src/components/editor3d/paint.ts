@@ -1,25 +1,26 @@
-// Paint walls and floors in the 3D house (#913): "Colours" opens a row of colours at the bottom of the picture. With one
+// Paint and tile walls, and lay floors in the 3D house (#913, #923): "Colours" opens a row of colours at the bottom of the picture. With one
 // in hand a tap on a room (its floor or one of its walls) paints it, a long press paints every room of the floor. A drag
 // turns the house as always. The colours are the ones of the room's own form (wall_color, wall_colors, floor_material,
-// floor_color).
+// floor_color, wall_tiles).
 
 import { html, nothing, render } from "lit";
 import { colourField } from "../../colour-field-tag.ts";
 import { colourReset } from "../../colour-reset.ts";
 import type { I18nKey } from "../../i18n.ts";
-import { FLOOR_MATERIALS, type Room } from "../../model.ts";
+import { FLOOR_MATERIALS, type Room, type WallTiles } from "../../model.ts";
 import { FLOOR_REAL } from "../../surface-materials.ts";
 import { uiIcon } from "../../ui-icons.ts";
 import { hasWallColours } from "../../viewer/palette.ts";
 import { barIcon } from "../editor/item-bar-view.ts";
+import { PART_HEIGHT, PLAIN_TILES, putTiles, setWallTiles } from "../editor/wall-tiles.ts";
 import type { House } from "./house.ts";
 import type { P3 } from "./marks.ts";
 import { wallAt } from "./pick.ts";
 import type { HouseTool, Point } from "./types.ts";
 
-/** What is in hand: a wall colour (null: none of its own), a floor's material, or a colour over the floor's material. */
-export type Paint = { wall: string | null } | { material: string } | { floor: string | null };
-type Side = "walls" | "floor";
+/** What is in hand: a wall colour (null: none of its own), a floor's material, a colour over the floor's material, or tiles. */
+export type Paint = { wall: string | null } | { material: string } | { floor: string | null } | { tiles: WallTiles | null };
+type Side = "walls" | "floor" | "tiles";
 
 const WALLS: readonly (readonly [string, I18nKey])[] = [
   ["#f4f1ec", "paint_white"],
@@ -31,14 +32,30 @@ const WALLS: readonly (readonly [string, I18nKey])[] = [
   ["#dcb352", "wallpaint_yellow"],
 ];
 
+/** Tiles to start with: other sizes and colours are in the room's own form. */
+const TILES: readonly (readonly [Omit<WallTiles, "height">, I18nKey])[] = [
+  [{ w: PLAIN_TILES.w, h: PLAIN_TILES.h, color: PLAIN_TILES.color, grout: PLAIN_TILES.grout }, "tiles_white_flat"],
+  [{ w: 0.15, h: 0.15, color: "#f4f2ea", grout: "#c3bfb4" }, "tiles_white_square"],
+  [{ w: 0.6, h: 0.3, color: "#a9a7a1", grout: "#7f7d78" }, "tiles_grey_large"],
+  [{ w: 0.6, h: 0.3, color: "#d9ccb6", grout: "#b5a78f" }, "tiles_sand_large"],
+  [{ w: 0.075, h: 0.15, color: "#6f9284", grout: "#d5d9d3" }, "tiles_green"],
+  [{ w: 0.2, h: 0.1, color: "#2f3236", grout: "#8a8c8f" }, "tiles_black"],
+];
+/** A tile's picture on its button: its colour, its shape and its joints. */
+const tilePicture = (t: Omit<WallTiles, "height">): string => {
+  const k = 26 / Math.max(t.w, t.h);
+  return `background:linear-gradient(${t.grout} 2px,transparent 2px) 0 5px/100% ${Math.max(7, t.h * k)}px,linear-gradient(90deg,${t.grout} 2px,transparent 2px) 6px 0/${Math.max(7, t.w * k)}px 100%,${t.color};border-color:${t.grout}`;
+};
+
 /** A little before the view's own long press (viewer/controls.ts HOLD_MS), which would open a device. */
 const HOLD_MS = 480;
 const SLACK_PX = 6;
 
 /** Paints a whole room. False: it was like that already. Pure but for `room`. */
 export function paintRoom(room: Room, p: Paint): boolean {
-  const was = JSON.stringify([room.wall_color ?? null, room.wall_colors ?? null, room.floor_material, room.floor_color ?? null]);
-  if ("wall" in p) {
+  const was = JSON.stringify([room.wall_color ?? null, room.wall_colors ?? null, room.floor_material, room.floor_color ?? null, room.wall_tiles ?? null]);
+  if ("tiles" in p) putTiles(room, null, p.tiles);
+  else if ("wall" in p) {
     if (p.wall) room.wall_color = p.wall;
     else delete room.wall_color;
     delete room.wall_colors;
@@ -48,7 +65,7 @@ export function paintRoom(room: Room, p: Paint): boolean {
     delete room.floor_color;
   } else if (p.floor) room.floor_color = p.floor;
   else delete room.floor_color;
-  return was !== JSON.stringify([room.wall_color ?? null, room.wall_colors ?? null, room.floor_material, room.floor_color ?? null]);
+  return was !== JSON.stringify([room.wall_color ?? null, room.wall_colors ?? null, room.floor_material, room.floor_color ?? null, room.wall_tiles ?? null]);
 }
 
 /** Where the paint goes: a room, and with "One wall" its wall. */
@@ -61,6 +78,8 @@ interface State {
   on: boolean;
   side: Side;
   one: boolean;
+  /** Tiles up to PART_HEIGHT only. */
+  part: boolean;
   hand: Partial<Record<Side, Paint>>;
   at: Target | "all" | null;
   ui: HTMLElement | null;
@@ -72,7 +91,7 @@ interface State {
 const states = new WeakMap<House, State>();
 const stateOf = (h: House): State => {
   let s = states.get(h);
-  if (!s) states.set(h, (s = { on: false, side: "walls", one: false, hand: {}, at: null, ui: null, off: null, hold: null }));
+  if (!s) states.set(h, (s = { on: false, side: "walls", one: false, part: false, hand: {}, at: null, ui: null, off: null, hold: null }));
   return s;
 };
 
@@ -81,7 +100,7 @@ function target(h: House, x: number, y: number): Target | null {
   const s = stateOf(h);
   if (!fv || !plan) return null;
   const wall = wallAt(h.viewer, fv, plan, x, y);
-  if (s.side === "walls" && s.one) return wall && { roomId: wall.roomId, edge: wall.edge };
+  if (s.side !== "floor" && s.one) return wall && { roomId: wall.roomId, edge: wall.edge };
   if (wall) return { roomId: wall.roomId, edge: null };
   const at = h.floorPoint(x, y);
   const roomId = at && h.ed.roomAt(at);
@@ -99,10 +118,15 @@ function apply(h: House, at: Target | "all"): void {
     if (room && (room.wall_colors?.[at.edge] ?? null) !== p.wall) ed.setWallColour(room, at.edge, p.wall);
     return;
   }
+  if (at !== "all" && at.edge !== null && "tiles" in p) {
+    const room = rooms.find((r) => r.id === at.roomId);
+    if (room && JSON.stringify(room.wall_tiles?.[at.edge] ?? null) !== JSON.stringify(p.tiles)) setWallTiles(ed, room, at.edge, p.tiles);
+    return;
+  }
   const meant = (r: Room) => at === "all" || r.id === at.roomId;
   if (!rooms.some((r) => meant(r) && paintRoom(structuredClone(r), p))) return;
   // the first colour of a home brings a look that shows colours, and the panel says so
-  if (!hasWallColours(ed._doc) && !("material" in p)) ed._notice = s.side === "walls" ? ed.t("wall_colors_shown") : ed.t("floor_colour_shown");
+  if (!hasWallColours(ed._doc) && !("material" in p)) ed._notice = s.side !== "floor" ? ed.t("wall_colors_shown") : ed.t("floor_colour_shown");
   ed.change((_, f) => f.rooms.filter(meant).forEach((r) => paintRoom(r, p)));
 }
 
@@ -116,7 +140,7 @@ function mark(h: House): void {
   h.marks.clear("paint-");
   h.labels.clear("paint-");
   if (!plan || !at || !rooms.length) return;
-  const walls = s.side === "walls";
+  const walls = s.side !== "floor";
   if (at === "all") {
     rooms.forEach((r) => h.marks.set(`paint-${r.id}`, { points: r.points, width: 3 }));
     const all = rooms.flatMap((r) => r.points);
@@ -154,7 +178,8 @@ function draw(h: House): void {
   const free = ed.isEditor && !ed._placing && !ed.houseTool && !!ed.floor?.rooms.length;
   if (!free) return void render(nothing, s.ui);
   if (!s.on) return void render(html`<button class="fp3d-paint-open" @click=${() => start(h)}>${barIcon("colour")} ${ed.t("wallpaint")}</button>`, s.ui);
-  const walls = s.side === "walls";
+  const walls = s.side !== "floor";
+  const tiles = s.side === "tiles";
   const hand = s.hand[s.side];
   const take = (p: Paint) => {
     s.hand[s.side] = p;
@@ -166,29 +191,41 @@ function draw(h: House): void {
     draw(h);
     mark(h);
   };
+  // the tiles in hand go on to the other height
+  const part = () => {
+    s.part = !s.part;
+    if (hand && "tiles" in hand && hand.tiles) s.hand.tiles = { tiles: { ...hand.tiles, height: s.part ? PART_HEIGHT : null } };
+    go("tiles");
+  };
   const same = (p: Paint) => JSON.stringify(p) === JSON.stringify(hand);
-  const swatches: [Paint, string, string][] = walls
-    ? WALLS.map(([hex, name]) => [{ wall: hex }, hex, ed.t(name)])
-    : FLOOR_MATERIALS.map((m) => [{ material: m }, `#${FLOOR_REAL[m].toString(16).padStart(6, "0")}`, ed.t(`mat_${m}` as I18nKey)]);
-  const none: Paint = walls ? { wall: null } : { floor: null };
+  const high = (t: Omit<WallTiles, "height">): WallTiles => ({ height: s.part ? PART_HEIGHT : null, ...t });
+  const swatches: [Paint, string, string][] = tiles
+    ? TILES.map(([t, name]) => [{ tiles: high(t) }, tilePicture(t), ed.t(name)])
+    : walls
+    ? WALLS.map(([hex, name]) => [{ wall: hex }, `background:${hex}`, ed.t(name)])
+    : FLOOR_MATERIALS.map((m) => [{ material: m }, `background:#${FLOOR_REAL[m].toString(16).padStart(6, "0")}`, ed.t(`mat_${m}` as I18nKey)]);
+  const none: Paint = tiles ? { tiles: null } : walls ? { wall: null } : { floor: null };
   const own = hand && ("wall" in hand ? hand.wall : "floor" in hand ? hand.floor : null);
   const other = !!own && !swatches.some(([p]) => same(p));
-  const name = !hand ? "" : same(none) ? ed.t("colour_reset") : (swatches.find(([p]) => same(p))?.[2] ?? own ?? "");
+  const undo = ed.t(tiles ? "wall_tiles_none" : "colour_reset");
+  const name = !hand ? "" : same(none) ? undo : (swatches.find(([p]) => same(p))?.[2] ?? own ?? "");
   const wall = walls && s.one;
-  const say = !hand ? ed.t(wall ? "wallpaint_pick_wall" : "wallpaint_pick") : ed.t(wall ? "wallpaint_tap_wall" : "wallpaint_tap", { colour: name });
+  const say = !hand ? ed.t(tiles ? (wall ? "tiles_pick_wall" : "tiles_pick") : wall ? "wallpaint_pick_wall" : "wallpaint_pick") : ed.t(wall ? "wallpaint_tap_wall" : "wallpaint_tap", { colour: name });
   render(
     html`<div class="fp3d-paint-bar" role="group" aria-label=${ed.t("wallpaint")}>
       <div class="fp3d-paint-say"><span role="status">${say}</span><button class="fp3d-paint-x" aria-label=${ed.t("close")} title=${ed.t("close")} @click=${() => stop(h)}>${uiIcon("x")}</button></div>
       <div class="fp3d-paint-rows"><div class="fp3d-paint-row">
-        <button class="fp3d-paint-word" aria-pressed=${walls} @click=${() => go("walls")}>${ed.t("wallpaint_walls")}</button>
+        <button class="fp3d-paint-word" aria-pressed=${s.side === "walls"} @click=${() => go("walls")}>${ed.t("wallpaint_walls")}</button>
+        <button class="fp3d-paint-word" aria-pressed=${tiles} @click=${() => go("tiles")}>${ed.t("wallpaint_tiles")}</button>
         <button class="fp3d-paint-word" aria-pressed=${!walls} @click=${() => go("floor")}>${ed.t("wallpaint_floor")}</button>
-        ${walls ? html`<button class="fp3d-paint-word fp3d-paint-one" aria-pressed=${s.one} @click=${() => ((s.one = !s.one), go("walls"))}>${ed.t("wallpaint_one")}</button>` : nothing}
+        ${walls ? html`<button class="fp3d-paint-word fp3d-paint-one" aria-pressed=${s.one} @click=${() => ((s.one = !s.one), go(s.side))}>${ed.t("wallpaint_one")}</button>` : nothing}
+        ${tiles ? html`<button class="fp3d-paint-word fp3d-paint-one" aria-pressed=${s.part} title=${ed.t("tiles_part_hint")} @click=${part}>${ed.t("tiles_part")}</button>` : nothing}
       </div>
       <div class="fp3d-paint-row">
-        ${swatches.map(([p, hex, label]) => html`<button class="fp3d-paint-sw" style=${`background:${hex}`} aria-label=${label} title=${label} aria-pressed=${same(p)} @click=${() => take(p)}></button>`)}
-        <button class="fp3d-paint-sw fp3d-paint-none" aria-label=${ed.t("colour_reset")} title=${ed.t("colour_reset")} aria-pressed=${!!hand && same(none)} @click=${() => take(none)}>${uiIcon("undo")}</button>
-        <span class="fp3d-paint-other">${ed.t("wallpaint_other")}
-          ${colourField({ value: other ? own : null, label: ed.t("wallpaint_other"), t: (k, v) => ed.t(k, v), onChange: (hex) => hex && take(walls ? { wall: hex } : { floor: hex }) })}${colourReset({ value: other ? own : null, fallback: null, label: ed.t("colour_reset"), onReset: () => take(none) })}</span>
+        ${swatches.map(([p, look, label]) => html`<button class="fp3d-paint-sw" style=${look} aria-label=${label} title=${label} aria-pressed=${same(p)} @click=${() => take(p)}></button>`)}
+        <button class="fp3d-paint-sw fp3d-paint-none" aria-label=${undo} title=${undo} aria-pressed=${!!hand && same(none)} @click=${() => take(none)}>${uiIcon("undo")}</button>
+        ${tiles ? nothing : html`<span class="fp3d-paint-other">${ed.t("wallpaint_other")}
+          ${colourField({ value: other ? own : null, label: ed.t("wallpaint_other"), t: (k, v) => ed.t(k, v), onChange: (hex) => hex && take(walls ? { wall: hex } : { floor: hex }) })}${colourReset({ value: other ? own : null, fallback: null, label: ed.t("colour_reset"), onReset: () => take(none) })}</span>`}
       </div></div>
     </div>`,
     s.ui,

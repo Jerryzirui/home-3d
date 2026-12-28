@@ -3,13 +3,14 @@
 // rebuilt as merged geometry whenever a state changes (and during the short open/close animation),
 // so all windows of a floor stay three draw calls: frames, glass and blinds.
 
+import { HOUSE_NATURAL, HOUSE_NEON } from "../look-surface.ts";
 import { Color, Float32BufferAttribute, type BufferGeometry } from "three";
-import { sidelightLayout, isFrontDoor, openingStyle } from "../model.ts";
+import { sidelightLayout, isFrontDoor, openingStyle, panesOf } from "../model.ts";
 import type { Opening } from "../model.ts";
 import type { OpeningInfo } from "./build.ts";
 import { ALWAYS, GeoBuffer, shade } from "./geo.ts";
-import { palette, SIGN_MARK, WALL_TINT } from "./palette.ts";
-import { shapedBlind, shapedGlassWall, shapedWindow, type WindowPen } from "./shaped-window.ts";
+import { doorColor, frameColor, hexColor, palette, SIGN_MARK, WALL_TINT, wallTinting } from "./palette.ts";
+import { keepOwn, ownPaint, shapedBlind, shapedGlassWall, shapedWindow, type WindowPen } from "./shaped-window.ts";
 import { LOCK_COLOURS, type LockLook } from "../live-fx.ts";
 
 export interface OpeningState {
@@ -37,8 +38,8 @@ export const CLOSED: OpeningState = { open: 0, open2: 0, tilt: 0, tilt2: 0, cove
 
 /** Colours of the parts: neon, or natural materials while a homely style is on (palette.ts, #436): white frames and leaves, a grey door front. */
 const OP = palette(
-  { FRAME: 0x1f3052, FRAME_TOP: 0x2a4270, SASH: 0x22375f, SILL: 0x1c2a47, BLIND_BOX: 0x16223a, LEAF: 0x1c2c4d, LEAF_TOP: 0x27406b, LEAF_FRONT: 0x111a30, LEAF_FRONT_TOP: 0x1c2a47, HANDLE: 0x5b7cff, HANDLE_TOP: 0x8aa2ff, GLASS: shade(0x37e0ff, 0.08) },
-  { FRAME: 0xf3f3f1, FRAME_TOP: 0xfbfbfa, SASH: 0xeeeeec, SILL: 0xe3dfd7, BLIND_BOX: 0xdedbd5, LEAF: 0xdcd7cd, LEAF_TOP: 0xe9e5dd, LEAF_FRONT: 0x464b53, LEAF_FRONT_TOP: 0x585e67, HANDLE: 0x9da3ab, HANDLE_TOP: 0xbcc2c9, GLASS: new Color(0xb9d6e6) },
+  { FRAME: HOUSE_NEON.frame, FRAME_TOP: 0x2a4270, SASH: 0x22375f, SILL: 0x1c2a47, BLIND_BOX: 0x16223a, LEAF: HOUSE_NEON.leaf, LEAF_TOP: 0x27406b, LEAF_FRONT: HOUSE_NEON.front, LEAF_FRONT_TOP: 0x1c2a47, HANDLE: 0x5b7cff, HANDLE_TOP: 0x8aa2ff, GLASS: shade(0x37e0ff, 0.08) },
+  { FRAME: HOUSE_NATURAL.frame, FRAME_TOP: 0xfbfbfa, SASH: 0xeeeeec, SILL: 0xe3dfd7, BLIND_BOX: 0xdedbd5, LEAF: HOUSE_NATURAL.leaf, LEAF_TOP: 0xe9e5dd, LEAF_FRONT: HOUSE_NATURAL.front, LEAF_FRONT_TOP: 0x585e67, HANDLE: 0x9da3ab, HANDLE_TOP: 0xbcc2c9, GLASS: new Color(0xb9d6e6) },
 );
 
 const OPEN_WARM = 0xffb547;
@@ -55,6 +56,7 @@ type Tf = (x: number, n: number, y: number) => number[];
 
 /** Box in local coordinates (x along the opening, n towards the room, y up), all six faces. */
 function box(buf: GeoBuffer, tf: Tf, x0: number, x1: number, n0: number, n1: number, y0: number, y1: number, side: Color, top: Color, fold: number): void {
+  const from = buf.c.length;
   const v = (x: number, n: number, y: number) => tf(x, n, y);
   const quads: [number[], number[], number[], number[], Color][] = [
     [v(x0, n0, y1), v(x1, n0, y1), v(x1, n1, y1), v(x0, n1, y1), top],
@@ -68,6 +70,7 @@ function box(buf: GeoBuffer, tf: Tf, x0: number, x1: number, n0: number, n1: num
     buf.tri(a, b, c, col, col, col, undefined, fold);
     buf.tri(a, c, d, col, col, col, undefined, fold);
   }
+  keepOwn(buf, from, side);
 }
 
 /** Box split at the cut height: the part above folds away with its wall. */
@@ -76,6 +79,83 @@ function splitBox(buf: GeoBuffer, tf: Tf, x0: number, x1: number, n0: number, n1
   if (y0 >= cut - 1e-6) return box(buf, tf, x0, x1, n0, n1, y0, y1, side, top, bucket);
   box(buf, tf, x0, x1, n0, n1, y0, cut, side, top, ALWAYS);
   box(buf, tf, x0, x1, n0, n1, cut, y1, side, top, bucket);
+}
+
+/** The colours of a frame painted by its owner (#923): the frame, its lighter top and the sash. */
+interface FramePaint {
+  frame: Color;
+  top: Color;
+  sash: Color;
+}
+
+/** An opening's own frame colour, else the house's; null where wall colours do not show, or for neither. */
+function framePaint(o: Opening): FramePaint | null {
+  const hex = wallTinting() ? (hexColor(o.frame_color) ?? frameColor()) : null;
+  if (hex === null) return null;
+  return { frame: ownPaint(new Color(hex)), top: ownPaint(new Color(hex).lerp(new Color(0xffffff), 0.06)), sash: ownPaint(shade(hex, 0.93)) };
+}
+
+/** The two faces of a leaf: towards the opening's room, and away from it. */
+interface LeafPaint {
+  room: FacePaint;
+  out: FacePaint;
+  /** The faces have colours of their own: the leaf is drawn as two halves. */
+  two: boolean;
+}
+interface FacePaint {
+  side: Color;
+  top: Color;
+}
+
+/**
+ * The colour someone chose for a leaf (#923): its own, else the house's for a door inside; its other side may have another.
+ * Null for neither. Where wall colours do not show it is `plain`, in as many pieces (the zoom style pairs the two, #456).
+ */
+function leafPaint(o: Opening, exterior: boolean, plain: FacePaint, plainHex: number): LeafPaint | null {
+  const own = hexColor(o.leaf_color);
+  const other = hexColor(o.leaf_color_out);
+  const hex = own ?? (o.type === "door" && !exterior ? doorColor() : null);
+  if (hex === null && other === null) return null;
+  const two = other !== null;
+  if (!wallTinting()) return { room: plain, out: plain, two };
+  const face = (h: number): FacePaint => ({ side: ownPaint(new Color(h)), top: ownPaint(new Color(h).lerp(new Color(0xffffff), 0.06)) });
+  const room = face(hex ?? plainHex);
+  return { room, out: other === null ? room : face(other), two };
+}
+
+/** A board of a leaf; its side towards the room is at `n1`, or at `n0` when `flip`. */
+function leafBoard(buf: GeoBuffer, tf: Tf, x0: number, x1: number, n0: number, n1: number, y0: number, y1: number, p: LeafPaint, flip: boolean, cut: number, bucket: number): void {
+  if (!p.two) return splitBox(buf, tf, x0, x1, n0, n1, y0, y1, p.room.side, p.room.top, cut, bucket);
+  const mid = (n0 + n1) / 2;
+  const [a, b] = flip ? [p.room, p.out] : [p.out, p.room];
+  splitBox(buf, tf, x0, x1, n0, mid, y0, y1, a.side, a.top, cut, bucket);
+  splitBox(buf, tf, x0, x1, mid, n1, y0, y1, b.side, b.top, cut, bucket);
+}
+
+/** Height of a section of a garage door, and of the joint under it (as the slats' texture has them). */
+const SECTION = 0.5;
+const SECTION_JOINT = 0.014;
+
+/** A garage door in a colour of its own: boards from `y1` down with a set-back joint between them (the texture takes no own colour). */
+function sections(buf: GeoBuffer, tf: Tf, x0: number, x1: number, n: number, y0: number, y1: number, p: LeafPaint, cut: number, bucket: number): void {
+  const joint: LeafPaint = { ...p, room: { side: p.room.top, top: p.room.top }, out: { side: p.out.top, top: p.out.top } };
+  for (let top = y1; top > y0 + 1e-6; top -= SECTION) {
+    const low = Math.max(y0, top - SECTION);
+    const seam = low > y0 + 1e-6 ? SECTION_JOINT : 0;
+    leafBoard(buf, tf, x0, x1, n - 0.015, n + 0.015, low + seam, top, p, false, cut, bucket);
+    if (seam) leafBoard(buf, tf, x0, x1, n - 0.007, n + 0.007, low, low + seam, joint, false, cut, bucket);
+  }
+}
+
+/** Where the glass begins over a leaf's solid lower part (#923); `low` without one, and some glass is always left. */
+function footOf(o: Pick<Opening, "panel_height">, sill: number, low: number, high: number): number {
+  const y = Math.min(high - 0.2, sill + (o.panel_height ?? 0));
+  return y > low + 0.12 ? y : low;
+}
+
+/** The middles of the bars that part `a` to `b` into `n` equal panes. */
+function paneBars(n: number, a: number, b: number, bar: (at: number) => void): void {
+  for (let i = 1; i < n; i++) bar(a + ((b - a) * i) / n);
 }
 
 /** Flat quad in a local plane (for glass and slats), split at the cut height, with optional uvs. */
@@ -114,7 +194,7 @@ export function rollerBoxInside(o: Pick<Opening, "blind_side">): boolean {
  * it, and the slats wind up into the box, so they vanish there (never a jump). The box rides on the wall face, the
  * curtain runs in a plane just off it, tucked between the rails.
  */
-function rollerDoor(info: OpeningInfo, tf: Tf, st: OpeningState, cut: number, bucket: number, frames: GeoBuffer, blinds: GeoBuffer): void {
+function rollerDoor(info: OpeningInfo, tf: Tf, st: OpeningState, cut: number, bucket: number, frames: GeoBuffer, blinds: GeoBuffer, paint: FramePaint | null, leaf: LeafPaint | null): void {
   const W = info.width;
   const { sill: S, top: T } = info;
   const inside = rollerBoxInside(info.opening);
@@ -127,14 +207,14 @@ function rollerDoor(info: OpeningInfo, tf: Tf, st: OpeningState, cut: number, bu
   const lo = Math.min(nA, nB);
   const hi = Math.max(nA, nB);
   // the box and rails take the door frame's colours, so the neon look edges them like the frame (a dark box vanished)
-  const boxC = new Color(OP.FRAME);
-  const frameTop = new Color(OP.FRAME_TOP);
+  const boxC = paint?.frame ?? new Color(OP.FRAME);
+  const frameTop = paint?.top ?? new Color(OP.FRAME_TOP);
   // the box over the head, a little wider than the opening, and the rails on both sides, down to the floor
   splitBox(frames, tf, -0.07, W + 0.07, lo, hi, T, T + ROLLER_BOX, boxC, frameTop, cut, bucket);
   const r0 = Math.min(face, plane + dir * 0.025);
   const r1 = Math.max(face, plane + dir * 0.025);
-  splitBox(frames, tf, -0.05, 0.05, r0, r1, S, T, new Color(OP.FRAME), frameTop, cut, bucket);
-  splitBox(frames, tf, W - 0.05, W + 0.05, r0, r1, S, T, new Color(OP.FRAME), frameTop, cut, bucket);
+  splitBox(frames, tf, -0.05, 0.05, r0, r1, S, T, boxC, frameTop, cut, bucket);
+  splitBox(frames, tf, W - 0.05, W + 0.05, r0, r1, S, T, boxC, frameTop, cut, bucket);
   // a thin bright edge round the front of the box and along each rail: in the neon look they read as outlined parts
   // (a plain dark navy box vanished against the wall); in the homely looks it is a slim metal trim
   const edge = new Color(OP.HANDLE);
@@ -169,12 +249,16 @@ function rollerDoor(info: OpeningInfo, tf: Tf, st: OpeningState, cut: number, bu
     const b = tf(W - 0.05, nLow, y);
     const c = tf(W - 0.05, nHigh + (nLow - nHigh) * (1 - f), top);
     const d = tf(0.05, nHigh + (nLow - nHigh) * (1 - f), top);
+    if (leaf) {
+      leafBoard(frames, tf, 0.05, W - 0.05, Math.min(nHigh, nLow), Math.max(nHigh, nLow), y, top, leaf, false, cut, bucket);
+      continue;
+    }
     const fold = top <= cut + 1e-6 ? ALWAYS : y >= cut - 1e-6 ? bucket : ALWAYS;
     blinds.tri(a, b, c, slat, slat, slat, [0, 0.03, 1, 0.03, 1, 0.03 + 0.82 * f], fold);
     blinds.tri(a, c, d, slat, slat, slat, [0, 0.03, 1, 0.03 + 0.82 * f, 0, 0.03 + 0.82 * f], fold);
   }
   // the bottom bar slides up into the box with the curtain: it shrinks to nothing under the head
-  if (barTop - bottom > 0.002) splitBox(frames, tf, 0.05, W - 0.05, plane - 0.02, plane + 0.02, bottom, barTop, new Color(OP.FRAME), frameTop, cut, bucket);
+  if (barTop - bottom > 0.002) splitBox(frames, tf, 0.05, W - 0.05, plane - 0.02, plane + 0.02, bottom, barTop, boxC, frameTop, cut, bucket);
 }
 
 /** A blind hung inside the room (a roller shade): windows and doors only, never a garage door. */
@@ -351,7 +435,7 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
   const frames = new GeoBuffer();
   const glass = new GeoBuffer();
   const blinds = new GeoBuffer(true);
-  const frameC = new Color(OP.FRAME);
+  const plainFrame = new Color(OP.FRAME);
   const frameTop = new Color(OP.FRAME_TOP);
   const frameTris: OpeningParts["frameTris"] = [];
   const glassTris: OpeningParts["glassTris"] = [];
@@ -366,30 +450,37 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
     // local frame: x from the opening start along the wall, n from the wall axis towards the room
     const tf: Tf = (x, n, y) => [info.start[0] + info.axis[0] * x + info.toRoom[0] * n, y, info.start[1] + info.axis[1] * x + info.toRoom[1] * n];
     const mid = (info.faceRoom - info.faceOut) / 2;
+    // the frame's own colour or the house's (#923), else the style's
+    const paint = framePaint(info.opening);
+    const frameC = paint?.frame ?? plainFrame;
+    const headC = paint?.top ?? frameTop;
     // highlighted while open, or while closed when the opening asks for it (and a sensor knows)
     const markClosed = info.opening.mark === "closed";
     // a window with a sloped top or a peak (#663) is drawn cut to its shape
-    const pen: WindowPen | null = info.head ? { frames, glass, blinds, tf, cut, bucket, frame: frameC, top: frameTop, glassColor: OP.GLASS } : null;
+    const pen: WindowPen | null = info.head ? { frames, glass, blinds, tf, cut, bucket, frame: frameC, top: headC, glassColor: OP.GLASS } : null;
     // a passage (wall opening without a door) shows nothing but the gap in the wall
     const passage = info.opening.type === "door" && openingStyle(info.opening, info.exterior) === "passage";
+    const plainGarage: FacePaint = { side: new Color(OP.LEAF), top: new Color(OP.LEAF_TOP) };
+    const garage = info.opening.type === "garage" ? leafPaint(info.opening, info.exterior, plainGarage, HOUSE_NATURAL.garage) : null;
     if ((info.opening.type === "door" && !passage) || info.opening.type === "garage") {
       // door frame (Zarge) around the opening, covering the reveal on both faces; an open garage door glows warm
       const n0 = -info.faceOut - 0.012;
       const n1 = info.faceRoom + 0.012;
       const garageOpen = info.opening.type === "garage" && (markClosed ? !!st.sensed && (st.cover ?? 1) >= 0.95 : (st.cover ?? 1) < 0.95);
-      const frameC = garageOpen ? shade(OPEN_WARM, 0.8) : new Color(OP.FRAME);
-      const frameTop = garageOpen ? shade(OPEN_WARM, 1) : new Color(OP.FRAME_TOP);
+      const paint = garageOpen ? null : framePaint(info.opening);
+      const frameC = garageOpen ? shade(OPEN_WARM, 0.8) : (paint?.frame ?? new Color(OP.FRAME));
+      const headC = garageOpen ? shade(OPEN_WARM, 1) : (paint?.top ?? new Color(OP.FRAME_TOP));
       // a door's smart lock tints its frame (#622): faintly green while locked, red while jammed, amber while it is
       // locked with the door standing open; unlocked keeps the frame (the leaf's edge glows instead, #682)
       const tint = st.lock && info.opening.type === "door" ? LOCK_TINT[st.lock] : 0;
       if (tint > 0) {
         frameC.lerp(shade(LOCK_COLOURS[st.lock!], 0.8), tint);
-        frameTop.lerp(shade(LOCK_COLOURS[st.lock!], 1), tint);
+        headC.lerp(shade(LOCK_COLOURS[st.lock!], 1), tint);
       }
       // a door may start above the floor (a cupboard door on a raised landing): everything stands on its sill
-      splitBox(frames, tf, -0.045, 0.02, n0, n1, S, T + 0.045, frameC, frameTop, cut, bucket);
-      splitBox(frames, tf, W - 0.02, W + 0.045, n0, n1, S, T + 0.045, frameC, frameTop, cut, bucket);
-      splitBox(frames, tf, 0.02, W - 0.02, n0, n1, T - 0.02, T + 0.045, frameC, frameTop, cut, bucket);
+      splitBox(frames, tf, -0.045, 0.02, n0, n1, S, T + 0.045, frameC, headC, cut, bucket);
+      splitBox(frames, tf, W - 0.02, W + 0.045, n0, n1, S, T + 0.045, frameC, headC, cut, bucket);
+      splitBox(frames, tf, 0.02, W - 0.02, n0, n1, T - 0.02, T + 0.045, frameC, headC, cut, bucket);
     }
     if (info.opening.type === "door") {
       // leaves flush with the face they swing towards (the room, or the other side), turning around
@@ -411,9 +502,9 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
         const glassN = face - (s * (front ? 0.06 : 0.04)) / 2;
         const fw = 0.06;
         for (const [a, b] of lights.panels) {
-          splitBox(frames, tf, a, a + fw, n0, n1, S + 0.02, T - 0.02, frameC, frameTop, cut, bucket);
-          splitBox(frames, tf, b - fw, b, n0, n1, S + 0.02, T - 0.02, frameC, frameTop, cut, bucket);
-          splitBox(frames, tf, a + fw, b - fw, n0, n1, S + 0.02, S + 0.12, frameC, frameTop, cut, bucket);
+          splitBox(frames, tf, a, a + fw, n0, n1, S + 0.02, T - 0.02, frameC, headC, cut, bucket);
+          splitBox(frames, tf, b - fw, b, n0, n1, S + 0.02, T - 0.02, frameC, headC, cut, bucket);
+          splitBox(frames, tf, a + fw, b - fw, n0, n1, S + 0.02, S + 0.12, frameC, headC, cut, bucket);
           panel(glass, tf, a + fw, b - fw, glassN, S + 0.12, T - 0.02, OP.GLASS, cut, bucket);
         }
         x0 = lights.x0;
@@ -452,15 +543,35 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
         const warm = markClosed ? !!st.sensed && open < 0.05 : open > 0.9;
         const leafC = warm ? shade(OPEN_WARM, 0.7) : new Color(front ? OP.LEAF_FRONT : OP.LEAF);
         const leafTop = warm ? shade(OPEN_WARM, 0.9) : new Color(front ? OP.LEAF_FRONT_TOP : OP.LEAF_TOP);
+        // the side towards the room is the face it lies flush with when it swings in
+        const flip = s < 0;
+        const chosen = leafPaint(info.opening, info.exterior, { side: leafC, top: leafTop }, front ? OP.LEAF_FRONT : OP.LEAF);
+        const orange: FacePaint = { side: leafC, top: leafTop };
+        const leaf: LeafPaint = chosen && !warm ? chosen : { room: orange, out: orange, two: !!chosen?.two };
         if (style === "glass") {
-          // a glass door: slim stiles and rails around a pane
-          splitBox(frames, leafTf, 0, 0.05, -thick, 0, S + 0.01, T - 0.01, leafC, leafTop, cut, bucket);
-          splitBox(frames, leafTf, lw - 0.05, lw, -thick, 0, S + 0.01, T - 0.01, leafC, leafTop, cut, bucket);
-          splitBox(frames, leafTf, 0.05, lw - 0.05, -thick, 0, S + 0.01, S + 0.12, leafC, leafTop, cut, bucket);
-          splitBox(frames, leafTf, 0.05, lw - 0.05, -thick, 0, T - 0.08, T - 0.01, leafC, leafTop, cut, bucket);
-          panel(glass, leafTf, 0.05, lw - 0.05, -thick / 2, S + 0.12, T - 0.08, OP.GLASS, cut, bucket);
+          // a glass door: slim stiles and rails around the glass, in the frame's colour where it has one
+          const railC = (!warm && paint?.frame) || leafC;
+          const railTop = (!warm && paint?.top) || leafTop;
+          const foot = footOf(info.opening, S, S + 0.12, T - 0.08);
+          const framed = !warm && !!paint;
+          const board = (a: number, b: number, y0: number, y1: number, n0: number, n1: number) => leafBoard(frames, leafTf, a, b, n0, n1, y0, y1, leaf, flip, cut, bucket);
+          const rail = (a: number, b: number, y0: number, y1: number, n0 = -thick, n1 = 0) => (framed ? splitBox(frames, leafTf, a, b, n0, n1, y0, y1, railC, railTop, cut, bucket) : board(a, b, y0, y1, n0, n1));
+          rail(0, 0.05, S + 0.01, T - 0.01);
+          rail(lw - 0.05, lw, S + 0.01, T - 0.01);
+          // a solid lower part: a board set back between the bottom rail and a rail under the glass
+          if (foot > S + 0.12) {
+            rail(0.05, lw - 0.05, S + 0.01, S + 0.12);
+            (chosen ? board : rail)(0.05, lw - 0.05, S + 0.12, foot - 0.07, -thick * 0.72, -thick * 0.28);
+            rail(0.05, lw - 0.05, foot - 0.07, foot);
+          } else rail(0.05, lw - 0.05, S + 0.01, foot);
+          rail(0.05, lw - 0.05, T - 0.08, T - 0.01);
+          panel(glass, leafTf, 0.05, lw - 0.05, -thick / 2, foot, T - 0.08, OP.GLASS, cut, bucket);
+          const [cols, rows] = panesOf(info.opening);
+          const bars = thick * 0.35;
+          paneBars(cols, 0.05, lw - 0.05, (x) => rail(x - 0.011, x + 0.011, foot, T - 0.08, -thick / 2 - bars, -thick / 2 + bars));
+          paneBars(rows, foot, T - 0.08, (y) => rail(0.05, lw - 0.05, y - 0.011, y + 0.011, -thick / 2 - bars, -thick / 2 + bars));
         } else {
-          splitBox(frames, leafTf, 0, lw, -thick, 0, S + 0.01, T - 0.01, leafC, leafTop, cut, bucket);
+          leafBoard(frames, leafTf, 0, lw, -thick, 0, S + 0.01, T - 0.01, leaf, flip, cut, bucket);
         }
         // the pane on both faces of the solid leaf: from outside the leaf hid it (#712)
         for (const n of [0.001, -thick - 0.001]) {
@@ -493,18 +604,22 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
       const leafTf: Tf = (x, n, u) => tf(x, plane + u * Math.sin(a) + n * Math.cos(a), py + u * Math.cos(a) - n * Math.sin(a));
       // the wall's cut height in leaf coordinates: the part above it folds away with the wall
       const cutU = Math.cos(a) > 0.01 ? (cut - py) / Math.cos(a) : py > cut ? -Infinity : Infinity;
-      panel(blinds, leafTf, 0.02, W - 0.02, 0, -k, H - k, new Color(0xd4e0ff), cutU, bucket, 0.5);
+      if (garage) sections(frames, leafTf, 0.02, W - 0.02, 0, -k, H - k, garage, cutU, bucket);
+      else panel(blinds, leafTf, 0.02, W - 0.02, 0, -k, H - k, new Color(0xd4e0ff), cutU, bucket, 0.5);
     } else if (info.opening.type === "garage" && openingStyle(info.opening, info.exterior) === "roller") {
-      rollerDoor(info, tf, st, cut, bucket, frames, blinds);
+      rollerDoor(info, tf, st, cut, bucket, frames, blinds, paint, garage);
     } else if (info.opening.type === "garage") {
       // sectional door: the closed part hangs in the opening, the open part lies under the ceiling
       const closed = Math.min(1, Math.max(0, st.cover ?? 1));
       const panelC = new Color(0xd4e0ff);
       const plane = info.faceRoom - 0.03;
       const bottom = T * (1 - closed);
-      if (closed > 0.01) panel(blinds, tf, 0.02, W - 0.02, plane, bottom, T, panelC, cut, bucket, 0.5);
+      if (closed > 0.01 && garage) sections(frames, tf, 0.02, W - 0.02, plane, bottom, T, garage, cut, bucket);
+      else if (closed > 0.01) panel(blinds, tf, 0.02, W - 0.02, plane, bottom, T, panelC, cut, bucket, 0.5);
       const up = (1 - closed) * T;
-      if (up > 0.01) flatPanel(blinds, tf, 0.02, W - 0.02, plane, plane + up, T + 0.03, panelC, bucket, 0.5);
+      // under the ceiling its outside looks down
+      if (up > 0.01 && garage) for (let n = 0; n < up; n += SECTION) splitBox(frames, tf, 0.02, W - 0.02, plane + n, plane + Math.min(up, n + SECTION - SECTION_JOINT), T + 0.015, T + 0.045, garage.out.side, garage.room.top, -Infinity, bucket);
+      else if (up > 0.01) flatPanel(blinds, tf, 0.02, W - 0.02, plane, plane + up, T + 0.03, panelC, bucket, 0.5);
     } else if (pen && openingStyle(info.opening, info.exterior) === "glass_wall") {
       shapedGlassWall(info, pen, mid, 0.04, 0.025);
       boardsOf(info, infos, frames, tf, mid, 0.025, frameTop, cut, bucket);
@@ -512,16 +627,16 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
       // an indoor glass wall: a slim frame, mullions about every 0.9 m, glass from the floor up, no sashes
       const fw = 0.04;
       const fd = 0.025;
-      splitBox(frames, tf, 0, fw, mid - fd, mid + fd, S, T, frameC, frameTop, cut, bucket);
-      splitBox(frames, tf, W - fw, W, mid - fd, mid + fd, S, T, frameC, frameTop, cut, bucket);
-      splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, S, S + 0.03, frameC, frameTop, cut, bucket);
-      splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, T - fw, T, frameC, frameTop, cut, bucket);
+      splitBox(frames, tf, 0, fw, mid - fd, mid + fd, S, T, frameC, headC, cut, bucket);
+      splitBox(frames, tf, W - fw, W, mid - fd, mid + fd, S, T, frameC, headC, cut, bucket);
+      splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, S, S + 0.03, frameC, headC, cut, bucket);
+      splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, T - fw, T, frameC, headC, cut, bucket);
       boardsOf(info, infos, frames, tf, mid, fd, frameTop, cut, bucket);
       const n = Math.max(1, Math.round((W - 2 * fw) / 0.9));
       const pane = (W - 2 * fw) / n;
       for (let k = 1; k < n; k++) {
         const x = fw + k * pane;
-        splitBox(frames, tf, x - 0.02, x + 0.02, mid - fd, mid + fd, S + 0.03, T - fw, frameC, frameTop, cut, bucket);
+        splitBox(frames, tf, x - 0.02, x + 0.02, mid - fd, mid + fd, S + 0.03, T - fw, frameC, headC, cut, bucket);
       }
       for (let k = 0; k < n; k++) {
         const x0 = fw + k * pane + (k ? 0.02 : 0);
@@ -540,10 +655,10 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
           open: st.open,
           tilt: st.tilt,
           out: info.opening.swing === "out",
-          side: alert ? shade(OPEN_WARM, 0.75) : new Color(OP.SASH),
-          top: alert ? shade(OPEN_WARM, 0.95) : frameTop,
+          side: alert ? shade(OPEN_WARM, 0.75) : (paint?.sash ?? new Color(OP.SASH)),
+          top: alert ? shade(OPEN_WARM, 0.95) : headC,
           glass: alert ? shade(OPEN_WARM, 0.16) : OP.GLASS,
-          bars: openingStyle(info.opening, info.exterior) === "bars",
+          bars: openingStyle(info.opening, info.exterior) === "bars" ? panesOf(info.opening, 2) : null,
           edge: st.unlocked ? [shade(UNLOCKED, 0.85), shade(UNLOCKED, 1)] : null,
           openAngle: OPEN_ANGLE,
           tiltAngle: TILT_ANGLE,
@@ -557,10 +672,10 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
       const fw = 0.06;
       const fd = 0.035;
       // fixed frame in the middle of the wall
-      splitBox(frames, tf, 0, fw, mid - fd, mid + fd, S, T, frameC, frameTop, cut, bucket);
-      splitBox(frames, tf, W - fw, W, mid - fd, mid + fd, S, T, frameC, frameTop, cut, bucket);
-      splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, S, S + (S > 0.05 ? fw : 0.03), frameC, frameTop, cut, bucket);
-      splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, T - fw, T, frameC, frameTop, cut, bucket);
+      splitBox(frames, tf, 0, fw, mid - fd, mid + fd, S, T, frameC, headC, cut, bucket);
+      splitBox(frames, tf, W - fw, W, mid - fd, mid + fd, S, T, frameC, headC, cut, bucket);
+      splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, S, S + (S > 0.05 ? fw : 0.03), frameC, headC, cut, bucket);
+      splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, T - fw, T, frameC, headC, cut, bucket);
       // window board inside and sill outside (by the window's setting; none on a transom light, #655)
       boardsOf(info, infos, frames, tf, mid, fd, frameTop, cut, bucket);
       // sashes: each rotates into the room around its hinge, or tilts around its bottom edge; a
@@ -580,8 +695,8 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
       for (const sash of sashes) {
         const ajar = sash.open > 0.02 || sash.tilt > 0.02;
         const alert = markClosed ? !!st.sensed && !ajar : ajar;
-        const sashC = alert ? shade(OPEN_WARM, 0.75) : new Color(OP.SASH);
-        const sashTop = alert ? shade(OPEN_WARM, 0.95) : frameTop;
+        const sashC = alert ? shade(OPEN_WARM, 0.75) : (paint?.sash ?? new Color(OP.SASH));
+        const sashTop = alert ? shade(OPEN_WARM, 0.95) : headC;
         const sx0 = sash.x0;
         const sx1 = sash.x1;
         const sashW = sx1 - sx0;
@@ -605,15 +720,21 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
         splitBox(frames, sashTf, sashW - sw, sashW, n0, n1, sy0, sy1, sashC, sashTop, sashCut, bucket);
         splitBox(frames, sashTf, sw, sashW - sw, n0, n1, sy0, sy0 + sw, sashC, sashTop, sashCut, bucket);
         splitBox(frames, sashTf, sw, sashW - sw, n0, n1, sy1 - sw, sy1, sashC, sashTop, sashCut, bucket);
-        panel(glass, sashTf, sw, sashW - sw, (n0 + n1) / 2, sy0 + sw, sy1 - sw, alert ? shade(OPEN_WARM, 0.16) : OP.GLASS, sashCut, bucket);
+        // a window with glazing bars: as many panes as it says, on a solid lower part where it has one (#923)
+        const barred = openingStyle(info.opening, info.exterior) === "bars";
+        const foot = barred ? footOf(info.opening, S, sy0 + sw, sy1 - sw) : sy0 + sw;
+        if (foot > sy0 + sw) {
+          splitBox(frames, sashTf, sw, sashW - sw, n0 + 0.018, n1 - 0.018, sy0 + sw, foot - 0.05, sashC, sashTop, sashCut, bucket);
+          splitBox(frames, sashTf, sw, sashW - sw, n0, n1, foot - 0.05, foot, sashC, sashTop, sashCut, bucket);
+        }
+        panel(glass, sashTf, sw, sashW - sw, (n0 + n1) / 2, foot, sy1 - sw, alert ? shade(OPEN_WARM, 0.16) : OP.GLASS, sashCut, bucket);
         // a terrace door with an unlocked smart lock: the main sash's free edge glows like a door leaf's (#682)
         if (st.unlocked && sash.atStart === info.hingeAtStart) splitBox(frames, sashTf, sashW - 0.022, sashW + 0.004, n0 - 0.006, n1 + 0.006, sy0 + 0.02, sy1 - 0.02, shade(UNLOCKED, 0.85), shade(UNLOCKED, 1), sashCut, bucket);
-        if (openingStyle(info.opening, info.exterior) === "bars") {
-          // glazing bars: a cross over the pane
-          const ym = (sy0 + sy1) / 2;
+        if (barred) {
+          const [cols, rows] = panesOf(info.opening, 2);
           const nm = (n0 + n1) / 2;
-          splitBox(frames, sashTf, sw, sashW - sw, nm - 0.012, nm + 0.012, ym - 0.012, ym + 0.012, sashC, sashTop, sashCut, bucket);
-          splitBox(frames, sashTf, sashW / 2 - 0.012, sashW / 2 + 0.012, nm - 0.012, nm + 0.012, sy0 + sw, sy1 - sw, sashC, sashTop, sashCut, bucket);
+          paneBars(rows, foot, sy1 - sw, (y) => splitBox(frames, sashTf, sw, sashW - sw, nm - 0.012, nm + 0.012, y - 0.012, y + 0.012, sashC, sashTop, sashCut, bucket));
+          paneBars(cols, sw, sashW - sw, (x) => splitBox(frames, sashTf, x - 0.012, x + 0.012, nm - 0.012, nm + 0.012, foot, sy1 - sw, sashC, sashTop, sashCut, bucket));
         }
       }
     }

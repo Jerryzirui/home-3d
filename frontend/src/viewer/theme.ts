@@ -9,7 +9,7 @@ import { BLUEPRINT_FILL, DAY, NEON_LIFT, NEON_OWN, OWN_LIFT, PALETTE_SPREAD, blu
 import type { StyleDef } from "../looks.ts";
 import { FLOOR_LOOK, FLOOR_REAL } from "./build.ts";
 import { outdoorLook } from "./outdoor.ts";
-import { FLOOR_MARK, SIGN_MARK, WALL_TINT } from "./palette.ts";
+import { FLOOR_MARK, LIT_MARK, SIGN_MARK, WALL_TINT } from "./palette.ts";
 import { PATTERN_FLOORS } from "../surface-materials.ts";
 
 export type { Theme } from "../themes.ts";
@@ -408,6 +408,11 @@ const THEMED_FN = `vec3 fp3dThemed(vec3 c, bool line) {
   // natural styles and Realistic let it through (no wall has one in the other looks)
   float own = line ? 0.0 : floor(c.r / ${WALL_TINT.toFixed(1)} + 0.25);
   c -= vec3(own * ${WALL_TINT.toFixed(1)});
+  // a lit lamp's shade in its own colour (palette.ts LIT_MARK) glows in it in every look
+  if (own == ${LIT_MARK.toFixed(1)}) {
+    fp3dGlow = 0.9;
+    return c;
+  }
   // a sign (a warning's floor, a padlock: palette.ts SIGN_MARK) is shown as it is in every style
   if (own == ${SIGN_MARK.toFixed(1)}) {
     if (uTheme == ${STYLE_LOOK}) return c;

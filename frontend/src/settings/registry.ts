@@ -4,6 +4,8 @@
 // setting is one entry here. Pure data and functions: no Lit, no texts table (labels are text keys), so tests run it
 // and the page's own bundle stays small.
 
+import { drawnStyle } from "../drawn-style.ts";
+import { houseInLook } from "../look-surface.ts";
 import type { Building, BuildingSettings, StartView } from "../model.ts";
 import { DEFAULT_WEATHER_EFFECTS, householdCalendars, labelScale, WEATHER_EFFECTS } from "../model.ts";
 import type { HomeAssistant } from "../types.ts";
@@ -144,7 +146,7 @@ export type Control =
   | { kind: "time" }
   /** A time of day stored as a number of hours (14.5 = 14:30), picked with the time field (#225). */
   | { kind: "hour" }
-  | { kind: "colour"; fallback: string; clearable?: boolean }
+  | { kind: "colour"; fallback: string | ((env: SettingsEnv) => string); clearable?: boolean }
   | { kind: "range"; min: number; max: number; step: number; /** Words at the two ends instead of the number (#456). */ ends?: [TextKey, TextKey] }
   | { kind: "checks"; options: Option[] | ((env: SettingsEnv) => Option[]) }
   /** A button; `action` names what the page does (it may also write, see Setting.write). */
@@ -1093,6 +1095,34 @@ const SCENE: Setting[] = [
     default: null,
     read: (env) => settingsOf(env).facade_color ?? null,
     write: (env, v) => withSettings(env.building!, { facade_color: v || null }),
+  } as Setting<string | null>,
+  {
+    id: "frame_color",
+    section: "scene",
+    card: "facade",
+    scope: "house",
+    permission: "editor",
+    label: "st_frame_color",
+    hint: "st_frame_color_hint",
+    keywords: ["window", "door", "frame", "paint"],
+    control: { kind: "colour", fallback: (env) => houseInLook("frame", drawnStyle(env.hass, env.building)) },
+    default: null,
+    read: (env) => settingsOf(env).frame_color ?? null,
+    write: (env, v) => withSettings(env.building!, { frame_color: v || null }),
+  } as Setting<string | null>,
+  {
+    id: "door_color",
+    section: "scene",
+    card: "facade",
+    scope: "house",
+    permission: "editor",
+    label: "st_door_color",
+    hint: "st_door_color_hint",
+    keywords: ["door", "inside", "leaf", "paint"],
+    control: { kind: "colour", fallback: (env) => houseInLook("leaf", drawnStyle(env.hass, env.building)) },
+    default: null,
+    read: (env) => settingsOf(env).door_color ?? null,
+    write: (env, v) => withSettings(env.building!, { door_color: v || null }),
   } as Setting<string | null>,
   houseSwitch("sun_shadow", "scene", "sun", "sun_shadow", true, "sun_shadow", "st_sun_shadow_hint", ["sun", "arc", "shadow"]),
   houseSwitch("sun_patches", "scene", "sun", "sun_patches", true, "sun_patches", "st_sun_patches_hint", ["sun", "floor", "light"]),

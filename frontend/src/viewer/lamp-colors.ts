@@ -1,8 +1,9 @@
 // Lamp shades are built with a sentinel colour, so the colour of the light can be written into the
 // merged lamp mesh later without rebuilding it (colour effects change several times per second).
 
-import type { Material } from "three";
+import { Color, type Material } from "three";
 import { ALL_THERE, type FoldMask } from "./fold.ts";
+import { LIT_MARK, WALL_TINT } from "./palette.ts";
 
 /** Pure green: no body colour has r = b = 0, so sentinel vertices are told apart by that. */
 export const SHADE_SENTINEL = 0x00ff00;
@@ -140,4 +141,31 @@ export function litShade(color: ArrayLike<number>, level: number): [number, numb
     for (let i = 0; i < 40 && relLuminance(c) < LIT_MIN_LUMINANCE; i++) c = c.map((v) => (v >= 1 ? v : Math.min(cap, v + 0.02)));
   }
   return c as [number, number, number];
+}
+
+/** How much of the light's own colour a lit shade in a chosen colour takes on, and the most it is brightened. */
+const SHADE_TINT = 0.4;
+const SHADE_GAIN = 2.4;
+
+/**
+ * A lamp's shade in the colour someone chose for it (#923), linear channels and their mark. Off (`glow` null) it is that
+ * colour as it is; on, the light shines through it: the same hue, brighter, a little of the light's colour in it. `flash`: a tap
+ * flashes it towards white.
+ */
+export function ownShade(hex: number, glow: { color: ArrayLike<number>; level: number } | null, flash = 0): [[number, number, number], number] {
+  const c = new Color(hex);
+  if (glow) {
+    const top = Math.max(glow.color[0], glow.color[1], glow.color[2], 1e-3);
+    // a white light is a warm one, as in every lit shade
+    const pale = Math.min(glow.color[0], glow.color[1], glow.color[2]) > 0.9 * top;
+    const light = pale ? new Color(...WARM) : new Color(glow.color[0] / top, glow.color[1] / top, glow.color[2] / top);
+    const k = LIT_MIN + (1 - LIT_MIN) * Math.min(1, Math.max(0, glow.level));
+    c.multiply(new Color(1, 1, 1).lerp(light, SHADE_TINT));
+    const most = Math.max(c.r, c.g, c.b, 1e-3);
+    c.multiplyScalar(Math.min(SHADE_GAIN, 1 / most) * k);
+    // a dark shade lets a glimmer through
+    c.add(light.multiplyScalar(0.025 * k));
+  }
+  if (flash > 0) c.lerp(new Color(1, 1, 1), 0.7 * flash);
+  return [[Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b)], (glow || flash > 0 ? LIT_MARK : 1) * WALL_TINT];
 }

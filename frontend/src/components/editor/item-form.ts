@@ -18,7 +18,7 @@ import { furnitureFootprint } from "../../model.ts";
 import { formatNumber, type I18nKey } from "../../i18n.ts";
 import { type FurnitureField } from "../../item-panel.ts";
 import { gangPlateWidth, gangsOf, splitAliases, MAX_GANGS, TECH_SIZE, type Gang, isLamp, pointInPolygon, polygonArea, uid, type Furniture, type ScreenPicture, clearFirstState } from "../../model.ts";
-import { itemColourRoles, itemRoleColour, parseHex, roleColour, setRoleColour, type ColourRole } from "../../colour-roles.ts";
+import { followedRole, itemColourRoles, itemRoleColour, parseHex, roleColour, setRoleColour, type ColourRole } from "../../colour-roles.ts";
 import { familyPresets, partFamily, partFinishes, partName, partOrder } from "../../colour-parts.ts";
 import { ownMaterial, setRoleMaterial, usualMaterial, type Material } from "../../role-materials.ts";
 import { furnitureName } from "../../furniture-names.ts";
@@ -32,9 +32,8 @@ import { MAX_MOUNT_Y, round, isEnergyDevice, volumeMeter, numberish, binaryish }
 import { colourReset } from "../../colour-reset.ts";
 import { SIGN_DEFAULT, SIGN_FONTS, signFont } from "../../neon-sign.ts";
 import { colourField } from "../../colour-field-tag.ts";
-import { roleInLook } from "../../look-surface.ts";
-import { lookOf, type Theme } from "../../themes.ts";
-import { shownLook } from "../../ha-theme.ts";
+import { roleInLook, SCREEN_OFF, type DrawnStyle } from "../../look-surface.ts";
+import { drawnStyle } from "../../drawn-style.ts";
 import "../colour-field.ts";
 import { loadItemPicker, need } from "./lazy.ts";
 import { hasOnOffState, itemProfile, type ItemProfile } from "../../item-profile.ts";
@@ -52,22 +51,25 @@ const GLOW_DEFAULT = "#38e0ff";
 const openParts = new WeakMap<object, { id: string; role: ColourRole }>();
 
 /** The colour a part has without one of its own: the pack item's (a car's colourway, #404), else its role's in the look. */
-function partBase(f: Furniture, role: ColourRole, look: Theme): string | null {
-  return itemRoleColour(f.type, role) ?? roleInLook(role, look);
+function partBase(f: Furniture, role: ColourRole, look: DrawnStyle): string | null {
+  // a stair's risers and rail are its steps' until they get a colour; a lamp's shade is linen (#923)
+  const like = followedRole(f.type, role);
+  if (like) return roleColour(f.colors, like) ?? roleInLook(like, look);
+  if (shadeOnly(f)) return "#e9e0cf";
+  const item = packItem(f.type);
+  // a screen that is off is near black where a style shows real colours
+  if (role === "glass" && (look.natural || look.base === "realistic") && item?.parts.some((p) => p.screen && p.color === role)) return itemRoleColour(f.type, role) ?? SCREEN_OFF;
+  // a part in a colour of its own that takes this role's colour (`finish`) shows that until then
+  const own = item && !item.parts.some((p) => p.color === role) ? item.parts.find((p) => p.finish === role && p.color?.startsWith("#"))?.color : null;
+  return own ?? itemRoleColour(f.type, role) ?? roleInLook(role, look);
 }
+
+/** A built-in lamp: only its shade takes a colour, and no finish. */
+const shadeOnly = (f: Furniture): boolean => isLamp(f.type) && !isPackType(f.type);
+/** Whether a finish shows on this part: not on a lamp's shade, nor on what still is a part of the steps. */
+const hasFinish = (f: Furniture, role: ColourRole): boolean => !shadeOnly(f) && !(followedRole(f.type, role) && !roleColour(f.colors, role));
 
 /** ItemFormPart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
-/** The look this device shows the 3D view in (the View tab's, #403): a part's default colour is its role's colour there. */
-function deviceLook(hass: Fp3dEditor["hass"]): Theme {
-  let look: string | null = null;
-  try {
-    look = localStorage.getItem("home3d.theme");
-  } catch {
-    // no storage (a private window): the look follows Home Assistant's theme
-  }
-  return shownLook(lookOf(look), hass);
-}
-
 /** The names of our packs that are not installed, by the library they were asked for with (#730). */
 const awayPacks = new WeakMap<readonly FurniturePack[], NamedPack[]>();
 
@@ -381,7 +383,7 @@ export class ItemFormPart {
   renderColourRoles(this: Fp3dEditor, f: Furniture) {
     const roles = partOrder(itemColourRoles(f.type));
     if (!roles.length) return nothing;
-    const look = deviceLook(this.hass);
+    const look = drawnStyle(this.hass, this._doc);
     const open = this.openPart(f);
     return html`<div class="fp3d-parts">
       <div class="fp3d-with-info fp3d-parts-head"><h4 class="fp3d-lib-head">${this.t("colours")}</h4>${this.infoButton("parts_hint", this.t("colours"))}</div>
@@ -395,7 +397,7 @@ export class ItemFormPart {
   }
 
   /** One part's row: its name, the hex field (the swatch opens the popover) and its finish. */
-  renderPartRow(this: Fp3dEditor, f: Furniture, role: ColourRole, roles: readonly ColourRole[], look: Theme, open: boolean) {
+  renderPartRow(this: Fp3dEditor, f: Furniture, role: ColourRole, roles: readonly ColourRole[], look: DrawnStyle, open: boolean) {
     const admin = this.isEditor;
     const name = this.partLabel(f, role, roles);
     const own = roleColour(f.colors, role);
@@ -406,12 +408,12 @@ export class ItemFormPart {
     return html`<div class="fp3d-part-row" data-part=${role}>
       <span class="fp3d-part-name">${name}</span>
       <span class="fp3d-colour-row">${colourField({ value: own, base: partBase(f, role, look), label: name, t, disabled: !admin, clearable: true, onChange: (hex) => this.setPartColour(f, role, hex), onMenu: () => this.togglePart(f, role), expanded: open })}${colourReset({ value: own, fallback: null, label: this.t("colour_reset"), disabled: !admin, onReset: () => this.setPartColour(f, role, null) })}</span>
-      <button type="button" class=${mat ? "fp3d-part-finish" : "fp3d-part-finish fp3d-part-usual"} aria-label=${this.t("finish_of", { part: name, finish })} aria-expanded=${open ? "true" : "false"} aria-controls=${open ? "fp3d-part-pop" : nothing} @click=${() => this.togglePart(f, role)}>${finish}</button>
+      ${!hasFinish(f, role) ? nothing : html`<button type="button" class=${mat ? "fp3d-part-finish" : "fp3d-part-finish fp3d-part-usual"} aria-label=${this.t("finish_of", { part: name, finish })} aria-expanded=${open ? "true" : "false"} aria-controls=${open ? "fp3d-part-pop" : nothing} @click=${() => this.togglePart(f, role)}>${finish}</button>`}
     </div>`;
   }
 
   /** A part's popover (#410, with option C's preset tiles): presets of its family, the hex field, its finishes and the reset. */
-  renderPartPopover(this: Fp3dEditor, f: Furniture, role: ColourRole, roles: readonly ColourRole[], look: Theme) {
+  renderPartPopover(this: Fp3dEditor, f: Furniture, role: ColourRole, roles: readonly ColourRole[], look: DrawnStyle) {
     const admin = this.isEditor;
     const name = this.partLabel(f, role, roles);
     const own = roleColour(f.colors, role);
@@ -436,9 +438,9 @@ export class ItemFormPart {
         ${familyPresets(partFamily(role)).map((p) => html`<button type="button" class="fp3d-tile" aria-pressed=${shown === p.hex ? "true" : "false"} ?disabled=${!admin} @click=${() => this.setPartColour(f, role, p.hex)}><span class="fp3d-tile-sw" style=${`background:${p.hex}`}></span><span>${this.t(p.key as I18nKey)}</span></button>`)}
       </div>
       <div class="fp3d-field"><span>${this.t("paint_hex")}</span><span class="fp3d-colour-row">${colourField({ value: own, base, label: name, t, disabled: !admin, clearable: true, onChange: (hex) => this.setPartColour(f, role, hex) })}${colourReset({ value: own, fallback: null, label: this.t("colour_reset"), disabled: !admin, onReset: () => this.setPartColour(f, role, null) })}</span></div>
-      <div class="fp3d-field"><span>${this.t("finish")}</span><div class="fp3d-seg" role="group" aria-label=${this.t("finish_of", { part: name, finish: materialName(mat ?? usual) })}>
+      ${!hasFinish(f, role) ? nothing : html`<div class="fp3d-field"><span>${this.t("finish")}</span><div class="fp3d-seg" role="group" aria-label=${this.t("finish_of", { part: name, finish: materialName(mat ?? usual) })}>
         ${partFinishes(role, mat).map((m) => html`<button type="button" aria-pressed=${(mat ?? usual) === m ? "true" : "false"} ?disabled=${!admin} @click=${() => this.setPartFinish(f, role, m)}>${m === usual ? this.t("finish_default", { finish: materialName(m) }) : materialName(m)}</button>`)}
-      </div></div>
+      </div></div>`}
     </div>`;
   }
 

@@ -2,6 +2,23 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.5.0 (28 December 2026)
+
+The plan format is still 10. Your plan opens as it is, and looks as it did until you choose something new. Two exceptions: a lamp from a pack whose shade you had already given a colour now shows that colour, and a screen that is off is near black (see below).
+
+- **Tiles on walls (#923):** a room's walls can be tiled, all of them or one by one, up to the ceiling, or from one height to another, such as a splashback over a worktop. You set the size of the tiles, their colour and the colour of the joints. The tiles stand beside windows and doors and are cut with the wall. You find them in the room's **Walls**, and as ready-made tiles under **Colours** in the 3D editor.
+- **Colour of window and door frames (#923):** one for the whole house in **Settings**, under the facade colour, and one for a single window or door, which wins. Sashes, garage door frames and glass doors take it too. The colour shows in the same styles as wall colours: Realistic and the styles with natural materials.
+- **Colour of doors and garage doors (#923):** a door has a colour of its own, and another one for its other side or the outside. **Inside doors** in **Settings** colours all doors inside the house at once. Garage doors of every kind take a colour too. On a glass door it is the solid part, and the bars while the frame has no colour.
+- **Glass doors with small panes (#923):** choose how many panes a glass door has across and down, and how high its solid lower part is. This works for both leaves of a double door. Windows with glazing bars take the same choice.
+- **Stairs in three colours (#923):** the steps, the risers and the handrail each have a colour of their own. With a colour for the risers each step gets a board on top. Stairs from the kits had this already.
+- **Lamp shades keep their colour (#923):** a shade you gave a colour was only seen while the lamp was off, in some styles and dimmed. Now it is that colour when the lamp is off, and glows in it when the lamp is on, in every style. The ceiling, pendant, floor, table and wall lamps that come with Home 3D have a colour for the shade now.
+- **Colour fields show what you see (#923):** a part that you gave no colour shows in the form the colour it is drawn in. The steps of a wooden stair were a pale blue there, and a door frame had an empty field.
+- **Screens that are off are near black (#923):** monitors and TVs without a picture were light grey in Realistic and in the styles with natural materials. A colour that you gave the glass stays.
+- **Potting bench (#924):** a new item of the Outdoor pack, with a stone top and shelves.
+- **Pizza oven (#924):** the portable one of the Outdoor pack has a new look. It stands on the bench or on a table.
+- **More parts take a colour (#923):** the drain gully and the tall hot water cylinders.
+- **A new corner keeps the walls' colours (#923):** when you added or removed a corner of a room, the colours and outside finishes of its walls could move to the next wall.
+
 ## Home 3D 2.4.2 (28 December 2026)
 
 The plan format is still 10. Your plan opens as it is.

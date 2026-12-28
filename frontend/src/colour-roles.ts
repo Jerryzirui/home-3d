@@ -95,7 +95,7 @@ export const COLOUR_PRESETS: readonly ColourPreset[] = [
   { id: "olive", hex: "#7a7d3c" },
 ];
 
-/** The roles a built-in model is drawn in (the furniture tests check this against the models). Lamps have none. */
+/** The roles a built-in model is drawn in (the furniture tests check this against the models). */
 const BUILTIN_ROLES: Record<string, string> = {
   radiator: "white metal",
   ac_unit: "white dark",
@@ -141,8 +141,14 @@ const BUILTIN_ROLES: Record<string, string> = {
   office_chair: "fabric cushion metal dark",
   tall_cabinet: "body dark",
   coat_rack: "body fabric cushion wood metal dark",
-  stairs: "wood",
-  stairs_u: "wood",
+  stairs: "wood white dark",
+  stairs_u: "wood white dark",
+  // the lamps with a shade: its colour (#923); the others are all light
+  lamp_ceiling: "fabric",
+  lamp_pendant: "fabric",
+  lamp_floor: "fabric",
+  lamp_table: "fabric",
+  lamp_wall: "fabric",
   robot_vacuum: "white accent",
   inverter: "white dark",
   home_battery: "white dark",
@@ -178,6 +184,11 @@ export function itemColourRoles(type: string): ColourRole[] {
   if (isPackType(type)) return ["body"];
   const roles = BUILTIN_ROLES[type];
   return roles ? (roles.split(" ") as ColourRole[]) : [];
+}
+
+/** The role whose colour a built-in item's part has until it gets one of its own (#923): a stair's risers and rail are its steps'. */
+export function followedRole(type: string, role: ColourRole): ColourRole | null {
+  return (type === "stairs" || type === "stairs_u") && role !== "wood" ? "wood" : null;
 }
 
 /** The overrides with `role` set to `hex` (lower case), or cleared when `hex` is null or not a colour; null when none are left. */

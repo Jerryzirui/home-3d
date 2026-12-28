@@ -10,6 +10,8 @@ let natural = false;
 let cutTop: number | null = null;
 let tints = false;
 let facade: number | null = null;
+let frames: number | null = null;
+let doors: number | null = null;
 
 /** Every colour table: the object the models read, and its two sets of colours. */
 const tables: { live: object; neon: object; nat: object }[] = [];
@@ -62,7 +64,7 @@ export function inRealPalette<T>(make: () => T): T {
 
 /** What the models are built from now: a part of every cache key of modelled pieces. */
 export function paletteKey(): string {
-  return (natural ? `nat${cutTop ?? ""}` : "") + (tints ? `w${facade ?? ""}` : "");
+  return (natural ? `nat${cutTop ?? ""}` : "") + (tints ? `w${facade ?? ""}${frames === null ? "" : `f${frames}`}${doors === null ? "" : `d${doors}`}` : "");
 }
 
 /**
@@ -86,6 +88,9 @@ export const FLOOR_MARK = { own: 1, planks: 2, joints: 3, grain: 4 } as const;
  */
 export const SIGN_MARK = 5;
 
+/** The mark of a lit lamp's shade in a colour of its own (#923): every look shows it as it is, undimmed; in Realistic it lights itself. */
+export const LIT_MARK = 6;
+
 /** A colour with the mark of a sign. */
 export const signColor = <C extends { r: number; g: number; b: number; setRGB(r: number, g: number, b: number): C }>(c: C): C => c.setRGB(c.r + SIGN_MARK * WALL_TINT, c.g + SIGN_MARK * WALL_TINT, c.b + SIGN_MARK * WALL_TINT);
 
@@ -99,14 +104,14 @@ export function hexColor(hex: string | null | undefined): number | null {
 
 /** The parts of a building whose wall colours matter here (a Building, without importing it). */
 interface Tinted {
-  settings?: { facade_color?: string | null; roof?: { material?: string | null; color?: string | null; sections?: { material?: string | null; color?: string | null }[] } | null };
-  floors: { rooms: { floor_color?: string | null; wall_color?: string | null; wall_colors?: (string | null)[] | null; facades?: (string | null)[] | null }[]; walls?: { color?: string | null }[] }[];
+  settings?: { facade_color?: string | null; frame_color?: string | null; door_color?: string | null; roof?: { material?: string | null; color?: string | null; sections?: { material?: string | null; color?: string | null }[] } | null };
+  floors: { rooms: { floor_color?: string | null; wall_color?: string | null; wall_colors?: (string | null)[] | null; facades?: (string | null)[] | null; wall_tiles?: (object | null)[] | null }[]; openings?: { frame_color?: string | null; leaf_color?: string | null; leaf_color_out?: string | null }[]; walls?: { color?: string | null }[] }[];
 }
 
 /** Whether a building has a wall, floor or facade colour at all. */
 export function hasWallColours(b: Tinted | null | undefined): boolean {
   // a roof covering or colour and a facade finish show the same way (#635)
-  return !!b && (hasDressedShell(b) || hexColor(b.settings?.facade_color) !== null || b.floors.some((f) => f.rooms.some((r) => hexColor(r.wall_color) !== null || hexColor(r.floor_color) !== null || !!r.wall_colors?.some((c) => hexColor(c) !== null)) || !!f.walls?.some((w) => hexColor(w.color) !== null)));
+  return !!b && (hasDressedShell(b) || hexColor(b.settings?.facade_color) !== null || hexColor(b.settings?.frame_color) !== null || hexColor(b.settings?.door_color) !== null || b.floors.some((f) => f.openings?.some((o) => [o.frame_color, o.leaf_color, o.leaf_color_out].some((c) => hexColor(c) !== null)) || f.rooms.some((r) => r.wall_tiles?.some(Boolean))) || b.floors.some((f) => f.rooms.some((r) => hexColor(r.wall_color) !== null || hexColor(r.floor_color) !== null || !!r.wall_colors?.some((c) => hexColor(c) !== null)) || !!f.walls?.some((w) => hexColor(w.color) !== null)));
 }
 
 /**
@@ -114,11 +119,15 @@ export function hasWallColours(b: Tinted | null | undefined): boolean {
  * Neon and the other looks keep their own wall colour), with the facade colour (null: the outer sides stay like the
  * walls). Whether anything changed.
  */
-export function setWallTints(on: boolean, facadeHex: string | null | undefined = null): boolean {
+export function setWallTints(on: boolean, facadeHex: string | null | undefined = null, frameHex: string | null | undefined = null, doorHex: string | null | undefined = null): boolean {
   const f = on ? hexColor(facadeHex) : null;
-  const changed = on !== tints || f !== facade;
+  const w = on ? hexColor(frameHex) : null;
+  const d = on ? hexColor(doorHex) : null;
+  const changed = on !== tints || f !== facade || w !== frames || d !== doors;
   tints = on;
   facade = f;
+  frames = w;
+  doors = d;
   return changed;
 }
 
@@ -130,6 +139,16 @@ export function wallTinting(): boolean {
 /** The colour of the outer sides of the walls (null: like the walls). */
 export function facadeColor(): number | null {
   return facade;
+}
+
+/** The house's colour of window and door frames (null: the style's own, #923). */
+export function frameColor(): number | null {
+  return frames;
+}
+
+/** The house's colour of the doors inside it (null: the style's own, #923). */
+export function doorColor(): number | null {
+  return doors;
 }
 
 /** The colour of cut wall tops in the natural palette (null = light, like the walls). */

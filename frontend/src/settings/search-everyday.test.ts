@@ -92,7 +92,7 @@ const EVERYDAY: readonly [string, string][] = [
   ["time travel", "view:tt"], ["solar panels on the roof", "editor:energy"], ["door", "editor:opening"], ["draw a room", "editor:rect"],
   ["pool", "editor:pool"], ["tiles on desktop", "tiles_on"], ["tiles tablet", "tiles_on"], ["tiles", "home_tiles"], ["lawn", "editor:outdoor"], ["octopus", "energy.balance"], ["bin sticker", "household.bin_next_only"],
   ["where are my styles", "styles"], ["import style", "styles"], ["undo a change", "recent_changes"], ["screen burn", "rest"],
-  ["sofa", "ext:more"],
+  ["sofa", "ext:more"], ["window frames", "frame_color"], ["frame colour", "frame_color"], ["door frame", "frame_color"],
 ];
 
 test("everyday words find their setting or place", () => {

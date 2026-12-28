@@ -254,3 +254,19 @@ test("in menu mode the swatch is a button that asks the host for its popover, an
   f.expanded = true;
   assert.match(flat(f.render()), /aria-expanded=true/);
 });
+
+test("a part's colour in the form is the one that is drawn: natural materials, a palette and Realistic too (#923)", async () => {
+  const { roleInLook, houseInLook, themedSurface } = await import("./look-surface.ts");
+  const { styleById } = await import("./looks.ts");
+  // natural materials and Realistic show the wood of a stair as wood, not as the pale blue of the neon role
+  for (const id of ["cozy", "realistic"]) {
+    const [r, , b] = [1, 3, 5].map((i) => parseInt(roleInLook("wood", styleById(id)!)!.slice(i, i + 2), 16));
+    assert.ok(r > b + 20, `${id}: ${roleInLook("wood", styleById(id)!)}`);
+  }
+  // the shader reads linear channels: a mid grey stays near its own brightness in Neon, and white frames are white in Cozy
+  assert.equal(houseInLook("frame", styleById("cozy")!), "#f3f3f1");
+  const lin = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  const want = themedSurface("day", [lin(0x1f), lin(0x30), lin(0x52)]);
+  const got = [1, 3, 5].map((i) => lin(parseInt(houseInLook("frame", { base: "day" }).slice(i, i + 2), 16)));
+  got.forEach((v, i) => assert.ok(Math.abs(v - Math.min(1, want[i])) < 0.02, `${i}: ${v} ${want[i]}`));
+});

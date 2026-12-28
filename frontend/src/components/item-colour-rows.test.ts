@@ -171,7 +171,20 @@ test("the glow colour is no part: it sits with the link, only when there is one 
 });
 
 test("an item with no colour parts shows no colour block (#410)", async () => {
-  const ed = await editor({ id: "l", type: "lamp_ceiling", x: 1, z: 1, rotation: 0, w: 0.4, d: 0.4, h: 0.1, variant: null } as Furniture);
+  const ed = await editor({ id: "l", type: "lamp_spot", x: 1, z: 1, rotation: 0, w: 0.4, d: 0.4, h: 0.1, variant: null } as Furniture);
   assert.equal(flat(ed.renderColourRoles(ed.furnitureItem)), "");
+  setPacks([]);
+});
+
+test("a lamp's shade has a colour row without a finish; a stair's risers and rail follow its steps (#923)", async () => {
+  const lamp = await editor({ id: "l", type: "lamp_table", x: 1, z: 1, rotation: 0, w: 0.3, d: 0.3, h: 0.45, variant: null } as Furniture);
+  const row = flat(lamp.renderColourRoles(lamp.furnitureItem));
+  assert.match(row, />Shade</);
+  assert.doesNotMatch(row, /fp3d-part-finish/);
+  const stair = await editor({ id: "s", type: "stairs", x: 1, z: 1, rotation: 0, w: 0.9, d: 3, h: 2.5, variant: null, colors: { wood: "#885522", dark: "#222326" } } as Furniture);
+  const rows = flat(stair.renderColourRoles(stair.furnitureItem));
+  for (const name of ["Steps", "Risers", "Handrail"]) assert.match(rows, new RegExp(`>${name}<`));
+  assert.match(rows, /\.label=Risers \.t= \.base=#885522/, "the risers show the steps' colour");
+  assert.equal(rows.match(/class="?fp3d-part-finish/g)?.length, 2, "steps and handrail have a finish, risers not yet");
   setPacks([]);
 });

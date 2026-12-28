@@ -1,6 +1,8 @@
 // Doors and windows: placing them on walls (snap, spacing, hover notes), their kinds, the plan drawing, the
 // room's openings list and the opening form.
 
+import { drawnStyle } from "../../drawn-style.ts";
+import { houseInLook } from "../../look-surface.ts";
 import { html, nothing, svg } from "lit";
 import { entityName, openingEntities, slatTilt, windowPosition } from "../../devices.ts";
 import { snapOnWall, snapTolerance, wallGuides, type Span, type WallSnap } from "../../geometry/snap-guides.ts";
@@ -9,13 +11,14 @@ import { sidelightLayout } from "../../model.ts";
 import { edgeReach, freeOpeningTurned, generateWalls, locateOpening, openingHost, pointOnRoomEdge, type Wall } from "../../geometry/walls.ts";
 import { edgeStartCorner, openingTap, reachBeside } from "../../geometry/openings.ts";
 import type { I18nKey } from "../../i18n.ts";
-import { signedArea, OPENING_PRESETS, openingPreset, type OpeningPreset, pointInPolygon, uid, type Floor, type Opening, type OpeningType, type Room, type Vec2, SILL_BOARDS, openingStyle, isFrontDoor, type SillBoard } from "../../model.ts";
+import { signedArea, OPENING_PRESETS, openingPreset, type OpeningPreset, pointInPolygon, uid, type Floor, type Opening, type OpeningType, type Room, type Vec2, SILL_BOARDS, openingStyle, panesOf, isFrontDoor, type SillBoard } from "../../model.ts";
 import { shapeLow, windowShape, type WindowShape } from "../../geometry/window-shape.ts";
 import { windowGetsWell } from "../../geometry/wells.ts";
 import { wallPeers, SNAP_PX, round, patchItem, numberish } from "./helpers.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { stateChip } from "./panel-head.ts";
 import { OPENING_CARD_GROUPS, OPENING_CARDS, openingCardOf, openingCardPatch } from "../../opening-cards.ts";
+import { hasWallColours } from "../../viewer/palette.ts";
 import { openingPic } from "./opening-pics.ts";
 
 /** The opening whose Type cards are open, per editor (#417): a passing state, gone with another selection. */
@@ -484,6 +487,47 @@ export class OpeningsPart {
       : html`${width("sidelight_width", "sidelight_width_left")} ${width("sidelight_width2", "sidelight_width_right")}`;
   }
 
+  /** The panes of a glass door or of a window with glazing bars, and its solid lower part (#923). */
+  renderPaneFields(this: Fp3dEditor, o: Opening) {
+    const style = openingStyle(o, this.openingIsExterior(o));
+    const door = o.type === "door" && style === "glass";
+    if (!door && !(o.type === "window" && style === "bars")) return nothing;
+    const plain = door ? 1 : 2;
+    const now = panesOf(o, plain);
+    const set = (i: 0 | 1, v: number) => {
+      const next: [number, number] = [now[0], now[1]];
+      next[i] = Math.min(12, Math.max(1, Math.round(v)));
+      this.updateOpening({ panes: next[0] === plain && next[1] === plain ? null : next });
+    };
+    // a window's sash has a solid part where it reaches the floor
+    return html`${this.num(this.t("panes_across"), now[0], (v) => set(0, v), 1, 1)} ${this.num(this.t("panes_down"), now[1], (v) => set(1, v), 1, 1)}
+    ${door || (o.sill < 0.1 && !windowShape(o))
+      ? this.len(this.t("solid_part"), o.panel_height ?? 0, (v) => this.updateOpening({ panel_height: v > 0.01 ? Math.min(3, v) : null }), 0.05, 0)
+      : nothing}`;
+  }
+
+  /** A colour of the frame or the leaf (#923), null: the house's. Like a wall colour, the first one brings a look that shows it. */
+  setOpeningColour(this: Fp3dEditor, key: "frame_color" | "leaf_color" | "leaf_color_out", hex: string | null): void {
+    if (hex && !hasWallColours(this._doc)) this._notice = this.t("wall_colors_shown");
+    this.updateOpening({ [key]: hex });
+  }
+
+  /** The colours of an opening: its frame, and for a door or garage door its leaf and the leaf's other side. */
+  renderOpeningColours(this: Fp3dEditor, o: Opening) {
+    const look = drawnStyle(this.hass, this._doc);
+    const { frame_color: frame, door_color: doors } = this._doc.settings;
+    const outer = this.openingIsExterior(o);
+    const style = openingStyle(o, outer);
+    const row = (label: I18nKey, key: "frame_color" | "leaf_color" | "leaf_color_out", base: string, hint: "frame_colour_hint" | "leaf_colour_hint" | "leaf_colour_back_hint") => this.wallColourRow(this.t(label), o[key] ?? null, (hex) => this.setOpeningColour(key, hex), base, hint);
+    const plain = houseInLook(o.type === "garage" ? "garage" : isFrontDoor(style) ? "front" : "leaf", look);
+    const leaf = o.leaf_color ?? (o.type === "door" && !outer ? doors : null) ?? plain;
+    return html`${row("frame_colour", "frame_color", frame ?? houseInLook("frame", look), "frame_colour_hint")}
+    ${o.type === "window" || style === "passage"
+      ? nothing
+      : html`${row("leaf_colour", "leaf_color", o.type === "door" && !outer && doors ? doors : plain, "leaf_colour_hint")}
+        ${row(outer ? "leaf_colour_outside" : "leaf_colour_back", "leaf_color_out", leaf, "leaf_colour_back_hint")}`}`;
+  }
+
   /** The door and window kinds as a fixed grid of chips: none moves when another is picked (#63). */
   renderOpeningKinds(this: Fp3dEditor, active: OpeningPreset, pick: (p: OpeningPreset, ev: Event) => void) {
     return html`<div class="fp3d-presets" role="group" aria-label=${this.t("opening_type")}>
@@ -685,7 +729,8 @@ export class OpeningsPart {
               (v) => this.updateOpening({ swing: v }),
             )
           : nothing}
-        ${this.renderSidelightFields(o)}
+        ${this.renderSidelightFields(o)} ${this.renderPaneFields(o)}
+        ${this.renderOpeningColours(o)}
         <label class="fp3d-field fp3d-wide" title=${this.t("opening_mark_hint")}
           >${this.t("opening_mark")}
           <select ?disabled=${!this.isEditor} @change=${(e: Event) => this.updateOpening({ mark: (e.target as HTMLSelectElement).value === "closed" ? "closed" : null })}>

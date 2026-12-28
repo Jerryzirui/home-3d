@@ -27,6 +27,8 @@ export const SEARCH_WORDS: Readonly<Record<string, readonly string[]>> = {
   weather_entity: ["weather", "conditions", "provider", "outdoor", "meteo", "temperature"],
   weather_effects: ["effects", "precipitation", "storm", "thunder", "sleet", "stars"],
   facade_color: ["exterior", "outer", "render", "brick", "paint", "house"],
+  door_color: ["doors", "interior", "internal", "indoor", "joinery"],
+  frame_color: ["windows", "doors", "frames", "sash", "upvc", "joinery"],
   style_day: ["daytime", "daylight", "morning", "look", "theme", "house"],
   style_evening: ["dusk", "sunset", "twilight", "look", "theme", "house"],
   style_night: ["dark", "midnight", "bedtime", "look", "theme", "house"],

@@ -42,6 +42,10 @@ const VEHICLE_PARTS: Partial<Record<ColourRole, PartName>> = {
   cushion: "seat",
 };
 
+/** What the parts of a stair are called (#923): not names a pack item can give. */
+const STAIR_PARTS = { wood: "steps", white: "risers", dark: "handrail" } as const;
+export type StairPart = (typeof STAIR_PARTS)[keyof typeof STAIR_PARTS];
+
 const isPartName = (v: unknown): v is PartName => typeof v === "string" && (PART_NAMES as readonly string[]).includes(v);
 
 /**
@@ -49,7 +53,9 @@ const isPartName = (v: unknown): v is PartName => typeof v === "string" && (PART
  * vehicle's part, the role's material ("Fabric", "Wood"), else "Main colour", "Second colour", "Third colour" for
  * the colour-word roles in the order the item lists them (`roles`), and "Details" for its accent.
  */
-export function partName(type: string, role: ColourRole, roles: readonly ColourRole[]): PartName {
+export function partName(type: string, role: ColourRole, roles: readonly ColourRole[]): PartName | StairPart {
+  if (type === "stairs" || type === "stairs_u") return STAIR_PARTS[role as keyof typeof STAIR_PARTS] ?? "details";
+  if (type.startsWith("lamp_")) return "shade";
   const own = packRoleNames(type)?.[role];
   if (isPartName(own)) return own;
   if (packInfo(type)?.vehicle) {

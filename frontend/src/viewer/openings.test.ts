@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { Opening } from "../model.ts";
 import type { OpeningInfo } from "./build.ts";
 import { ALWAYS } from "./geo.ts";
+import { setWallTints } from "./palette.ts";
 import { blindInside, buildOpeningParts, lightCover, type OpeningState, sillBoards, stackedOnOpening } from "./openings.ts";
 
 /** A window (or door) on the wall along x from (sx, sz), as the floor builder describes it. */
@@ -286,5 +287,115 @@ test("a roller garage door has its box over the head and a rail on each side, ou
     // the garage lies towards +z: the box is on that side inside, on the other side outside (the door is at z 0 in the test wall)
     if (inside) assert.ok(z1 > 0.2, `box in the room ${z1}`);
     else assert.ok(z0 < -0.2, `box outside ${z0}`);
+  }
+});
+
+const amount = (o: OpeningInfo, state: Partial<OpeningState> = {}) => {
+  const parts = buildOpeningParts([o], new Map([[o.opening.id, { open: null, tilted: false, cover: null, locked: null, unlocked: false, ...state } as unknown as OpeningState]]), 2.5);
+  const c = parts.frames.getAttribute("color");
+  let own = 0;
+  for (let i = 0; i < c.count; i++) if (c.getX(i) >= 1.9) own++;
+  return { frames: c.count, own, glass: parts.glass.getAttribute("position") };
+};
+const lowest = (g: { count: number; getY(i: number): number }) => Math.min(...Array.from({ length: g.count }, (_, i) => g.getY(i)));
+
+test("a glass door has as many panes as it says, and a solid lower part (#923)", () => {
+  const door = (extra: Partial<Opening>) => amount(info("d", 1, 1.6, 0, 2.1, { type: "door", style: "glass", ...extra }));
+  const plain = door({});
+  assert.deepEqual(door({ panes: [1, 1] }).frames, plain.frames, "one pane is the plain door");
+  const barred = door({ panes: [3, 5] });
+  // 2 upright and 4 level bars, each a box as every rail is
+  const bar = door({ panes: [2, 1] }).frames - plain.frames;
+  assert.equal(barred.frames - plain.frames, 6 * bar);
+  assert.equal(door({ panes: [3, 5], leaves: 2 }).frames - door({ leaves: 2 }).frames, 12 * bar, "both leaves of a double door");
+  assert.ok(lowest(plain.glass) < 0.13);
+  assert.ok(Math.abs(lowest(door({ panel_height: 0.7 }).glass) - 0.7) < 1e-6);
+  assert.ok(lowest(door({ panel_height: 3 }).glass) < 2, "some glass is always left");
+});
+
+test("a window's glazing bars take the panes it says, two by two without (#923)", () => {
+  const win = (extra: Partial<Opening>) => amount(info("w", 1, 1.2, 0.9, 2.2, { style: "bars", ...extra })).frames;
+  assert.equal(win({ panes: [2, 2] }), win({}));
+  assert.ok(win({ panes: [3, 4] }) > win({}));
+});
+
+test("frames take the house's colour, an opening's own wins; other looks and plans without one stay as they were (#923)", () => {
+  const win = info("w", 1, 1.2, 0.9, 2.2);
+  const own = info("w", 1, 1.2, 0.9, 2.2, { frame_color: "#7a2f2f" });
+  try {
+    setWallTints(false, null, "#223344");
+    assert.equal(amount(own).own, 0, "Neon keeps its lines");
+    setWallTints(true);
+    assert.equal(amount(win).own, 0);
+    assert.ok(amount(own).own > 0);
+    setWallTints(true, null, "#223344");
+    const colours = (o: OpeningInfo) => {
+      const c = buildOpeningParts([o], new Map(), 2.5).frames.getAttribute("color");
+      return new Set(Array.from({ length: c.count }, (_, i) => c.getX(i) > 1.9 && (c.getX(i) > c.getZ(i) ? "red" : "blue")));
+    };
+    assert.deepEqual([colours(win).has("blue"), colours(win).has("red")], [true, false]);
+    assert.deepEqual([colours(own).has("blue"), colours(own).has("red")], [false, true]);
+  } finally {
+    setWallTints(false);
+  }
+});
+
+/** The colours people chose that the opening is drawn in, by where they are: the mean depth (z) of each. */
+const chosen = (o: OpeningInfo, state: Partial<OpeningState> = {}) => {
+  const { frames } = buildOpeningParts([o], new Map([[o.opening.id, { open: 0, tilted: false, cover: 1, locked: null, unlocked: false, ...state } as unknown as OpeningState]]), 2.5);
+  const [c, p] = [frames.getAttribute("color"), frames.getAttribute("position")];
+  const out: Record<string, { n: number; z: number }> = {};
+  for (let i = 0; i < c.count; i++) {
+    if (c.getX(i) < 1.9) continue;
+    const [r, g, b] = [c.getX(i), c.getY(i), c.getZ(i)];
+    const e = (out[r > g && r > b ? "red" : g > b ? "green" : "blue"] ??= { n: 0, z: 0 });
+    e.z = (e.z * e.n + p.getZ(i)) / (e.n + 1);
+    e.n++;
+  }
+  return out;
+};
+
+test("a door takes its own colour, its other side another, and inside doors the house's (#923)", () => {
+  const door = (extra: Partial<Opening>, exterior = false) => ({ ...info("d", 1, 0.9, 0, 2.1, { type: "door", ...extra }), exterior });
+  try {
+    setWallTints(true);
+    assert.deepEqual(chosen(door({})), {}, "without a choice nothing is marked");
+    assert.deepEqual(Object.keys(chosen(door({ leaf_color: "#aa2222" }))), ["red"]);
+    // the room lies towards +z (the wall's local frame below)
+    const room = door({}).toRoom[1];
+    for (const swing of ["in", "out"] as const) {
+      const two = chosen(door({ leaf_color: "#aa2222", leaf_color_out: "#22aa22", swing }));
+      assert.ok(room * (two.red.z - two.green.z) > 0, `${swing}: the first colour is on the room's side`);
+    }
+    // an open door is orange, whatever its colour
+    assert.deepEqual(chosen(door({ leaf_color: "#aa2222" }), { open: 1 }), {});
+    setWallTints(true, null, null, "#2222aa");
+    assert.deepEqual(Object.keys(chosen(door({}))), ["blue"]);
+    assert.deepEqual(Object.keys(chosen(door({ leaf_color: "#aa2222" }))), ["red"], "its own wins");
+    assert.deepEqual(chosen(door({}, true)), {}, "not the doors to the outside");
+    assert.deepEqual(chosen(door({ style: "passage" })), {});
+    // a glass door: the frame's colour on the rails, the door's on the solid part
+    const glass = chosen(door({ style: "glass", panel_height: 0.8, frame_color: "#22aa22", leaf_color: "#aa2222" }));
+    assert.ok(glass.green.n > glass.red.n && glass.red.n > 0);
+    setWallTints(false, null, null, "#2222aa");
+    assert.deepEqual(chosen(door({ leaf_color: "#aa2222" })), {}, "Neon keeps its look");
+  } finally {
+    setWallTints(false);
+  }
+});
+
+test("garage doors of every kind take a colour, shut and half open, and keep their slats without (#923)", () => {
+  try {
+    setWallTints(true);
+    for (const style of ["sectional", "up_and_over", "roller"] as const) for (const cover of [1, 0.5]) {
+      const gate = (extra: Partial<Opening>) => ({ ...info("g", 1, 2.4, 0, 2.1, { type: "garage", style, ...extra }), exterior: true });
+      const got = chosen(gate({ leaf_color: "#aa2222", leaf_color_out: "#22aa22" }), { cover });
+      assert.ok(got.red?.n && got.green?.n, `${style} ${cover}`);
+      const count = (o: OpeningInfo) => buildOpeningParts([o], new Map([["g", { open: 0, cover } as unknown as OpeningState]]), 2.5).blinds.getAttribute("position").count;
+      assert.ok(count(gate({})) > 0);
+      assert.equal(count(gate({ leaf_color: "#aa2222" })), 0, "not drawn twice");
+    }
+  } finally {
+    setWallTints(false);
   }
 });

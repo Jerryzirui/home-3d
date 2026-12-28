@@ -175,11 +175,40 @@ export function themedSurface(theme: Theme, c: [number, number, number]): [numbe
   return neonSurface(c);
 }
 
+/** What of a style (looks.ts) decides how a surface ends up: its classic look, and natural materials or a palette over it. */
+export interface DrawnStyle {
+  base: Theme;
+  natural?: boolean;
+  palette?: { dark: string; light: string; hue: number; lift: number; contrast: number } | null;
+  signal?: boolean;
+}
+
+/** A screen that is off, where a style shows real colours. */
+export const SCREEN_OFF = "#101215";
+
+/** Parts of the house itself that take a colour: how they are built in neon, and in natural materials. */
+export const HOUSE_NEON = { wall: 0x131d31, frame: 0x1f3052, leaf: 0x1c2c4d, front: 0x111a30, garage: 0x1c2c4d };
+export const HOUSE_NATURAL: typeof HOUSE_NEON = { wall: 0xf0ede8, frame: 0xf3f3f1, leaf: 0xdcd7cd, front: 0x464b53, garage: 0x9f9f9f };
+
+const hexNum = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+const linearToSrgb = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+
+/** A surface of the house as a style shows it, "#rrggbb", before its light and shade: the shader works on linear channels (#923). */
+function drawn(neon: number, natural: number, style: DrawnStyle): string {
+  if (style.natural) return hexNum(natural);
+  const c = rgbOf(hexNum(neon)).map(srgbToLinear) as [number, number, number];
+  const out = style.palette ? paletteSurface(style.palette, c, !!style.signal) : themedSurface(style.base, c);
+  return `#${out.map((v) => Math.round(linearToSrgb(Math.min(1, Math.max(0, v))) * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+
 /** A role's colour as the 3D view shows it in a look (#403), "#rrggbb": what an item part without a colour of its own has. */
-export function roleInLook(role: string, look: Theme): string | null {
+export function roleInLook(role: string, look: Theme | DrawnStyle): string | null {
+  const style = typeof look === "string" ? { base: look } : look;
   const neon = (ROLE_NEON as Record<string, number>)[role];
   if (neon === undefined) return null;
-  if (look === "realistic" && isRealRole(role)) return `#${ROLE_NATURAL[role].toString(16).padStart(6, "0")}`;
-  const c = themedSurface(look, [((neon >> 16) & 255) / 255, ((neon >> 8) & 255) / 255, (neon & 255) / 255]);
-  return `#${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0")).join("")}`;
+  const natural = ROLE_NATURAL[role as keyof typeof ROLE_NEON];
+  return style.base === "realistic" && !style.palette && isRealRole(role) ? hexNum(natural) : drawn(neon, natural, style);
 }
+
+/** The colour of the walls, of window and door frames or of a door's leaf in a style, while nobody chose one (#923). */
+export const houseInLook = (part: keyof typeof HOUSE_NEON, style: DrawnStyle): string => drawn(HOUSE_NEON[part], HOUSE_NATURAL[part], style);

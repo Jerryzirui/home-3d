@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COLOUR_PRESETS, COLOUR_ROLES, PAINT_COLOURS, drawnColours, itemColourRoles, itemRoleColour, parseHex, setRoleColour } from "./colour-roles.ts";
+import { COLOUR_PRESETS, COLOUR_ROLES, PAINT_COLOURS, drawnColours, followedRole, itemColourRoles, itemRoleColour, parseHex, setRoleColour } from "./colour-roles.ts";
 import { setPacks, type FurniturePack } from "./packs.ts";
 
 const pack: FurniturePack = {
@@ -72,8 +72,13 @@ test("an item's roles: a pack item's from its parts (fixed colours aside), a bui
   setPacks([pack]);
   assert.deepEqual(itemColourRoles("pack:demo.pack:chair"), ["fabric", "cushion", "wood"]);
   assert.deepEqual(itemColourRoles("sofa"), ["fabric", "cushion", "wood"]);
-  // built-in lamps are drawn by the light and have no roles; an unknown type is a plain body box
-  assert.deepEqual(itemColourRoles("lamp_ceiling"), []);
+  // a built-in lamp with a shade takes a colour for it (#923), the others are all light; an unknown type is a plain body box
+  assert.deepEqual(itemColourRoles("lamp_ceiling"), ["fabric"]);
+  assert.deepEqual(itemColourRoles("lamp_spot"), []);
+  // a stair's risers and rail are like its steps until they get a colour
+  assert.deepEqual(itemColourRoles("stairs"), ["wood", "white", "dark"]);
+  assert.equal(followedRole("stairs", "white"), "wood");
+  assert.equal(followedRole("stairs", "wood"), null);
   assert.deepEqual(itemColourRoles("pack:gone.pack:thing"), ["body"]);
   setPacks([]);
 });

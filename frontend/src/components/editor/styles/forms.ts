@@ -388,6 +388,9 @@ export const formStyles = css`
         font-weight: 600;
         overflow-wrap: anywhere;
       }
+      .fp3d-wall-tiles {
+        margin-top: 8px;
+      }
       .fp3d-part-row .fp3d-colour-row {
         flex: none;
       }

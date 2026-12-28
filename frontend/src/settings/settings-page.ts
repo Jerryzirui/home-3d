@@ -798,11 +798,13 @@ export class SettingsPage extends LitElement {
       case "hour":
         // stored as hours (the bins' glow): the field shows and gives back a time of day
         return this.timeField(hoursToTime(value as number | null), aria, disabled, (v) => timeToHours(v) !== null && this.write(s as Setting<number>, timeToHours(v)!), false);
-      case "colour":
+      case "colour": {
+        const fallback = typeof c.fallback === "function" ? c.fallback(this.env) : c.fallback;
         return html`<span class="st-colour">
-          ${this.colourField(value as string | null, c.fallback, aria, disabled, (hex) => this.write(s as Setting<string | null>, hex))}
-          ${colourReset({ value: value as string | null, fallback: c.fallback, label: this.tr(c.clearable ? "st_accent_default" : "colour_reset"), disabled, onReset: () => this.write(s as Setting<string | null>, null) })}
+          ${this.colourField(value as string | null, fallback, aria, disabled, (hex) => this.write(s as Setting<string | null>, hex))}
+          ${colourReset({ value: value as string | null, fallback, label: this.tr(c.clearable ? "st_accent_default" : "colour_reset"), disabled, onReset: () => this.write(s as Setting<string | null>, null) })}
         </span>`;
+      }
       case "range":
         return html`<span class="st-num">
           ${c.ends ? html`<i>${this.tr(c.ends[0])}</i>` : nothing}

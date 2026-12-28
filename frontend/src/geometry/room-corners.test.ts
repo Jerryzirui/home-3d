@@ -209,3 +209,16 @@ test("removing corner 0 keeps the openings that fit on the joined wall too (#206
   assert.deepEqual(f.rooms[0].points, [[8, 0], [8, 6], [0, 6]]);
   assert.deepEqual(f.openings.map((o) => [o.id, o.edge, o.offset]), [["last", 2, 5], ["first", 2, 8]]);
 });
+
+test("the colours, facades and tiles of the walls stay on their walls when a corner comes or goes (#923)", () => {
+  const tile = { w: 0.2, h: 0.1, color: "#ffffff", grout: "#888888" };
+  const f = floorOf(room("r", rect(0, 0, 8, 6), { wall_colors: [null, "#111111"], facades: [null, null, "brick", null], wall_tiles: [null, null, null, tile] }));
+  insertCorner(f, "r", 2, [4, 6]);
+  const r = f.rooms[0];
+  assert.deepEqual(r.wall_colors, [null, "#111111", null, null], "a short list is filled up");
+  assert.deepEqual(r.facades, [null, null, "brick", "brick", null]);
+  assert.deepEqual(r.wall_tiles, [null, null, null, null, tile]);
+  removeCorner(f, "r", 3);
+  assert.deepEqual(f.rooms[0].facades, [null, null, "brick", null]);
+  assert.deepEqual(f.rooms[0].wall_tiles, [null, null, null, tile]);
+});
