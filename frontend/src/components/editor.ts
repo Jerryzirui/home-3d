@@ -53,7 +53,8 @@ import { guard } from "lit/directives/guard.js";
 import { ENTITY_DRAG, type ResizeNote, type FixKind, type Drag, type Guides, type EditorTopic, type PlaceTarget, round, type RunDraft, type RunCtx, ARROWS, echoedPlan } from "./editor/helpers.ts";
 import { startsFullWidth } from "../start-checklist.ts";
 import { mixParts } from "./editor/parts.ts";
-import { Pane3dPart } from "./editor/pane3d.ts";
+import type { House } from "./editor3d/house.ts";
+import { Pane3dPart, storedSplit, storedView } from "./editor/pane3d.ts";
 import { PlanViewPart } from "./editor/plan-view.ts";
 import { LiveMove, LiveViewPart } from "./editor/live-view.ts";
 import { PointerPart } from "./editor/pointer.ts";
@@ -131,6 +132,7 @@ export class Fp3dEditor extends LitElement {
     _doc: { state: true },
     _doc3d: { state: true },
     _split: { state: true },
+    _solo3d: { state: true },
     _mirror: { state: true },
     _splitRatio: { state: true },
     _backupBusy: { state: true },
@@ -298,6 +300,8 @@ export class Fp3dEditor extends LitElement {
   doc3dTimer: ReturnType<typeof setTimeout> | undefined;
   /** The live 3D pane next to the plan (remembered per browser). */
   declare _split: boolean;
+  /** With the 3D pane shown: it has the whole width, the plan waits under it (#907, pane3d.ts editView). */
+  declare _solo3d: boolean;
   /** "3D in its own window" (#643) is open and paired: the 3D view is over there (editor/mirror.ts). */
   declare _mirror: boolean;
   mirrorPair: MirrorPair | null = null;
@@ -717,21 +721,9 @@ export class Fp3dEditor extends LitElement {
     } catch {
       // no storage: shown until closed
     }
-    let split = false;
-    try {
-      split = localStorage.getItem("home3d.editor3d") === "1";
-    } catch {
-      // no storage
-    }
-    this._split = split;
+    [this._split, this._solo3d] = storedView();
     this._mirror = false;
-    this._splitRatio = 0.55;
-    try {
-      const saved = Number(localStorage.getItem("home3d.editorSplit"));
-      if (saved >= 20 && saved <= 80) this._splitRatio = saved / 100;
-    } catch {
-      /* no storage */
-    }
+    this._splitRatio = storedSplit();
     this._backupBusy = false;
     this._import = null;
     this.agents = false;
@@ -1027,6 +1019,7 @@ export class Fp3dEditor extends LitElement {
     if (this._mirror) this.syncMirror();
     this.afterPhoneRender(changed);
     this.heldDrawn();
+    this.house3d?.sync();
     if (changed.has("_toolMenu") || changed.has("_floorMenu") || changed.has("_size")) this.fitMenu();
     // the side panel's drag follows the aside drawn now, at this device's place (#421)
     syncSideDrag(this);
@@ -1110,6 +1103,11 @@ export class Fp3dEditor extends LitElement {
 
   // ------------------------------------------------------------------ keyboard
 
+  /** The editor's hands in the 3D house, and the view they work in (editor3d/house.ts, #907). */
+  house3d: House | null = null;
+  viewer3d: unknown = null;
+  readonly onViewer3d = (viewer: unknown, lib: unknown) => this.viewerCame(viewer, lib);
+
   readonly onKey = (e: KeyboardEvent) => {
     // a part on the Settings page has no plan to work the keys on
     if (this.topic) return;
@@ -1144,6 +1142,7 @@ export class Fp3dEditor extends LitElement {
       e.preventDefault();
       return;
     }
+    if (!this._wallView && this.house3d?.key(e)) return;
     const mod = e.ctrlKey || e.metaKey;
     // the wall view has its own keys: Delete there must never reach what is chosen in the plan behind it
     // (it took the whole pool with every pipe); only undo and redo still work from here
@@ -1176,7 +1175,7 @@ export class Fp3dEditor extends LitElement {
     } else if (Object.prototype.hasOwnProperty.call(ARROWS, e.key) && !mod) {
       // arrow keys nudge the selection: one grid step, Shift 10 cm, Alt 1 cm
       const step = e.altKey ? 0.01 : e.shiftKey ? 0.1 : this._doc.settings.grid;
-      const [dx, dz] = ARROWS[e.key];
+      const [dx, dz] = this.house3d?.arrow(ARROWS[e.key]) ?? ARROWS[e.key];
       if ((this._tool === "select" || this._tool === "furniture" || chosenPoint(this)) && this.nudge(dx * step, dz * step)) e.preventDefault();
       else if (!this.selectedFix) {
         // nothing chosen: the arrows move the view instead (#234), a quarter of the plan a press with Shift
@@ -1328,7 +1327,7 @@ export class Fp3dEditor extends LitElement {
           ${this.renderFloorMenu()} ${this.renderToolBar(floor, walls?.warnings.length ? renderOverlap(this, floor, walls.warnings) : nothing)}
         </div>
         <div class="fp3d-main">
-          <div class="fp3d-stage-pair ${this._split ? "fp3d-split" : ""} ${this._sheeted && this._sheet === "peek" ? `fp3d-over-peek ${this._deviceId ? "fp3d-peek-tall" : ""}` : ""}" style=${this._split && !this.narrow ? `--fp3d-split:${Math.round(this._splitRatio * 100)}%` : ""}>
+          <div class="fp3d-stage-pair ${this._split ? "fp3d-split" : ""} ${this._split ? { plan: "fp3d-plan-over", "3d": "fp3d-solo", both: "" }[this.shownView()] : ""} ${this._sheeted && this._sheet === "peek" ? `fp3d-over-peek ${this._deviceId ? "fp3d-peek-tall" : ""}` : ""}" style=${!this.narrow && this.shownView() === "both" ? `--fp3d-split:${Math.round(this._splitRatio * 100)}%` : ""}>
           <div class="fp3d-canvas-wrap">
             ${this.houseTool && this.hintKeyNow() !== "hint_energy_boards" ? html`<div class="fp3d-tool-note">${this.t(this._tool === "energy" ? "energy_only_note" : "roof_only_note")}</div>` : nothing}
             <svg
@@ -1363,11 +1362,11 @@ export class Fp3dEditor extends LitElement {
               ${floor ? this.renderMapTemplate(floor) : nothing}
             </svg>
             <svg class="fp3d-held" aria-hidden="true"></svg>${vacuumTag(this, floor, true)} ${this.renderContext()}
-            ${this.renderMapStart(floor)} ${this.renderAgentLine()}
+            ${this.renderMapStart(floor)} ${this.planHidden() ? nothing : this.renderAgentLine()}
             ${this.renderNav()}
-            ${this.renderHint()} ${floor ? this.renderMapCredit(floor) : nothing}
+            ${this.planHidden() ? nothing : this.renderHint()} ${floor ? this.renderMapCredit(floor) : nothing}
           </div>
-          ${this._split && !this.narrow
+          ${!this.narrow && this.shownView() === "both"
             ? html`<div class="fp3d-split-handle" title=${this.t("split_handle_hint")} @pointerdown=${this.onSplitDown}></div>`
             : nothing}
           ${this._split ? this.render3d() : nothing}

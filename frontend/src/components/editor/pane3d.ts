@@ -16,7 +16,9 @@ import { MAX_MOUNT_Y, round } from "./helpers.ts";
 import { EDITOR_SYNC_MS } from "../../viewer/pace.ts";
 import { hasWallColours } from "../../viewer/palette.ts";
 import type { PlanChange } from "../../building-controller.ts";
+import type { HouseLib, HouseViewer } from "../editor3d/viewer.ts";
 import type { Fp3dEditor } from "../editor.ts";
+import { houseChunk, loadHouse } from "./lazy.ts";
 
 /** The look of the page's own buttons: the panel says it on its element (panel.ts), a view inside the editor follows. */
 export function pageLook(ed: Fp3dEditor): string {
@@ -24,12 +26,54 @@ export function pageLook(ed: Fp3dEditor): string {
   return host?.hasAttribute("light") ? "day" : host?.hasAttribute("contrast") ? "blueprint" : "neon";
 }
 
+/** Where the editor works (#907): on the plan, in the 3D house, or on both side by side. */
+export type EditView = "plan" | "3d" | "both";
+
+/** The view used last on this device as [3D pane shown, alone]: "0" the plan, "1" both, "3d" the house, also the first time's. */
+export function storedView(): [boolean, boolean] {
+  let kept: string | null = null;
+  try {
+    kept = localStorage.getItem("home3d.editor3d");
+  } catch {
+    // no storage
+  }
+  return [kept !== "0", kept !== "0" && kept !== "1"];
+}
+
+/** The plan's share of the width beside the 3D pane, as last dragged on this device. */
+export function storedSplit(): number {
+  let kept = 0;
+  try {
+    kept = Number(localStorage.getItem("home3d.editorSplit"));
+  } catch {
+    // no storage
+  }
+  return kept >= 20 && kept <= 80 ? kept / 100 : 0.55;
+}
+
 /** Pane3dPart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
 export class Pane3dPart {
   /** Hand the draft to the 3D pane a moment after the last change (a drag changes it many times a second). */
   queue3d(this: Fp3dEditor): void {
     clearTimeout(this.doc3dTimer);
+    // what is dragged in the house moves there as it is; the floor is built when it lands (editor3d/live.ts)
+    if (this.house3d?.live.on) return;
     this.doc3dTimer = setTimeout(() => (this._doc3d = this.docWithDraft()), 150);
+  }
+
+  /** The pane's 3D view came, or went (null): the editor's hands work in it once their chunk is there (editor3d, #907). */
+  viewerCame(this: Fp3dEditor, viewer: unknown, lib: unknown): void {
+    this.house3d?.dispose();
+    this.house3d = null;
+    this.viewer3d = viewer;
+    if (!viewer) return;
+    void loadHouse()
+      .then(() => {
+        const layer = this.renderRoot.querySelector<HTMLElement>(".fp3d-house");
+        if (this.viewer3d === viewer && layer) this.house3d = new (houseChunk()!.House)(this, viewer as HouseViewer, lib as HouseLib, layer);
+        this.requestUpdate();
+      })
+      .catch(() => undefined);
   }
 
   /** Dragging the divider between the plan and the 3D pane changes their share of the width. */
@@ -58,16 +102,63 @@ export class Pane3dPart {
   }
 
   toggleSplit(this: Fp3dEditor): void {
+    this.setEditView(this._split ? "plan" : "both");
+  }
+
+  /** The view chosen in the Plan / 3D / Both switch (#907). */
+  editView(this: Fp3dEditor): EditView {
+    return !this._split ? "plan" : this._solo3d || this._phone ? "3d" : "both";
+  }
+
+  /** Another view, remembered on this device; a phone has no room for both. */
+  setEditView(this: Fp3dEditor, view: EditView): void {
     // chosen by hand while the 3D window is open (#643): it stays so when the window closes
     if (this.mirrorPair) this.mirrorPair.split = null;
-    this._split = !this._split;
-    // on a phone the 3D view opens full screen over the plan (#263): asked for each time, not remembered
-    if (this._phone) return;
+    this._split = view !== "plan";
+    this._solo3d = view === "3d" || (view === "both" && this._phone);
+    // what is in hand on the plan is put down: it would bring the plan straight back
+    if (this._solo3d && this.needsPlan()) {
+      if (this._multiMode) this.toggleMultiMode();
+      this._wallPick = this._kerbPick = false;
+      this.setTool("select");
+    }
     try {
-      localStorage.setItem("home3d.editor3d", this._split ? "1" : "0");
+      localStorage.setItem("home3d.editor3d", view === "plan" ? "0" : this._solo3d ? "3d" : "1");
     } catch {
       // no storage: the choice lasts for this page
     }
+  }
+
+  /** What is in hand works on the plan alone (drawing walls, a frame, the roof, a point asked for): it shows for that long. */
+  needsPlan(this: Fp3dEditor): boolean {
+    return (this._tool !== "select" && this._tool !== "furniture") || this._multiMode || !!this._find || (!this._placing && this.touchPicks());
+  }
+
+  /** The 3D house has the editor to itself: the plan is laid out under it, unseen. */
+  planHidden(this: Fp3dEditor): boolean {
+    return this._split && (this._solo3d || this._phone) && !this.needsPlan();
+  }
+
+  /**
+   * What shows now: a tool that draws on the plan brings the plan over the house for as long as it is in hand. The roof
+   * and energy tools work in both; only a phone has no room for that.
+   */
+  shownView(this: Fp3dEditor): EditView {
+    if (!this._split || this.planHidden()) return this.editView();
+    return (this._solo3d && !this.houseTool) || this._phone ? "plan" : "both";
+  }
+
+  /** Plan / 3D / Both in the top bar (#907); on a phone it floats beside the floor chip and has the first two. */
+  renderViewSwitch(this: Fp3dEditor) {
+    const now = this.shownView();
+    const views: [EditView, I18nKey, I18nKey][] = [
+      ["plan", "edit_view_plan", "edit_view_plan_hint"],
+      ["3d", "edit_view_3d", "edit_view_3d_hint"],
+      ...(this._phone ? [] : ([["both", "edit_view_both", "split_3d_hint"]] as [EditView, I18nKey, I18nKey][])),
+    ];
+    return html`<div class="fp3d-seg fp3d-seg-views" role="group" aria-label=${this.t("edit_view")}>
+      ${views.map(([v, label, hint]) => html`<button data-view=${v} aria-pressed=${v === now} title=${this.t(hint)} @click=${() => (this.openToolMenu(null), this.setEditView(v))}>${this.t(label)}</button>`)}
+    </div>`;
   }
 
   /**
@@ -163,9 +254,12 @@ export class Pane3dPart {
     });
   }
 
-  /** Bar under the 3D pane: turn or delete the selected item or device (as when furnishing in the panel). */
+  /**
+   * Bar under the 3D pane with the roof and energy tools: turn or delete the selected item or device. In the house itself
+   * the buttons stand at the item (editor3d/bar.ts, #911) and its sizes in the panel.
+   */
   render3dBar(this: Fp3dEditor) {
-    if (!this.isEditor) return nothing;
+    if (!this.isEditor || !this.houseTool) return nothing;
     const f = this.furnitureItem;
     const d = this.device;
     if (f) {
@@ -308,14 +402,15 @@ export class Pane3dPart {
             <button aria-pressed=${this._wall3d === "cut"} @click=${() => this.setWall3d("cut")}>${this.t("walls_cut")}</button>
             <button class="fp3d-names3d" aria-pressed=${this._names3d} title=${this.t("names3d_hint")} @click=${() => this.setNames3d(!this._names3d)}>${this.t("names3d")}</button>
           </div>`}
-      ${this._phone
-        ? html`<button class="fp3d-3d-fold" title=${this.t("split_back_2d_hint")} aria-label=${this.t("split_back_2d_hint")} @click=${() => this.toggleSplit()}>← ${this.t("split_back_2d")}</button>`
+      ${this.shownView() !== "both"
+        ? nothing
         : html`<button class="fp3d-3d-fold" title=${this.t("split_fold_hint")} aria-label=${this.t("split_fold_hint")} @click=${() => this.toggleSplit()}>✕ 3D</button>`}
       ${this.render3dBar()}
       <fp3d-view3d
         ${ref(this.view3dRef.pane)}
-              .walkable=${false}
-        .pivotMark=${true}
+        .walkable=${false}
+        .onViewer=${this.onViewer3d}
+        .pivotMark=${!!houseChunk()?.padUsed(this)}
         .hass=${this.rawHass}
         .syncPace=${EDITOR_SYNC_MS}
         .home=${this.home}
@@ -342,7 +437,7 @@ export class Pane3dPart {
         .selectedDevice=${this._deviceId}
         .quality=${"auto"}
         .floorThumbs=${false}
-        .navButtons=${!(this._sheeted && this._sheet === "peek")}
+        .navButtons=${false}
         .roomLabels=${this._names3d}
         .floorStack=${this.houseTool ? "stacked" : "single"}
         .panelOpen=${false}
@@ -356,6 +451,9 @@ export class Pane3dPart {
         @floor-tap=${this.onFloorTap3d}
         @room-tap=${this.onRoomTap3d}
       ></fp3d-view3d>
+      <div class="fp3d-house"></div>
+      ${houseChunk()?.renderPad(this)}
+      ${this.planHidden() ? html`${this.renderAgentLine()} ${this.renderHint()}` : nothing}
     </div>`;
   }
 

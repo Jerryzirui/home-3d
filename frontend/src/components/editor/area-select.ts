@@ -5,6 +5,7 @@ import { html, nothing } from "lit";
 import { furnitureName } from "../../furniture-names.ts";
 import { withKeys } from "../../clipboard.ts";
 import { touchOnly, touchWording } from "../../editor-hint.ts";
+import { takeAway } from "../../geometry/stands-on.ts";
 import type { I18nKey } from "../../i18n.ts";
 import { bounds, type Floor, type Vec2 } from "../../model.ts";
 import { round } from "./helpers.ts";
@@ -65,13 +66,14 @@ export class AreaSelectPart {
     const items = new Set(this._furnitureId ? this.selection() : []);
     const areas = new Set(this.areaSelection());
     const n = items.size + areas.size;
+    let gone = areas.size;
     if (!n || !(await this.ask(this.t("mixed_delete", { n })))) return;
     this.change((_, floor) => {
-      floor.furniture = floor.furniture.filter((f) => !items.has(f.id));
+      gone += takeAway(floor, items);
       floor.outdoor = floor.outdoor.filter((o) => !areas.has(o.id));
     });
     this.selectItem("room", this._roomId);
-    this.sayChange("note_deleted_items", undefined, { n });
+    this.sayChange("note_deleted_items", undefined, { n: gone });
   }
 
   /** The side panel for a selection with outdoor areas in it: what is chosen, Copy, Paste and Delete. */

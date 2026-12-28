@@ -125,12 +125,12 @@ test("every control of the desktop toolbar and its menus is reachable on a phone
   const body = toolbar.slice(toolbar.indexOf("renderToolBar(this"), toolbar.indexOf("renderSettingsLink(this"));
   const keys = new Set([...body.matchAll(/this\.t\("([a-z0-9_]+)"/g)].map((m) => m[1]!));
   // tooltips and the group's own name repeat a label that is checked
-  for (const k of ["tools", "fit_hint", "split_3d_hint", "wall_view_open"]) keys.delete(k);
+  for (const k of ["tools", "fit_hint", "wall_view_open"]) keys.delete(k);
   // a window for a second screen (#643) is not offered on a phone, which has none
   for (const k of ["mirror_3d"]) keys.delete(k);
   // "Done" puts a tool down; on a phone the bar's Select does
   keys.delete("done");
-  assert.ok(keys.size >= 14, `${keys.size} toolbar labels`);
+  assert.ok(keys.size >= 13, `${keys.size} toolbar labels`);
   for (const k of keys) assert.ok(phone.includes(en[k]!), `${k} ("${en[k]}") is reachable on a phone`);
   // the floor menu: every floor, Add floor (from Home Assistant or empty), Floor settings
   for (const w of ["Ground", "Upper", en.add_floor, en.floor_settings]) assert.ok(phone.includes(w), w);
@@ -139,7 +139,7 @@ test("every control of the desktop toolbar and its menus is reachable on a phone
 test("each bar button and More row does what the desktop control does", () => {
   const calls: string[] = [];
   const el = editor();
-  for (const m of ["undo", "redo", "fit", "toggleSplit", "openSettings"]) {
+  for (const m of ["undo", "redo", "fit", "openSettings"]) {
     const orig = el[m];
     el[m] = (...a: unknown[]) => (calls.push(`${m}${a.length ? `:${JSON.stringify(a)}` : ""}`), m === "openSettings" ? undefined : orig?.apply?.(el, a));
   }
@@ -164,13 +164,12 @@ test("each bar button and More row does what the desktop control does", () => {
   press(el, "select");
   press(el, "wall-view");
   assert.equal(el._wallPick, true, "Wall view: the next tap on a wall opens it");
-  press(el, "split");
   press(el, "fit");
   press(el, "fit-all");
   press(el, "help");
   assert.equal(el._help, true);
   press(el, "settings");
-  assert.deepEqual(calls, ["undo", "redo", "toggleSplit", "fit", "fit:[true]", 'openSettings:["general"]']);
+  assert.deepEqual(calls, ["undo", "redo", "fit", "fit:[true]", 'openSettings:["general"]']);
 });
 
 test("Fit with garden shows only when something stands outside; drawing tools wait for a floor and an editor", () => {
@@ -199,12 +198,12 @@ test("the bar is a toolbar with roving focus: one tab stop, arrows, Home and End
   assert.equal(out.match(/class="fp3d-ui-icon"/g)?.length, 6);
   // the Build button is lit for every tool of the Build menu
   for (const t of ["rect", "polygon", "measure", "wall", "opening", "hole", "roof"]) assert.ok(BUILD_TOOLS.includes(t as never), t);
-  // More: a menu of rows; 3D beside and Wall view say whether they are on
+  // More: a menu of rows; Wall view says whether it is on
   el._toolMenu = "phone-more";
   const more = flat(bar(el).render());
   assert.match(more, /<div class="more" role="menu" aria-label=More/);
-  assert.match(more, /role=menuitemcheckbox\s+aria-checked=false\s+class="row row-split"/);
-  const order = ["Outside", "Energy", "Wall view", "3D beside", "Fit", "Fit with garden", "Help and shortcuts", "Settings for this home"];
+  assert.match(more, /role=menuitemcheckbox\s+aria-checked=false\s+class="row row-wall-view"/);
+  const order = ["Outside", "Energy", "Wall view", "Fit", "Fit with garden", "Help and shortcuts", "Settings for this home"];
   let at = -1;
   for (const w of order) {
     const i = more.indexOf(w, at + 1);
@@ -266,7 +265,7 @@ test("the sheet shows every kind of selection and every tool's panel (devices, g
   el.phoneTool("furniture");
   el.syncSheet();
   assert.equal(el._sheet, "half");
-  assert.match(flat(el.renderSheet(el.floor)), /<b>Furniture<\/b>/, "titled Furniture, not by what lies under the last tap (#262)");
+  assert.match(flat(el.renderSheet(el.floor)), /fp3d-sheet-lib[^>]*aria-label=Furniture[^]*fp3d-library[^]*fp3d-sheet-close/, "the library, named Furniture whatever lies under the last tap (#262), its search first and Close beside it (#915)");
   el.closeSheet();
   el.syncSheet();
   assert.equal(el._sheet, "closed", "shut by hand, it stays shut while the tool stays");

@@ -9,6 +9,8 @@ import { fuzzyEquals } from "./fuzzy.ts";
 import { CUSTOM_PACK_ID } from "./custom-items.ts";
 import { isElectric, packItemName, packName, packType, type FurniturePack, type PackItemInfo } from "./packs.ts";
 import { isLiveItem } from "./live-parts.ts";
+import { fitsSpace, type RoomSpace } from "./library-fit.ts";
+import { formatImperial, type LengthUnit } from "./units.ts";
 import { isVocabularyWord, KIND_WORDS, KINDS, ROOMS, nameWords, synonymWords, type Kind, type Room } from "./vocabulary.ts";
 
 export { KINDS, ROOMS, type Kind, type Room };
@@ -481,6 +483,85 @@ export interface LibraryFilter {
   live?: boolean;
   /** Only the items of this pack (its id); null or left out: every pack (#109). */
   pack?: string | null;
+  /** The open room's kind: its items come first, the others stay (#912). */
+  near?: Room | null;
+  /** Only items whose longer side is in this range (SIZES). */
+  size?: SizeRange | null;
+  /** Only what is not too large for this room ("Fits the room", library-fit.ts). */
+  space?: RoomSpace | null;
+}
+
+// ---------------------------------------------------------------------------------------------- groups, size, order (#912)
+
+/** The groups at the left of the library, the usual ones first; the small kinds of decoration and machines go with their like. */
+const GROUP_KINDS = {
+  mine: ["mine"],
+  sofa: ["sofa"],
+  seating: ["seating"],
+  table: ["table"],
+  storage: ["storage"],
+  bed: ["bed"],
+  kitchen: ["kitchen", "appliance"],
+  bath: ["bath"],
+  lamp: ["lamp"],
+  deco: ["deco", "tray", "frame", "vase", "cushion", "throw", "candle", "plant"],
+  outdoor: ["outdoor"],
+  media: ["media"],
+  office: ["office"],
+  kids: ["kids"],
+  household: ["household"],
+  tech: ["tech", "network"],
+  heating: ["heating"],
+  energy: ["energy"],
+  sport: ["sport"],
+  pets: ["pets"],
+  vehicle: ["vehicle"],
+  stairs: ["stairs"],
+  architecture: ["architecture"],
+} as const satisfies Record<string, readonly Kind[]>;
+export type LibraryGroup = keyof typeof GROUP_KINDS;
+export const GROUPS = Object.keys(GROUP_KINDS) as LibraryGroup[];
+const GROUP_OF = Object.fromEntries(GROUPS.flatMap((g) => GROUP_KINDS[g].map((k) => [k, g]))) as Record<Kind, LibraryGroup>;
+export const groupOf = (kind: Kind): LibraryGroup => GROUP_OF[kind];
+
+/** The group the library opens with in a room, until one is chosen by hand. */
+export function groupForRoom(room: Room | null): LibraryGroup {
+  const of: [LibraryGroup, Room[]][] = [
+    ["kitchen", ["kitchen", "pantry"]],
+    ["bath", ["bath", "ensuite", "cloakroom"]],
+    ["bed", ["bedroom"]],
+    ["kids", ["kids", "nursery", "playroom"]],
+    ["office", ["office", "study"]],
+    ["table", ["dining"]],
+    ["storage", ["hall", "landing", "porch", "bootroom", "wardrobe", "dressing", "utility", "laundry", "cellar", "loft", "garage", "workshop", "shed", "plantroom"]],
+    ["outdoor", ["garden", "terrace", "balcony", "greenhouse", "carport"]],
+    ["sport", ["gym"]],
+    ["media", ["cinema"]],
+  ];
+  return of.find(([, rooms]) => room && rooms.includes(room))?.[0] ?? "sofa";
+}
+
+/** From, up to (m). */
+export type SizeRange = readonly [number, number];
+export const SIZES: readonly SizeRange[] = [
+  [0, 0.6],
+  [0.6, 1.2],
+  [1.2, 2],
+  [2, Infinity],
+];
+
+export const SORTS = ["best", "name", "small", "large"] as const;
+export type LibrarySort = (typeof SORTS)[number];
+
+/** The hits in the chosen order; "best" keeps theirs (the best match, what suits the room first). */
+export function sortEntries(hits: readonly LibraryEntry[], sort: LibrarySort, language = "en"): LibraryEntry[] {
+  if (sort === "best") return [...hits];
+  if (sort === "name") {
+    const by = new Intl.Collator(language, { numeric: true, sensitivity: "base" });
+    return [...hits].sort((a, b) => by.compare(a.label, b.label));
+  }
+  const area = (e: LibraryEntry) => e.size[0] * e.size[1];
+  return [...hits].sort((a, b) => (sort === "small" ? area(a) - area(b) : area(b) - area(a)));
 }
 
 /**
@@ -508,9 +589,9 @@ function fitsRoom(e: LibraryEntry, room: Room | null): boolean {
   return !room || !e.rooms.length || e.rooms.includes(room) || !!RELATED[room]?.some((r) => e.rooms.includes(r));
 }
 
-/** The toggle chips (Electric, Lights up, Outdoor) and the pack chip: hard filters, with or without a query. */
+/** The toggle chips (Electric, Lights up, Outdoor), the pack, the size and the room's space: hard filters, with or without a query. */
 function fitsChips(e: LibraryEntry, f: LibraryFilter): boolean {
-  return (!f.pack || e.pack === f.pack) && (!f.electric || e.electric) && (!f.light || e.light) && (!f.outdoor || e.outdoor) && (!f.live || !!e.live);
+  return (!f.pack || e.pack === f.pack) && (!f.electric || e.electric) && (!f.light || e.light) && (!f.outdoor || e.outdoor) && (!f.live || !!e.live) && (!f.size || (Math.max(e.size[0], e.size[1]) > f.size[0] && Math.max(e.size[0], e.size[1]) <= f.size[1])) && (!f.space || fitsSpace(e.size, f.space));
 }
 
 /** What the ranking reads of an entry: its folded label and words, worked out once. */
@@ -653,8 +734,8 @@ export function rankEntries(hits: readonly LibraryEntry[], f: LibraryFilter): Li
     const scores = new Map(ranked.map((e) => [e, score(e) ?? 0]));
     ranked.sort((a, b) => scores.get(b)! - scores.get(a)!);
   }
-  if (!f.room) return ranked;
-  const room = f.room;
+  const room = f.room ?? f.near;
+  if (!room) return ranked;
   return [...ranked.filter((e) => fitsRoom(e, room)), ...ranked.filter((e) => !fitsRoom(e, room))];
 }
 
@@ -696,36 +777,39 @@ export function searchLibrary(entries: readonly LibraryEntry[], f: LibraryFilter
   return { hits, cut: all.length - hits.length, inRoom, otherRooms: hits.filter((e) => !fitsRoom(e, f.room)), hiddenByChips };
 }
 
-/** Cards of a kind: families folded (two or more variants of one family in one pack), the rest one card each. */
-export function cardsOf(entries: readonly LibraryEntry[], kind: Kind): LibraryCard[] {
-  const mine = entries.filter((e) => e.kind === kind);
+/** Cards in the order of the entries: families folded (two or more variants of one family in one pack), the rest one card each. */
+export function cardsOf(entries: readonly LibraryEntry[], kind?: Kind): LibraryCard[] {
+  const mine = kind ? entries.filter((e) => e.kind === kind) : entries;
+  // across kinds a family stays within its own
+  const familyKey = (e: LibraryEntry) => `${e.pack ?? "basic"}:${kind ? "" : `${e.kind}:`}${e.family}`;
   const families = new Map<string, LibraryEntry[]>();
   for (const e of mine) {
     if (!e.family) continue;
-    const key = `${e.pack ?? "basic"}:${e.family}`;
+    const key = familyKey(e);
     families.set(key, [...(families.get(key) ?? []), e]);
   }
   const cards: LibraryCard[] = [];
   const done = new Set<string>();
   for (const e of mine) {
     if (done.has(e.key)) continue;
-    const key = e.family ? `${e.pack ?? "basic"}:${e.family}` : null;
+    const key = e.family ? familyKey(e) : null;
     const group = key ? families.get(key) : undefined;
     if (key && group && group.length > 1) {
       for (const g of group) done.add(g.key);
       const rooms = [...new Set(group.flatMap((g) => g.rooms))];
-      cards.push({ key, label: familyLabel(e.label), kind, rooms, entries: group });
+      cards.push({ key, label: familyLabel(e.label), kind: e.kind, rooms, entries: group });
     } else {
       done.add(e.key);
-      cards.push({ key: e.key, label: e.label, kind, rooms: e.rooms, entries: [e] });
+      cards.push({ key: e.key, label: e.label, kind: e.kind, rooms: e.rooms, entries: [e] });
     }
   }
   return cards;
 }
 
-/** "210 × 92 cm" (or "2,10 × 0,92 m" for big things) for a card. */
-export function sizeText(size: [number, number, number], language: string): string {
+/** "210 × 92 cm" (or "2,10 × 0,92 m" for big things) for a card; in feet and inches where the home uses them. */
+export function sizeText(size: [number, number, number], language: string, unit: LengthUnit = "metric"): string {
   const [w, d] = size;
+  if (unit === "imperial") return `${formatImperial(w)} × ${formatImperial(d)}`;
   const cm = (v: number) => Math.round(v * 100);
   const sep = language.startsWith("de") || language.startsWith("fr") || language.startsWith("it") || language.startsWith("es") || language.startsWith("nl") ? "," : ".";
   if (w >= 10 || d >= 10) return `${(Math.round(w * 10) / 10).toString().replace(".", sep)} × ${(Math.round(d * 10) / 10).toString().replace(".", sep)} m`;

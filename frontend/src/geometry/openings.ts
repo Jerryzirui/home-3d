@@ -46,6 +46,28 @@ export function blockingOpening(span: [Vec2, Vec2], openings: readonly Opening[]
 }
 
 /**
+ * How far a door or window may go past both ends of its wall (`len` long, `reach` without others in it): to the openings
+ * beside it and never over them. One that lies over it already does not hold it, so the two can be moved apart; nor does
+ * one above or below it.
+ */
+export function reachBeside(o: Opening, len: number, reach: readonly [number, number], openings: readonly Opening[], rooms: readonly Room[], free: readonly FreeWall[]): [number, number] {
+  let [before, after] = reach;
+  const own = openingSpan(o, rooms, free);
+  const start = o.offset - o.width / 2;
+  for (const x of own ? openings : []) {
+    if (x.id === o.id || x.sill >= o.sill + o.height - TOUCH || x.sill + x.height <= o.sill + TOUCH) continue;
+    const other = openingSpan(x, rooms, free);
+    if (!other) continue;
+    const [p, q] = other.map((v) => along(own!, v));
+    if (p.d > SAME_WALL || q.d > SAME_WALL) continue;
+    const [lo, hi] = [Math.min(p.s, q.s), Math.max(p.s, q.s)];
+    if (hi <= TOUCH) before = Math.min(before, -(start + hi));
+    else if (lo >= o.width - TOUCH) after = Math.min(after, start + lo - len);
+  }
+  return [before, after];
+}
+
+/**
  * What a tap in Doors & windows mode does when the new opening it would add (on `span`) runs into another:
  * a tap inside the other one's width selects it, a tap beside it is turned down. Null: the stretch is free.
  */

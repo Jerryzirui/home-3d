@@ -97,6 +97,11 @@ let heldPart: HeldView | null = null;
 export const loadHeldView = once(() => import("./held-view.ts").then((m) => void (heldPart = m.makeHeldView({ svg, render, nothing, furnitureSymbol, deviceIcon: (id) => iconPath(kindOf(id)!) }))));
 export const heldView = () => heldPart;
 
+/** The editor's hands in the 3D house (#907): a chunk of its own, loaded with the first 3D pane. */
+let housePart: typeof import("../editor3d/house.ts") | null = null;
+export const loadHouse = once(() => import("../editor3d/house.ts").then((m) => void (housePart = m)));
+export const houseChunk = () => housePart;
+
 let preloaded = false;
 
 /** Loads the lazy parts once the page is idle after the editor's first paint (Safari has no requestIdleCallback). */

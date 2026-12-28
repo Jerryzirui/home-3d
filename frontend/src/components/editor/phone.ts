@@ -14,6 +14,8 @@ import { itemProfile } from "../../item-profile.ts";
 import type { I18nKey } from "../../i18n.ts";
 import type { Tool } from "../../editor-hint.ts";
 import { loadPhoneBar, need } from "./lazy.ts";
+import { bothSmall } from "./lib-dock.ts";
+import { swapItem } from "./swap.ts";
 import { collectSheetHead, takeSheetHead } from "./panel-head.ts";
 import { SheetPull, glideHeight } from "../../sheet-pull.ts";
 import type { Fp3dEditor } from "../editor.ts";
@@ -51,15 +53,15 @@ export class PhonePart {
     const onMedia = () => {
       const was = this._phone;
       this._phone = !!media[0]?.matches;
-      // the 3D view covers the plan on a phone (#263): a phone's editor opens on the plan, whatever the desktop kept
-      if (this._phone && !was) this._split = false;
-      this._sheeted = media.some((m) => m.matches);
+      // a phone has no room for both (#907): the house alone stays
+      if (this._phone && !was && this._split) this._solo3d = true;
+      this.sheetNow();
     };
     const onFocus = (e: Event) => {
       const el = e.type === "focusin" ? (e.composedPath()[0] as HTMLElement | undefined) : undefined;
       this._typing = !!el && (el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && TYPED.test((el as HTMLInputElement).type)));
     };
-    // the bar steps aside while something is moved on the plan (not while the plan itself is moved)
+    // the bar takes no press while something is moved on the plan (not while the plan itself is moved)
     const onPointer = (e: Event) => {
       const d = this.drag;
       const moving = e.type === "pointermove" && !!d && d.kind !== "pan" && (!("moved" in d) || d.moved);
@@ -75,9 +77,19 @@ export class PhonePart {
     onMedia();
   }
 
+  /**
+   * The panel is a sheet on a phone, and on a small tablet while the plan is there; in the 3D house a tablet has the
+   * library at its left and the panel over the house (lib-dock.ts, #915).
+   */
+  sheetNow(this: Fp3dEditor): void {
+    const media = this.phoneWatch?.media;
+    if (media) this._sheeted = !!media[0]?.matches || (media.some((m) => !!m?.matches) && !this.planHidden() && !bothSmall(this));
+  }
+
   /** The selection the sheet is about (its id), whatever kind it is. */
   sheetSelection(this: Fp3dEditor): string | null {
-    return this._furnitureId ?? this._openingId ?? this._deviceId ?? this._outdoorId ?? this._wallId ?? this._roomId ?? this._roofId ?? this._solarId ?? this._roofWinId ?? this._pipeId ?? this._cableId ?? null;
+    // (Undo takes an item away, not that it was chosen)
+    return this.furnitureItem?.id ?? this._openingId ?? this._deviceId ?? this._outdoorId ?? this._wallId ?? this._roomId ?? this._roofId ?? this._solarId ?? this._roofWinId ?? this._pipeId ?? this._cableId ?? null;
   }
 
   /** What the sheet shows: a tool other than Select (with its selection), or a selection; null: nothing. */
@@ -92,6 +104,7 @@ export class PhonePart {
    * asked for. A sheet already up keeps its height; one shut by hand stays shut while only its tool's selection goes.
    */
   syncSheet(this: Fp3dEditor): void {
+    this.sheetNow();
     // a thing lifted by a finger keeps the plan under it as it is until it is let go (#834)
     if (!this._sheeted || this.live.lifted) return;
     const key = this.sheetKey();
@@ -103,7 +116,12 @@ export class PhonePart {
       return;
     }
     this.floorSheet = false;
-    if (this._sheet !== "closed") return;
+    if (this._sheet !== "closed") {
+      // the item it was about is gone (Undo) or let go: the library again, with its cards
+      const was = before?.split("|")[1];
+      if (this._sheet === "peek" && was && this.showsLibrary() && !this.floor?.rooms.some((r) => r.id === was)) this._sheet = "half";
+      return;
+    }
     const sel = this.sheetSelection();
     const sameTool = before?.split("|")[0] === key.split("|")[0];
     if (!sel && sameTool) return;
@@ -130,13 +148,15 @@ export class PhonePart {
   /** A bar button picked a tool: as the toolbar does, and the tool's sheet comes up even if it was shut by hand. */
   phoneTool(this: Fp3dEditor, tool: Tool): void {
     this.openToolMenu(null);
+    // "Furniture" is the library, also while an item of it is chosen
+    if (tool === "furniture" && this._tool === tool) this.clearToolSelection();
     this.setTool(tool);
-    if (this._sheet === "closed" && tool !== "select") this.showSheet(this.showsLibrary() ? "half" : "peek");
+    if (tool !== "select" && (this._sheet === "closed" || (this._sheet === "peek" && this.showsLibrary()))) this.showSheet(this.showsLibrary() ? "half" : "peek");
   }
 
-  /** The sheet is about the furniture library, not about an item. */
+  /** The sheet is about the furniture library, not about an item (or the item is being swapped). */
   showsLibrary(this: Fp3dEditor): boolean {
-    return this._tool === "furniture" && !this._furnitureId;
+    return (this._tool === "furniture" && !this.furnitureItem) || !!swapItem(this);
   }
 
   /** Select several on or off (#263, the phone's More): on, the plan's taps add items, so the select tool comes first. */
@@ -184,6 +204,14 @@ export class PhonePart {
     // its name and hint, several items their count
     const chosen = !!(this.furnitureItem || this.opening || this.device || this.outdoorArea || this.freeWall);
     const ownHead = !(this.selection().length > 1 && this.furnitureItem) && (chosen || this._tool === "select");
+    // the library brings its search as the first row, with Close beside it (#915): no title over it
+    if (this.showsLibrary() && at !== "peek" && floor && this.isEditor && !this.browsingPacks())
+      return html`<aside class="fp3d-side fp3d-sheet fp3d-sheet-lib" data-sheet=${at} role="region" aria-label=${head.title}>
+        <div class="fp3d-sheet-head" data-pull>
+          <button type="button" class="fp3d-sheet-grab" data-pull aria-label=${this.t(at === "half" ? "sheet_taller" : "sheet_smaller")} aria-expanded="true" @click=${grow}></button>
+        </div>
+        ${this.renderLibrary(at === "half" ? "row" : "narrow", html`<button slot="end" class="fp3d-btn fp3d-sheet-close" aria-label=${this.t("close")} title=${this.t("close")} @click=${() => this.closeSheet()}>${uiIcon("x")}</button>`)}
+      </aside>`;
     if (ownHead) collectSheetHead(this);
     const body = this.renderSide(floor);
     const own = ownHead ? takeSheetHead(this) : null;
@@ -261,7 +289,6 @@ export class PhonePart {
       .menu=${this._toolMenu}
       .canUndo=${this._canUndo}
       .canRedo=${this._canRedo}
-      .split=${this._split}
       .wallPick=${this._wallPick}
       .hasFloor=${!!floor}
       .editable=${this.isEditor}
@@ -314,8 +341,6 @@ export class PhonePart {
     this.backLayers.sync("ctx", !!this._ctx, () => (this._ctx = null));
     this.backLayers.sync("wall", !!this._wallView, () => (this._wallView = null));
     this.backLayers.sync("rack", !!this._rackSheet, () => (this._rackSheet = null));
-    // the full-screen 3D view of a phone (#263): Back goes to the 2D plan, Forward opens it again
-    this.backLayers.sync("3d", this._phone && this._split, () => (this._split = false), () => (this._split = true));
     this.followSheet(phone ? this.renderRoot.querySelector<HTMLElement>(".fp3d-sheet") : null);
     if (!phone || this._sheet === "closed") return;
     const moved = changed.has("_sheet") || changed.has("_roomId") || changed.has("_furnitureId") || changed.has("_deviceId") || changed.has("_outdoorId");

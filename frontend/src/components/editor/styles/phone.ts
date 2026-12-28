@@ -27,12 +27,10 @@ export const phoneStyles = css`
       .fp3d-phone > fp3d-phone-bar {
         grid-row: 2;
         min-height: var(--fp3d-bar-h);
-        transition: transform 0.2s ease;
       }
-      /* something is being moved on the plan: the bar slides away (its room stays, so the plan does not resize) */
+      /* something is being moved: the bar stays, but a second finger presses nothing in it */
       :host([data-dragging]) .fp3d-phone > fp3d-phone-bar {
-        transform: translateY(100%);
-        visibility: hidden;
+        pointer-events: none;
       }
       .fp3d-phone > .fp3d-main {
         grid-row: 1;
@@ -54,7 +52,7 @@ export const phoneStyles = css`
       .fp3d-phone .fp3d-seg-tools > .fp3d-menu-wrap {
         display: contents;
       }
-      .fp3d-phone > .fp3d-toolbar > :not(.fp3d-seg-floor):not(.fp3d-seg-tools):not(.fp3d-warn):not(.fp3d-pick-tip),
+      .fp3d-phone > .fp3d-toolbar > :not(.fp3d-seg-floor):not(.fp3d-seg-tools):not(.fp3d-seg-views):not(.fp3d-warn):not(.fp3d-pick-tip),
       .fp3d-phone .fp3d-seg-tools > button,
       .fp3d-phone .fp3d-seg-tools > .fp3d-menu-wrap > button {
         display: none;
@@ -65,7 +63,7 @@ export const phoneStyles = css`
         top: 8px;
         left: 16px;
         z-index: 22;
-        max-width: calc(100% - 96px);
+        max-width: calc(100% - 150px);
       }
       .fp3d-phone .fp3d-seg-floor .fp3d-menu-wrap > button {
         display: inline-flex;
@@ -83,6 +81,20 @@ export const phoneStyles = css`
         font-size: 14px;
         font-weight: 600;
         white-space: nowrap;
+      }
+      /* Plan / 3D (#907): across from the floor chip */
+      .fp3d-phone .fp3d-seg-views {
+        position: absolute;
+        top: 8px;
+        right: 12px;
+        z-index: 22;
+        background: var(--fp3d-chrome-solid);
+        box-shadow: var(--fp3d-shadow);
+      }
+      .fp3d-phone > .fp3d-toolbar > .fp3d-seg-views > button {
+        min-width: 44px;
+        min-height: 40px;
+        justify-content: center;
       }
       .fp3d-phone .fp3d-seg-floor .fp3d-menu-label {
         display: none;
@@ -136,6 +148,17 @@ export const phoneStyles = css`
         right: 16px;
         transform: none;
       }
+      /* (a phone has the Plan / 3D switch there) */
+      .fp3d-phone .fp3d-nav {
+        top: 64px;
+        right: 12px;
+      }
+      /* a phone on its side: the three buttons beside each other, clear of the sheet */
+      @media (max-height: 480px) {
+        .fp3d-sheeted .fp3d-nav {
+          flex-direction: row;
+        }
+      }
       /* the hint: one line, only while nothing is chosen (editor/toolbar.ts renderHint) */
       /* under the floor chip, clear of the zoom buttons (#834) */
       .fp3d-phone .fp3d-canvas-wrap .fp3d-hint.fp3d-say {
@@ -143,6 +166,10 @@ export const phoneStyles = css`
         width: max-content;
         max-width: calc(100% - 96px);
         transform: none;
+      }
+      /* under the counter of the warnings, when there is one */
+      .fp3d-phone:has(> .fp3d-toolbar > .fp3d-warn) .fp3d-canvas-wrap .fp3d-hint.fp3d-say {
+        top: 112px;
       }
       .fp3d-phone .fp3d-hint {
         left: 16px;
@@ -354,8 +381,8 @@ export const phoneStyles = css`
       .fp3d-sheet[data-sheet="peek"] > .fp3d-sheet-body {
         display: none;
       }
-      /* 3D beside on a phone (#263): the 3D view takes the whole plan area, its button goes back to the 2D plan; the
-         plan stays laid out under it, so it is where it was when the 3D view closes */
+      /* 3D on a phone (#263, #907): the 3D view takes the whole plan area; the plan stays laid out under it, so it is
+         where it was when the 3D view closes, and comes over it while a tool draws on it */
       .fp3d-phone .fp3d-stage-pair.fp3d-split {
         position: relative;
       }
@@ -369,29 +396,265 @@ export const phoneStyles = css`
       .fp3d-phone .fp3d-split > .fp3d-canvas-wrap {
         flex: 1 1 auto;
       }
-      /* the floor chip floats at the top left: the wall switch goes to the right */
+      /* the floor chip and the Plan / 3D switch float along the top: the wall switch goes under them */
       .fp3d-phone .fp3d-3d-walls {
+        top: 64px;
         left: auto;
         right: 12px;
       }
       .fp3d-phone .fp3d-split-handle {
         display: none;
       }
-      /* under the floor chip: at the foot stand the star and the search */
-      .fp3d-phone .fp3d-3d-fold {
-        top: 68px;
-        right: auto;
-        left: 12px;
-        min-height: 44px;
-        padding: 6px 16px;
-        font-weight: 600;
-        background: var(--fp3d-primary);
-        color: var(--fp3d-primary-text);
-        border-color: transparent;
-      }
       @media (prefers-reduced-motion: reduce) {
         .fp3d-editor.fp3d-sheeted > .fp3d-sheet,
         .fp3d-phone > fp3d-phone-bar {
+          transition: none;
+        }
+      }
+      /* ---- the library beside the house (#912, #915; editor/lib-dock.ts): it takes the first column, the panel lies over the house */
+      .fp3d-editor.fp3d-editor:has(> .fp3d-dock),
+      .fp3d-editor.fp3d-editor:has(> .fp3d-dock-tab) {
+        grid-template-columns: var(--fp3d-dock-w, 0px) minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        height: 100%;
+        overflow: hidden;
+      }
+      .fp3d-editor:has(> .fp3d-dock-wide) {
+        --fp3d-dock-w: clamp(400px, 34%, 490px);
+      }
+      .fp3d-editor:has(> .fp3d-dock-narrow) {
+        --fp3d-dock-w: clamp(190px, 24%, 230px);
+      }
+      .fp3d-editor:has(> .fp3d-dock-tab) .fp3d-main,
+      .fp3d-editor:has(> .fp3d-dock) > .fp3d-main {
+        grid-column: 2;
+        grid-row: 2;
+      }
+      .fp3d-dock {
+        grid-column: 1;
+        grid-row: 2;
+        display: flex;
+        min-width: 0;
+        min-height: 0;
+        border-right: 1px solid var(--fp3d-line);
+        background: var(--fp3d-chrome-solid);
+      }
+      .fp3d-dock > .fp3d-lib,
+      .fp3d-sheet-lib > .fp3d-lib {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+      .fp3d-lib > fp3d-library {
+        flex: 1;
+      }
+      .fp3d-dock .fp3d-placing,
+      .fp3d-sheet-lib .fp3d-placing {
+        margin: 10px 10px 0;
+      }
+      .fp3d-dock .fp3d-lib-packs {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 10px;
+      }
+      .fp3d-dock-x {
+        flex: none;
+        width: 40px;
+        min-height: 40px;
+        display: grid;
+        place-items: center;
+      }
+      .fp3d-dock-tab,
+      .fp3d-dock-details {
+        grid-column: 2;
+        grid-row: 2;
+        align-self: start;
+        z-index: 8;
+        margin: 10px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 40px;
+        border: 1px solid var(--fp3d-line);
+        background: var(--fp3d-chrome-solid);
+        color: var(--fp3d-text);
+        box-shadow: var(--fp3d-shadow);
+      }
+      .fp3d-dock-tab {
+        justify-self: start;
+        /* under "Colours" (editor3d/paint.ts) */
+        margin: 112px 0 0;
+        width: 44px;
+        min-height: 44px;
+        justify-content: center;
+        border-left: 0;
+        border-radius: 0 10px 10px 0;
+        cursor: pointer;
+      }
+      .fp3d-dock-details {
+        justify-self: end;
+      }
+      .fp3d-dock-hint {
+        grid-column: 2;
+        grid-row: 2;
+        align-self: end;
+        justify-self: center;
+        z-index: 7;
+        margin: 0 60px 16px;
+        padding: 8px 16px;
+        border: 1px solid var(--fp3d-line);
+        border-radius: 999px;
+        background: var(--fp3d-chrome-solid);
+        color: var(--fp3d-text);
+        font-size: 13.5px;
+        text-align: center;
+        pointer-events: none;
+      }
+      :host([data-card]) .fp3d-dock-hint {
+        visibility: hidden;
+      }
+      /* the plan and the house side by side with no room for more: half each, one above the other on a screen held upright;
+         the library and the details lie over the plan */
+      .fp3d-editor.fp3d-editor:has(> .fp3d-both-small) {
+        --fp3d-dock-w: 0px;
+        --fp3d-half: 50%;
+        grid-template-columns: 0 minmax(0, 1fr);
+      }
+      .fp3d-both-small ~ .fp3d-dock,
+      .fp3d-both-small ~ .fp3d-dock-tab,
+      .fp3d-both-small ~ .fp3d-dock-details {
+        grid-column: 2;
+        justify-self: start;
+      }
+      .fp3d-both-small ~ .fp3d-dock {
+        z-index: 9;
+        width: clamp(190px, 50%, 250px);
+        box-shadow: var(--fp3d-shadow);
+      }
+      .fp3d-both-small ~ .fp3d-dock-tab {
+        margin-top: 10px;
+      }
+      .fp3d-both-small ~ .fp3d-dock-details {
+        margin-left: 54px;
+      }
+      .fp3d-both-small ~ .fp3d-dock ~ .fp3d-dock-details {
+        margin-left: calc(clamp(190px, 50%, 250px) + 10px);
+      }
+      .fp3d-both-small ~ .fp3d-side-overlay {
+        left: 0;
+        right: auto;
+        width: min(var(--fp3d-side-w, 340px), 50%);
+        box-shadow: 12px 0 32px rgba(0, 0, 0, 0.45);
+      }
+      .fp3d-both-small ~ .fp3d-side-overlay .fp3d-side-grip {
+        display: none;
+      }
+      .fp3d-editor:has(> .fp3d-both-small) .fp3d-split > :is(.fp3d-canvas-wrap, .fp3d-editor-3d) {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 0;
+      }
+      .fp3d-editor:has(> .fp3d-both-small) .fp3d-split-handle {
+        flex-basis: 1px;
+        pointer-events: none;
+      }
+      @media (orientation: portrait) {
+        .fp3d-editor:has(> .fp3d-both-small) .fp3d-split {
+          flex-direction: column;
+        }
+        .fp3d-both-small ~ .fp3d-dock {
+          align-self: start;
+          height: 50%;
+        }
+        .fp3d-both-small ~ .fp3d-side-overlay {
+          box-sizing: border-box;
+          bottom: auto;
+          height: calc((100% - var(--fp3d-toolbar-h, 52px)) / 2);
+        }
+      }
+      /* what is being swapped, over the library */
+      .fp3d-swap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 10px 10px 4px;
+        padding: 4px 4px 4px 12px;
+        border: 1px solid var(--fp3d-accent);
+        border-radius: 10px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .fp3d-swap > span {
+        flex: 1;
+        min-width: 0;
+      }
+      .fp3d-swap > button {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 40px;
+        min-height: 40px;
+      }
+      /* the camera buttons of the 3D house, for a mouse (editor3d/pad.ts) */
+      .fp3d-pad {
+        --fp3d-nav-btn: 32px;
+        position: absolute;
+        right: 12px;
+        bottom: 12px;
+        z-index: 3;
+        display: grid;
+        justify-items: end;
+        gap: 6px;
+      }
+      .fp3d-pad > fp3d-view-nav {
+        order: -1;
+      }
+      .fp3d-pad-btn {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        border: 1px solid var(--fp3d-line);
+        border-radius: 12px;
+        background: var(--fp3d-chrome-solid);
+        color: var(--fp3d-text);
+        box-shadow: var(--fp3d-shadow);
+        cursor: pointer;
+      }
+      .fp3d-house:has(.fp3d-paint[data-on]) ~ .fp3d-pad {
+        display: none;
+      }
+      @media (pointer: coarse) {
+        /* (the toolbar is higher with buttons for a finger) */
+        .fp3d-editor:not(.fp3d-phone) {
+          --fp3d-toolbar-h: 63px;
+        }
+        .fp3d-hint-help {
+          min-height: 40px;
+        }
+        .fp3d-dock-x,
+        .fp3d-dock-details {
+          min-width: 44px;
+          min-height: 44px;
+        }
+      }
+      /* the library in a phone's sheet: its search right under the grab bar, the cards in one row at half height */
+      .fp3d-sheeted > .fp3d-sheet-lib[data-sheet="half"] {
+        height: auto;
+      }
+      /* a card is on its way into the house: the sheet makes room */
+      :host([data-card]) .fp3d-sheet {
+        transform: translateY(100%);
+        opacity: 0;
+        transition: transform 0.18s ease, opacity 0.18s ease;
+        pointer-events: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        :host([data-card]) .fp3d-sheet {
           transition: none;
         }
       }

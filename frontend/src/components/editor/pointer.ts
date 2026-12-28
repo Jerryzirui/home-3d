@@ -1,10 +1,10 @@
 // Pointer input on the plan: press, move and release for every tool, wheel and pinch zoom, double taps, the
 // right-click menu's press, and the hit tests for rooms and outdoor areas.
 
-import { halfSize, snapPoint, snapTolerance } from "../../geometry/snap-guides.ts";
-import { NEIGHBOUR_SNAP, snapToNeighbours } from "../../geometry/snap.ts";
-import { neighbourPieces } from "../../packs.ts";
+import { snapTolerance } from "../../geometry/snap-guides.ts";
 import { altPick } from "../../geometry/pick.ts";
+import type { WallPull } from "../../geometry/move-wall.ts";
+import type { Building } from "../../model.ts";
 import { nearestOnOutline } from "../../pool-runs.ts";
 import { polygonBox } from "../../roof-sections.ts";
 import { clampField, faceAt, fieldFace, pointOnFace, roofFaces, turnGroundField, fieldCenter, wallFaces, windowAsField } from "../../solar.ts";
@@ -17,6 +17,7 @@ import { type FixKind, EDIT_DRAGS, wallPeers, SNAP_PX, round, patchItem, distToS
 import { heldView } from "./lazy.ts";
 import { addPoint, pointOf, removePoint } from "./points.ts";
 import { areasInFrame, moveAreas } from "./area-select.ts";
+import { itemSpot } from "./item-snap.ts";
 import type { Fp3dEditor } from "../editor.ts";
 
 /** The drags that move a whole thing; the others change its size, its turn or its outline. */
@@ -576,10 +577,29 @@ export class PointerPart {
 
   /** Wall `edge` of the chosen room follows the pointer from here on (#834); false when it cannot. */
   startWall(this: Fp3dEditor, edge: number, local: [number, number], world: Vec2): boolean {
-    const pull = this.room && this.floor ? heldView()?.pullWall(this.floor, this.room.id, edge) : null;
+    const pull = this.room && this.floor ? heldView()?.pullWall(this.floor, this.room.id, edge, this._doc.settings) : null;
     if (!pull) return false;
     this.drag = { kind: "edge", roomId: this.room!.id, pull, start: world, startScreen: local, base: this._doc, moved: false };
     return true;
+  }
+
+  /** After a pull: how many things went with the wall, and the same room without them ("Outline only"), on the plan and in 3D. */
+  noteWall(this: Fp3dEditor, roomId: string, base: Building, pull: WallPull): void {
+    const [now, was] = [this.floor, base.floors.find((f) => f.id === this._floorId)];
+    const gone = (a: { x: number; z: number }, b?: { x: number; z: number }) => !!b && (a.x !== b.x || a.z !== b.z);
+    const furniture = now?.furniture.filter((m) => pull.ids.includes(m.id) && gone(m, was?.furniture.find((q) => q.id === m.id))).length ?? 0;
+    const devices = now?.placements.filter((p) => pull.ids.includes(p.entity_id) && gone(p, was?.placements.find((q) => q.entity_id === p.entity_id))).length ?? 0;
+    if (!furniture && !devices) return this.noteResize(roomId, base);
+    const own = now!.rooms.find((r) => r.id === roomId)!;
+    const outline = this.floorChanged(
+      (f) => {
+        f.rooms = f.rooms.map((r) => (r.id === roomId ? own : r));
+        f.openings = f.openings.map((o) => (o.room_id === roomId ? (now!.openings.find((q) => q.id === o.id) ?? o) : o));
+      },
+      base,
+      [],
+    );
+    this.noteResize(roomId, base, { furniture, devices, walls: pull.rooms.length - 1 }, outline);
   }
 
   onPointerMove(this: Fp3dEditor, e: PointerEvent): void {
@@ -675,8 +695,8 @@ export class PointerPart {
         const next = step(e.altKey ? round(raw) : snap(raw, this._doc.settings.grid, 8 / this._view.scale));
         if (!next) return;
         drag.moved = true;
-        drag.stopped = Math.abs(raw - next.s) > 0.1;
-        this.changeFloor((floor) => void Object.assign(floor, { rooms: next.rooms, openings: next.openings }, floor.walls && { walls: next.walls }), drag.base);
+        drag.stopped = Math.abs(raw - next.s) > 0.1 ? (next.small ? "note_wall_small" : "note_wall_stop") : null;
+        this.changeFloor((floor) => heldView()!.applyWallStep(floor, next), drag.base);
         break;
       }
       case "room": {
@@ -1045,7 +1065,8 @@ export class PointerPart {
         if (!o || !host) return;
         // the wall's middle and ends, equal gaps, set distances from a corner, else the grid; Alt: freely (#143)
         drag.peers ??= wallPeers(baseFloor!, o);
-        const offset = this.snapOnEdge(host.room, host.edge, world, o.width, drag.peers, this.snapOff(e));
+        drag.reach ??= this.reachOf(baseFloor!, o, host.room, host.edge);
+        const offset = this.snapOnEdge(host.room, host.edge, world, o.width, drag.peers, this.snapOff(e), drag.reach);
         this.changeFloor((floor) => patchItem(floor.openings.find((x) => x.id === drag.id), { offset }), drag.base);
         break;
       }
@@ -1056,28 +1077,17 @@ export class PointerPart {
         const f = baseFloor?.furniture.find((x) => x.id === drag.id);
         if (!baseFloor || !f) return;
         const free = this.snapOff(e);
-        const g = free ? 0.01 : this._doc.settings.grid;
-        const rx = f.x + world[0] - drag.start[0];
-        const rz = f.z + world[1] - drag.start[1];
-        // alignment with the room's centre lines and other items' edges and centres first (#143; the lines are
-        // gathered once per drag); an axis no guide takes goes on the grid
-        const aligned = free ? null : snapPoint([rx, rz], halfSize(f), (drag.lines ??= this.alignLinesFor(baseFloor, f.id)), snapTolerance(this._view.scale));
-        let x = aligned?.x ? round(aligned.p[0]) : round(Math.round(rx / g) * g);
-        let z = aligned?.z ? round(aligned.p[1]) : round(Math.round(rz / g) * g);
-        let rotation = f.rotation;
-        // near a wall: turn the back (or a side) to it and sit flush; Alt moves freely
-        const gx = x;
-        const gz = z;
-        const snap = free ? null : this.snapToWall({ ...f, x, z });
-        if (snap) ({ x, z, rotation } = snap);
-        // and flush against the pieces beside it: the wall keeps the axes it set, the guides and the grid give way
-        if (!free) {
-          const open = { x: !snap || Math.abs(snap.x - gx) < 0.0005, z: !snap || Math.abs(snap.z - gz) < 0.0005 };
-          if (open.x || open.z) [x, z] = snapToNeighbours({ ...f, rotation }, x, z, neighbourPieces(baseFloor, f), Math.max(NEIGHBOUR_SNAP, g / 2), open);
-        }
-        // a wall that pulled the item off a guide drops that guide
-        this.showGuides(aligned?.guides.length ? aligned.guides.filter((q) => Math.abs(q.axis === "x" ? x - aligned.p[0] : z - aligned.p[1]) < 0.002) : []);
-        this.changeFloor((floor) => patchItem(floor.furniture.find((q) => q.id === drag.id), { x, z, rotation }), drag.base, [drag.id]);
+        // the lines are gathered once per drag
+        const lines = (drag.lines ??= this.alignLinesFor(baseFloor, f.id));
+        const { guides, ...pose } = itemSpot(baseFloor, f, f.x + world[0] - drag.start[0], f.z + world[1] - drag.start[1], {
+          grid: this._doc.settings.grid,
+          free,
+          lines,
+          tolerance: snapTolerance(this._view.scale),
+          wallInterior: this._doc.settings.wall_interior,
+        });
+        this.showGuides(guides);
+        this.changeFloor((floor) => patchItem(floor.furniture.find((q) => q.id === drag.id), pose), drag.base, [drag.id]);
         break;
       }
       case "furnset": {
@@ -1308,7 +1318,8 @@ export class PointerPart {
       case "room":
         // the drag already changed the document without history; record the state before the drag
         if (drag.moved) this.pushHistory(drag.base);
-        if (drag.moved && drag.kind !== "room") this.noteResize(drag.roomId, drag.base);
+        if (drag.moved && drag.kind === "edge") this.noteWall(drag.roomId, drag.base, drag.pull);
+        else if (drag.moved && drag.kind === "vertex") this.noteResize(drag.roomId, drag.base);
         this._guides = {};
         break;
       default:
@@ -1317,7 +1328,7 @@ export class PointerPart {
     if (!EDIT_DRAGS.has(drag.kind) || !("moved" in drag) || !drag.moved) return;
     // the toolbar and the marks of the chosen thing come back
     this.requestUpdate();
-    if (drag.kind === "edge" && drag.stopped) this.sayChange("note_wall_stop");
+    if (drag.kind === "edge" && drag.stopped) this.sayChange(drag.stopped);
     else if (e.pointerType === "touch") this.sayChange(MOVES.has(drag.kind) ? "note_moved" : "note_changed");
   }
 

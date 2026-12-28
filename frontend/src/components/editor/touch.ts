@@ -221,10 +221,10 @@ export class TouchPart {
         if (!items) this.toggleLockPlan();
         else for (const id of items) this.toggleFixed(it.kind, id);
       };
-      return { text: this.t(items ? "note_item_locked" : "note_plan_locked"), acts: [[this.t("door_unlock_btn"), unlock]] };
+      return { text: this.t(items ? "note_item_locked" : "note_plan_locked"), acts: [[this.t("cable_unlock"), unlock]] };
     }
     if (this._placing && (this._phone || touchOnly()))
-      return { text: touchWording(true, "hint_place", (k, p) => this.t(k, p), { name: furnitureName(this.hass, this._placing.type) }), acts: [[this.t("cancel"), () => this.cancelPlacing()]] };
+      return { text: touchWording(true, this.shownView() !== "plan" ? "hint_place_house" : "hint_place", (k, p) => this.t(k, p), { name: furnitureName(this.hass, this._placing.type) }), acts: [[this.t("cancel"), () => this.cancelPlacing()]] };
     // on a phone the toolbar with its "Select several: Done" is not there
     if (this._multiMode && this._phone) {
       const n = this._furnitureId || this._multiOut.length ? this.selection().length + this._multiOut.length : 0;

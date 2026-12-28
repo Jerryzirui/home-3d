@@ -293,6 +293,15 @@ const check = {
     return ed;
   },
 
+  /** The editor with the flat plan alone: it opens in the 3D house (#907). */
+  async plan() {
+    const ed = panel.shadowRoot.querySelector("fp3d-editor") ?? (await check.editor());
+    ed.setEditView("plan");
+    await ed.updateComplete;
+    await sleep(300);
+    return ed;
+  },
+
   /**
    * The editor's first open on a page that has not loaded it yet (#245): ms from the Editor button to its plan drawn,
    * its bundle and chunks fetched on the way. Back in the view afterwards.
@@ -315,7 +324,7 @@ const check = {
    * linked item and a plain one, `n` presses each.
    */
   async select({ n = 10 } = {}) {
-    const ed = panel.shadowRoot.querySelector("fp3d-editor") ?? (await check.editor());
+    const ed = await check.plan();
     const svg = ed.shadowRoot.querySelector("svg.fp3d-plan");
     const floor = ed.floor;
     const items = floor?.furniture ?? [];
@@ -358,7 +367,7 @@ const check = {
    * floating item toolbar included).
    */
   async drag({ n = 40 } = {}) {
-    const ed = panel.shadowRoot.querySelector("fp3d-editor") ?? (await check.editor());
+    const ed = await check.plan();
     const svg = ed.shadowRoot.querySelector("svg.fp3d-plan");
     const f = (ed.floor?.furniture ?? []).find((m) => !m.entity && !m.power && !m.state_entity && !m.locked && m.w > 0.4 && m.d > 0.4);
     if (!f) throw new Error("the plan's first floor needs a plain item");
@@ -402,7 +411,7 @@ const check = {
   async editor3d({ seconds = 6, rate = 5, watchedEvery = 5, nudges = 4, powerTicks = false } = {}) {
     const ed = panel.shadowRoot.querySelector("fp3d-editor") ?? (await check.editor());
     if (!ed._split) {
-      ed._split = true;
+      ed.setEditView("both");
       await ed.updateComplete;
     }
     const view = await waitFor(() => ed.shadowRoot.querySelector("fp3d-view3d"), 30000, "the 3D view beside the plan");

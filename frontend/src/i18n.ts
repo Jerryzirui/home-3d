@@ -1392,7 +1392,7 @@ const en = {
   furn_state_hint: "The item glows while the entity reports on, occupied or home – a bed with an occupancy mat, an armchair, the sauna. Two entities light the halves: left and right, bottom and top for a bunk bed.",
   colours: "Colours and materials",
   furn_entity_tv: "TV (media player or smart plug)",
-  fix: "Fix",
+  fix: "Lock",
   lock_plan: "🔒 Floor plan",
   start_view: "Start view",
   climate: "Room climate",

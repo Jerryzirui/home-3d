@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { newFloor, type Floor, type Opening, type Room, type Vec2 } from "../model.ts";
 import { generateWalls } from "./walls.ts";
-import { pullWall } from "./move-wall.ts";
+import { pullWall, ROOM_LEAST } from "./move-wall.ts";
 
 const box = (id: string, x0: number, z0: number, x1: number, z1: number): Room => ({ id, name: id, area_id: null, points: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], floor_material: "wood" }) as Room;
 const door = (id: string, room_id: string, edge: number, offset: number): Opening => ({ id, room_id, edge, offset, width: 0.8, type: "door", sill: 0, height: 2 }) as Opening;
@@ -70,7 +70,25 @@ test("a wall stops before it closes a room or takes a door out of the wall besid
   // the door from 5.0 to 5.8 m stays inside its wall
   assert.ok(pts(far, "a")[1][0] <= 5 && pts(far, "a")[1][0] > 4.9, String(pts(far, "a")[1][0]));
   const back = p.step(by(p, -9))!;
-  assert.ok(pts(back, "a")[1][0] >= 0.2 && pts(back, "a")[1][0] < 0.3);
+  assert.equal(pts(back, "a")[1][0], ROOM_LEAST);
+  assert.equal(back.small, true, "it says why: the room gets too small");
+  assert.ok(!far.small, "the door stopped this one");
+});
+
+test("no room gets thinner than 0.6 m: the room across, an arm of an L; one that is thinner already gets no thinner", () => {
+  const floor = floorOf([box("a", 0, 0, 4, 3), box("wc", 4, 0, 5, 3)]);
+  const p = pullWall(floor, "a", 1)!;
+  const far = p.step(by(p, 3))!;
+  assert.deepEqual([pts(far, "a")[1][0], pts(far, "wc")[0][0], far.small], [4.4, 4.4, true]);
+  const near = p.step(by(p, 0.4))!;
+  assert.deepEqual([pts(near, "a")[1][0], near.small], [4.4, undefined], "up to there nothing stops it");
+  // the arm of an L is 1 m deep where the rest is 4 m
+  const l = floorOf([{ ...box("l", 0, 0, 4, 4), points: [[0, 0], [4, 0], [4, 1], [2, 1], [2, 4], [0, 4]] } as Room]);
+  const q = pullWall(l, "l", 0)!;
+  assert.deepEqual(pts(q.step(by(q, 0, 2))!, "l").slice(0, 2), [[0, 0.4], [4, 0.4]]);
+  const thin = pullWall(floorOf([box("t", 0, 0, 4, 0.5)]), "t", 2)!;
+  assert.deepEqual(pts(thin.step(by(thin, 0, -0.3))!, "t")[2], [4, 0.5]);
+  assert.deepEqual(pts(thin.step(by(thin, 0, 0.3))!, "t")[2], [4, 0.8], "it may get wider");
 });
 
 test("the wall keeps to the grid and to other walls in line; a free wall that ends at it follows (#834)", () => {

@@ -38,6 +38,7 @@ import { shownLook } from "../../ha-theme.ts";
 import "../colour-field.ts";
 import { loadItemPicker, need } from "./lazy.ts";
 import { hasOnOffState, itemProfile, type ItemProfile } from "../../item-profile.ts";
+import { swapItem } from "./swap.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { iso } from "../../text-direction.ts";
 
@@ -208,11 +209,11 @@ export class ItemFormPart {
         );
       case "type":
         // the item picker (#293): search, pack and type filters, previews; its code loads with the library's chunk
-        need(loadItemPicker);
+        if (this._itemPicker && !swapItem(this)) need(loadItemPicker);
         return html`<div class="fp3d-field fp3d-wide">
           ${this.t("furniture_type")}
           <button class="fp3d-btn fp3d-item-pick" ?disabled=${!admin} aria-haspopup="dialog" title=${this.t("item_picker_open")} @click=${() => (this._itemPicker = true)}>${furnitureName(this.hass, f.type)} ▾</button>
-          ${this._itemPicker
+          ${this._itemPicker && !swapItem(this)
             ? html`<fp3d-item-picker
                 .entries=${this.libraryEntries(this.hass?.language ?? "en")}
                 .current=${f.type}

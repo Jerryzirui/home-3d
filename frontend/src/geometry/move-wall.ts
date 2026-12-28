@@ -1,13 +1,17 @@
 // A wall of a room pulled in parallel (#834): the room gets wider or narrower, the rooms on the other side of that wall
 // follow, doors and windows go with their wall, and those in the walls beside it stay where they are. Where the room
-// across is longer than the wall, it gets a step there instead of a slanting wall.
+// across is longer than the wall, it gets a step there instead of a slanting wall. What hangs on the wall or stands
+// against it goes along (wall-cargo.ts, #908).
 
-import type { Floor, Opening, Room, Vec2 } from "../model.ts";
+import { signedArea, type Floor, type Opening, type Room, type Vec2 } from "../model.ts";
+import { wallCargo, type WallLine } from "./wall-cargo.ts";
 import { insertCorner } from "./room-corners.ts";
 
 const EPS = 0.006;
 /** The least a wall beside the pulled one keeps (m). */
 const LEAST = 0.2;
+/** A room is not pulled together to less than this from the wall to the one across (m); a smaller one gets no smaller. */
+export const ROOM_LEAST = 0.6;
 
 const sub = (p: Vec2, q: Vec2): Vec2 => [p[0] - q[0], p[1] - q[1]];
 const dot = (p: Vec2, q: Vec2) => p[0] * q[0] + p[1] * q[1];
@@ -20,20 +24,42 @@ const mm = (v: number) => Math.round(v * 1000) / 1000;
 
 type Parts = Pick<Floor, "rooms" | "openings" | "walls">;
 
+/** The floor with the wall `s` metres along its normal. */
+export interface WallStep extends Parts {
+  s: number;
+  /** It stopped because a room would get too small (ROOM_LEAST). */
+  small?: boolean;
+  /** The new places of the items and devices that go along, by id. */
+  moved: ReadonlyMap<string, { x: number; z: number }>;
+}
+
 export interface WallPull {
   /** The direction the wall moves in, and its place along it now. */
   normal: Vec2;
   at: number;
   /** The rooms that change with it. */
   rooms: readonly string[];
-  /** The floor's rooms, openings and free walls with the wall `s` metres along `normal`, or as far as it goes; null: it cannot move. */
-  step(s: number): (Parts & { s: number }) | null;
+  /** The straight wall as it stands now. */
+  line: WallLine;
+  /** The items and devices that may move with it. */
+  ids: readonly string[];
+  /** The doors and windows in it. */
+  openings: ReadonlySet<string>;
+  /** What changes with the wall `s` metres along `normal`, or as far as it goes; null: it cannot move. */
+  step(s: number): WallStep | null;
   /** `s` on the grid, or in line with another room's wall within `tolerance` metres. */
   snap(s: number, grid: number, tolerance: number): number;
 }
 
+/** A step of a pull goes into a floor (a copy, as changeFloor hands it out). */
+export function applyWallStep(floor: Floor, next: WallStep): void {
+  Object.assign(floor, { rooms: next.rooms, openings: next.openings }, floor.walls && { walls: next.walls });
+  for (const m of floor.furniture) Object.assign(m, next.moved.get(m.id));
+  for (const p of floor.placements) Object.assign(p, next.moved.get(p.entity_id));
+}
+
 /** Gets wall `edge` of a room ready to be pulled; null when there is no such wall. The floor given is not changed. */
-export function pullWall(source: Floor, roomId: string, edge: number): WallPull | null {
+export function pullWall(source: Floor, roomId: string, edge: number, sizes = { wall_exterior: 0.24, wall_interior: 0.12 }): WallPull | null {
   const own = source.rooms.find((r) => r.id === roomId);
   if (!own || own.points.length < 3 || !own.points[edge]) return null;
   // corners are added to a copy; nothing else of the floor is needed
@@ -128,7 +154,64 @@ export function pullWall(source: Floor, roomId: string, edge: number): WallPull 
     return { room: { ...r, points: pts, ...(splits ? { wall_splits: splits } : {}) }, openings };
   };
 
-  const at = (s: number): (Parts & { s: number }) | null => {
+  // the wall's faces: a wall between rooms stands half on each side of the line, an outer one outside it
+  const held = new Set<string>();
+  const inner: [boolean, boolean] = [false, false];
+  let thick = 0;
+  for (const r of floor.rooms) {
+    const set = moving.get(r.id);
+    if (!set) continue;
+    r.points.forEach((p, i) => {
+      const j = (i + 1) % r.points.length;
+      if (!set.has(i) || !set.has(j) || !onLine(r, i)) return;
+      thick = Math.max(thick, r.wall_thickness?.[i] ?? 0);
+      // an outline that runs along d has its room on one side, one that runs against it on the other
+      const turn = signedArea(r.points) >= 0 ? 1 : -1;
+      inner[(along(r.points[j]) > along(p) ? 1 : -1) * turn > 0 ? 0 : 1] = true;
+      for (const o of floor.openings) if (o.room_id === r.id && !o.wall && o.edge === i) held.add(o.id);
+    });
+  }
+  const shared = inner[0] && inner[1];
+  const faces = inner.map((own) => (shared ? (thick || sizes.wall_interior) / 2 : own ? 0 : thick || sizes.wall_exterior)) as [number, number];
+  const line: WallLine = { a, d, normal, t0, t1, faces };
+  const cargo = wallCargo(source, line, new Set(moving.keys()));
+
+  // how far it goes each way until a room is as small as a room may be: from the wall to the nearest one across
+  let [least, most] = [-Infinity, Infinity];
+  for (const r of floor.rooms) {
+    const set = moving.get(r.id);
+    if (!set) continue;
+    const turn = signedArea(r.points) >= 0 ? 1 : -1;
+    const n = r.points.length;
+    r.points.forEach((p, i) => {
+      const j = (i + 1) % n;
+      if (!set.has(i) || !set.has(j) || !onLine(r, i)) return;
+      const [u, v] = [along(p), along(r.points[j])];
+      const [from, to] = [Math.min(u, v) + 0.02, Math.max(u, v) - 0.02];
+      /** Which way of the normal the room lies. */
+      const side = (v > u ? 1 : -1) * turn;
+      let depth = Infinity;
+      for (let k = 0; k < n; k++) {
+        const l = (k + 1) % n;
+        // (a wall that meets the pulled one starts at it)
+        if (set.has(k) || set.has(l)) continue;
+        const [q0, q1] = [r.points[k], r.points[l]];
+        const [a0, a1] = [along(q0), along(q1)];
+        const [lo, hi] = [Math.max(from, Math.min(a0, a1)), Math.min(to, Math.max(a0, a1))];
+        if (hi - lo < EPS) continue;
+        const [d0, d1] = [dot(sub(q0, a), normal) * side, dot(sub(q1, a), normal) * side];
+        for (const t of [lo, hi]) {
+          const d = d0 + ((d1 - d0) * (t - a0)) / (a1 - a0);
+          if (d > EPS) depth = Math.min(depth, d);
+        }
+      }
+      const room = mm(Math.max(0, depth - ROOM_LEAST));
+      if (side > 0) most = Math.min(most, room);
+      else least = Math.max(least, -room);
+    });
+  }
+
+  const at = (s: number): WallStep | null => {
     const openings = new Map<string, Opening>();
     const rooms: Room[] = [];
     for (const r of floor.rooms) {
@@ -143,7 +226,7 @@ export function pullWall(source: Floor, roomId: string, edge: number): WallPull 
       const ends = [w.a, w.b].map((p): Vec2 => (off(p) <= EPS && along(p) > t0 - EPS && along(p) < t1 + EPS ? [mm(p[0] + normal[0] * s), mm(p[1] + normal[1] * s)] : p));
       return ends[0] === w.a && ends[1] === w.b ? w : { ...w, a: ends[0], b: ends[1] };
     });
-    return { rooms, openings: floor.openings.map((o) => openings.get(o.id) ?? o), walls, s };
+    return { rooms, openings: floor.openings.map((o) => openings.get(o.id) ?? o), walls, s, moved: cargo.at(s) };
   };
 
   const lines = source.rooms.flatMap((r) => r.points.filter((p) => off(p) > EPS).map((p) => dot(sub(p, a), normal)));
@@ -153,9 +236,13 @@ export function pullWall(source: Floor, roomId: string, edge: number): WallPull 
     normal,
     at: place,
     rooms: [...moving.keys()],
-    step(s) {
+    line,
+    ids: [...cargo.furniture, ...cargo.devices],
+    openings: held,
+    step(want) {
+      const s = Math.min(most, Math.max(least, want));
       const there = at(s);
-      if (there) return there;
+      if (there) return s === want ? there : { ...there, small: true };
       // too far: as far as it goes
       let [ok, no] = [0, s];
       for (let i = 0; i < 8; i++) {

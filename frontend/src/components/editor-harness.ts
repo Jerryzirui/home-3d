@@ -47,6 +47,7 @@ export async function makeEditor(rooms: Room[], furniture: Furniture[] = []): Pr
   el.canEdit = true;
   el._doc = building;
   el._floorId = "f";
+  el._split = el._solo3d = false; // the plan (a new device opens in 3D, #907)
   el._view = { scale: 100, ox: 0, oy: 0 };
   el._size = { w: 800, h: 600 };
   const svg = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }), setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => true };

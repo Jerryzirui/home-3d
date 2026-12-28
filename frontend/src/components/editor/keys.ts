@@ -7,6 +7,7 @@ import { escapeStep } from "../../editor-keys.ts";
 import { pointInPolygon, type Vec2 } from "../../model.ts";
 import { round } from "./helpers.ts";
 import { chosenPoint } from "./points.ts";
+import { swapItem } from "./swap.ts";
 import { polygonBox } from "../../roof-sections.ts";
 import type { Fp3dEditor } from "../editor.ts";
 
@@ -29,8 +30,13 @@ export class KeysPart {
       this._kerbPick = false;
       return;
     }
+    const typing = takesTyping(deepActive(this.renderRoot as ShadowRoot));
+    if (!typing && !this._ctx && swapItem(this)) {
+      this._itemPicker = false;
+      return;
+    }
     const step = escapeStep({
-      typing: takesTyping(deepActive(this.renderRoot as ShadowRoot)),
+      typing,
       menu: !!this._ctx,
       placing: !!this._placing,
       pipeDraft: !!this._pipeDraft,

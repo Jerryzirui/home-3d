@@ -3,11 +3,11 @@
 
 import { html, nothing, svg } from "lit";
 import { entityName, openingEntities, slatTilt, windowPosition } from "../../devices.ts";
-import { snapOnWall, snapTolerance, wallGuides, type Span } from "../../geometry/snap-guides.ts";
+import { snapOnWall, snapTolerance, wallGuides, type Span, type WallSnap } from "../../geometry/snap-guides.ts";
 import { isPulseDrive } from "../../devices.ts";
 import { sidelightLayout } from "../../model.ts";
 import { edgeReach, freeOpeningTurned, generateWalls, locateOpening, openingHost, pointOnRoomEdge, type Wall } from "../../geometry/walls.ts";
-import { edgeStartCorner, openingTap } from "../../geometry/openings.ts";
+import { edgeStartCorner, openingTap, reachBeside } from "../../geometry/openings.ts";
 import type { I18nKey } from "../../i18n.ts";
 import { signedArea, OPENING_PRESETS, openingPreset, type OpeningPreset, pointInPolygon, uid, type Floor, type Opening, type OpeningType, type Room, type Vec2, SILL_BOARDS, openingStyle, isFrontDoor, type SillBoard } from "../../model.ts";
 import { shapeLow, windowShape, type WindowShape } from "../../geometry/window-shape.ts";
@@ -30,29 +30,45 @@ const shapePic = (d: string, name: string) => html`<svg class="fp3d-shape-pic" v
 
 /** OpeningsPart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
 export class OpeningsPart {
-  /** Centre offset on a room edge closest to `world`, keeping the opening inside the edge. */
-  offsetOnEdge(this: Fp3dEditor, room: Room, edge: number, world: Vec2, width: number, free: boolean): number {
-    const a = room.points[edge];
-    const b = room.points[(edge + 1) % room.points.length];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const t = ((world[0] - a[0]) * (b[0] - a[0]) + (world[1] - a[1]) * (b[1] - a[1])) / len;
-    const g = free ? 0.01 : this._doc.settings.grid;
-    return this.clampOffset(room, edge, width, Math.round(t / g) * g);
-  }
-
   /**
    * An opening's centre kept on its room edge with the whole opening inside the edge – or reaching on across
    * a transition without a wall, where the outer wall carries on in line (#624).
    */
-  clampOffset(this: Fp3dEditor, room: Room, edge: number, width: number, offset: number): number {
+  clampOffset(this: Fp3dEditor, room: Room, edge: number, width: number, offset: number, [before, after] = this.reachOnEdge(room, edge)): number {
     const a = room.points[edge];
     const b = room.points[(edge + 1) % room.points.length];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const floor = this.floor;
-    const s = this._doc.settings;
-    const [before, after] = floor ? edgeReach(generateWalls(floor.rooms, { exterior: s.wall_exterior, interior: s.wall_interior }, floor.walls ?? []).walls, room, edge) : [0, 0];
     const half = Math.min(width, len + before + after) / 2;
     return round(Math.min(len, len + after - half, Math.max(0, half - before, offset)));
+  }
+
+  /** How far an opening may reach past the start and the end of a room edge (#624): worked out once for a drag in 3D. */
+  reachOnEdge(this: Fp3dEditor, room: Room, edge: number): [number, number] {
+    const floor = this.floor;
+    const s = this._doc.settings;
+    return floor ? edgeReach(generateWalls(floor.rooms, { exterior: s.wall_exterior, interior: s.wall_interior }, floor.walls ?? []).walls, room, edge) : [0, 0];
+  }
+
+  /** The same for a door or window in it: no further than to the ones beside it. */
+  reachOf(this: Fp3dEditor, floor: Floor, o: Opening, room: Room, edge: number): [number, number] {
+    const [a, b] = [room.points[edge], room.points[(edge + 1) % room.points.length]];
+    return reachBeside(o, Math.hypot(b[0] - a[0], b[1] - a[1]), this.reachOnEdge(room, edge), floor.openings, floor.rooms, floor.walls ?? []);
+  }
+
+  /**
+   * Where an opening lands whose centre is pulled to `t` metres along its edge, and the guide that took it there. The one
+   * rule of the plan (snapOnEdge) and the 3D house (editor3d/openings.ts, #909); `tolerance` in metres.
+   */
+  slideOnEdge(this: Fp3dEditor, room: Room, edge: number, t: number, width: number, peers: readonly Span[], free: boolean, tolerance: number, reach = this.reachOnEdge(room, edge)): { offset: number; snap: WallSnap | null } {
+    const a = room.points[edge];
+    const b = room.points[(edge + 1) % room.points.length];
+    const snap = free ? null : snapOnWall(t, width, Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, peers, tolerance);
+    if (snap) {
+      const offset = this.clampOffset(room, edge, width, round(snap.offset), reach);
+      if (Math.abs(offset - snap.offset) < 0.002) return { offset, snap };
+    }
+    const g = free ? 0.01 : this._doc.settings.grid;
+    return { offset: this.clampOffset(room, edge, width, Math.round(t / g) * g, reach), snap: null };
   }
 
   /** A press on an opening: select it, and (for editors) start dragging it along its wall. */
@@ -273,26 +289,17 @@ export class OpeningsPart {
   }
 
   /**
-   * offsetOnEdge with the snap guides (#143): the wall's middle and ends, equal gaps to the other doors and windows on
+   * The centre offset on a room edge closest to `world`, with the snap guides (#143): the wall's middle and ends, equal gaps to the other doors and windows on
    * it, set distances from a corner; else the grid. Alt (`free`): by the centimetre, no guides.
    */
-  snapOnEdge(this: Fp3dEditor, room: Room, edge: number, world: Vec2, width: number, peers: readonly Span[], free: boolean): number {
-    if (!free) {
-      const a = room.points[edge];
-      const b = room.points[(edge + 1) % room.points.length];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      const t = ((world[0] - a[0]) * (b[0] - a[0]) + (world[1] - a[1]) * (b[1] - a[1])) / len;
-      const snap = snapOnWall(t, width, len, peers, snapTolerance(this._view.scale));
-      if (snap) {
-        const offset = this.clampOffset(room, edge, width, round(snap.offset));
-        if (Math.abs(offset - snap.offset) < 0.002) {
-          this.showGuides(wallGuides(a, b, snap, 14 / this._view.scale));
-          return offset;
-        }
-      }
-    }
-    this.showGuides([]);
-    return this.offsetOnEdge(room, edge, world, width, free);
+  snapOnEdge(this: Fp3dEditor, room: Room, edge: number, world: Vec2, width: number, peers: readonly Span[], free: boolean, reach?: [number, number]): number {
+    const a = room.points[edge];
+    const b = room.points[(edge + 1) % room.points.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const t = ((world[0] - a[0]) * (b[0] - a[0]) + (world[1] - a[1]) * (b[1] - a[1])) / len;
+    const { offset, snap } = this.slideOnEdge(room, edge, t, width, peers, free, snapTolerance(this._view.scale), reach);
+    this.showGuides(snap ? wallGuides(a, b, snap, 14 / this._view.scale) : []);
+    return offset;
   }
 
   renderOpenings(this: Fp3dEditor, floor: Floor, walls: Wall[]) {

@@ -42,6 +42,22 @@ You can also draw the rooms over the picture yourself. Finding rooms works best 
 
 ![A photo of a floor plan with its four corners marked, and the same plan pulled straight](images/release-1210-straighten.jpg)
 
+## Edit in the 3D house
+
+At the top of the editor, choose **Plan**, **3D** or **Both**. It opens with the one you used last.
+
+- **Move an item:** tap it, then drag it. Drag beside it to turn the house, and use two fingers or the wheel to zoom.
+- **Green or red:** green means the item fits, with the distance to what is beside it. Red says why it does not. Press **Nearest free place**, or leave it where it is: nothing is blocked.
+- **The bar beside the item:** move, turn, copy, swap, colour, lock and delete. Drag the dot on the ring to turn it. With Shift or Ctrl you select several.
+- **Walls, doors and windows:** select a room and pull an arrow on its wall. Select a door or a window to slide it, or to make it wider or higher.
+- **The library:** open **Furniture**, then drag an item into the house or tap it. **Fits the room** hides what is too large. Packs, size and order are beside the search.
+- **Colours:** press **Colours**, choose one and tap a room. **One wall** and **Floor** are there too. Hold to paint every room of the storey.
+- **Warnings:** the amber counter lists blocked doors, items in each other, devices in no room and rooms that overlap. Press a line to fly there, **Repair** to put it right, or **Put aside**.
+
+Lock what must stay. A locked item does not move, and a tap on it offers **Unlock**.
+
+![The editor in the 3D house with the furniture library on the left](images/readme-editor.jpg)
+
 ## Draw with a finger
 
 The plan works the same with a finger, a pen and a mouse. Nothing moves by accident.

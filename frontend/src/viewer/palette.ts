@@ -47,6 +47,19 @@ export function trueColouring(): boolean {
   return trueColours;
 }
 
+/** Runs `make` in the palette of Realistic, whatever the house is built in now, and puts that back (#912). */
+export function inRealPalette<T>(make: () => T): T {
+  const was = [natural, cutTop, trueColours] as const;
+  setNaturalPalette(false, null);
+  trueColours = true;
+  try {
+    return make();
+  } finally {
+    setNaturalPalette(was[0], was[1]);
+    trueColours = was[2];
+  }
+}
+
 /** What the models are built from now: a part of every cache key of modelled pieces. */
 export function paletteKey(): string {
   return (natural ? `nat${cutTop ?? ""}` : "") + (tints ? `w${facade ?? ""}` : "");

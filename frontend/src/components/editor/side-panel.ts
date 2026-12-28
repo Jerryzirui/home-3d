@@ -13,6 +13,7 @@ import { faultsChunk, loadPlanFaults, loadTopics, topicsChunk } from "./lazy.ts"
 import { moduleSettings } from "../../modules.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { vacuumTag } from "./vacuums.ts";
+import { dockKind, renderDocked, setDetails } from "./lib-dock.ts";
 
 /** SidePanelPart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
 export class SidePanelPart {
@@ -48,7 +49,9 @@ export class SidePanelPart {
 
   /** Fold the sidebar to its strip, or unfold it (beside the 3D pane: over the pane, while needed). */
   setSideFolded(this: Fp3dEditor, folded: boolean): void {
-    if (this._split && !this._sidePinned) {
+    // the library is docked: the panel opens over the house (#912)
+    if (dockKind(this)) return setDetails(this, !folded);
+    if (this.shownView() === "both" && !this._sidePinned) {
       this._sideOpen = !folded;
       return;
     }
@@ -96,7 +99,9 @@ export class SidePanelPart {
   }
 
   renderAside(this: Fp3dEditor, floor: Floor | undefined) {
-    const folding = this._split && !this._sidePinned && !this.narrow;
+    const dock = dockKind(this);
+    if (dock) return renderDocked(this, dock, floor);
+    const folding = this.shownView() === "both" && !this._sidePinned && !this.narrow;
     const folded = !this.narrow && (folding ? !this._sideOpen : this._sideMin);
     if (folded) {
       return html`<aside class="fp3d-side fp3d-side-strip">
@@ -123,7 +128,7 @@ export class SidePanelPart {
   renderPinRow(this: Fp3dEditor, _overlay = false) {
     if (this.narrow) return nothing;
     const row = this.renderNavRow(this.sideBack(), true);
-    if (!this._split) return row;
+    if (this.shownView() !== "both") return row;
     return html`<div class="fp3d-pin-row">
       ${row}
       <button class="fp3d-btn" aria-pressed=${this._sidePinned} title=${this.t("side_pin_hint")} @click=${() => this.setSidePinned(!this._sidePinned)}>
@@ -176,7 +181,8 @@ export class SidePanelPart {
     // by measure the tool owns the panel: its form is all there is, with a way back to the floor settings (#301)
     if (this._tool === "measure" && floor) return this.renderMeasureForm();
     // furnishing: the library and the selected item come first
-    if (this._tool === "furniture" && floor && admin) {
+    // (docked at the left it is not here a second time, #912)
+    if (this._tool === "furniture" && floor && admin && !dockKind(this)) {
       // a way back to the library: the item panel takes its place while an item is chosen (#70)
       return html`${this.furnitureItem
           ? html`${this.narrow ? this.renderNavRow(this.sideBack(), false) : nothing}

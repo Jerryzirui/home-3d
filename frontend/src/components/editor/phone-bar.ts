@@ -64,7 +64,6 @@ export function definePhoneBar(kit: PhoneBarKit) {
       menu: { attribute: false },
       canUndo: { attribute: false },
       canRedo: { attribute: false },
-      split: { attribute: false },
       wallPick: { attribute: false },
       hasFloor: { attribute: false },
       editable: { attribute: false },
@@ -79,7 +78,6 @@ export function definePhoneBar(kit: PhoneBarKit) {
     declare menu: string | null;
     declare canUndo: boolean;
     declare canRedo: boolean;
-    declare split: boolean;
     declare wallPick: boolean;
     declare hasFloor: boolean;
     declare editable: boolean;
@@ -96,10 +94,10 @@ export function definePhoneBar(kit: PhoneBarKit) {
       this.menu = null;
     }
 
-    /** The message "… · Undo" stands above this bar: undo-bar.ts keeps what is at the foot in one list for the whole page. */
-    private readonly foot = (): Element => this;
-    private get feet(): Set<() => Element> | undefined {
-      return (globalThis as { __fp3dUndo?: { clear: Set<() => Element> } }).__fp3dUndo?.clear;
+    /** The message "… · Undo" stands above this bar and the sheet: undo-bar.ts keeps what is at the foot in one list for the whole page. */
+    private readonly foot = (): Element[] => [this, ...(this.ed?.renderRoot.querySelectorAll(".fp3d-sheet") ?? [])];
+    private get feet(): Set<() => Element[]> | undefined {
+      return (globalThis as { __fp3dUndo?: { clear: Set<() => Element[]> } }).__fp3dUndo?.clear;
     }
 
     connectedCallback(): void {
@@ -142,7 +140,6 @@ export function definePhoneBar(kit: PhoneBarKit) {
         { id: "outside", icon: "tree", label: this.t("tool_group_outside"), sub: this.t("outside_sub"), onward: true, disabled: off, run: () => ed.openToolMenu("outside") },
         { id: "energy", icon: "bolt", label: this.t("tool_energy"), disabled: off, run: () => ed.phoneTool("energy") },
         { id: "wall-view", icon: "wall", label: this.t("wall_view"), sub: this.t("wall_view_sub"), checked: this.wallPick, run: () => (close(), ed.toggleWallPick(this)) },
-        { id: "split", icon: this.split ? "split-on" : "split-off", label: this.t("split_3d"), checked: this.split, run: () => (close(), ed.toggleSplit()) },
         { id: "fit", icon: "expand", label: this.t("fit"), run: () => (close(), ed.fit()) },
       ];
       // as on the desktop: only when something stands outside the rooms

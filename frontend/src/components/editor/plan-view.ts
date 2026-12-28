@@ -5,6 +5,7 @@ import { html, nothing, svg } from "lit";
 import { alignLines, itemBox, type AlignLines, type Box, type Guide } from "../../geometry/snap-guides.ts";
 import { setCameraSensors } from "../../markers.ts";
 import { announce } from "../../announce.ts";
+import { carryRiders, ridersOf } from "../../geometry/stands-on.ts";
 import { syncCameraLooks } from "../../model.ts";
 import { touchOnly } from "../../editor-hint.ts";
 import type { I18nKey } from "../../i18n.ts";
@@ -116,6 +117,9 @@ export class PlanViewPart {
     const floor = next.floors.find((f) => f.id === this._floorId);
     if (!floor && this._floorId) return;
     mutate(next, floor as Floor);
+    // what stands on a thing goes with it
+    const from = base.floors.find((f) => f.id === this._floorId);
+    if (from && floor) carryRiders(from, floor);
     syncCameraLooks(next, base);
     this.setDoc(next, history ? base : null);
   }
@@ -127,18 +131,25 @@ export class PlanViewPart {
    * change; the rest of the floor is shared too, for copying a few hundred items took most of a step (#834).
    */
   changeFloor(this: Fp3dEditor, mutate: (floor: Floor) => void, base: Building, items?: readonly string[]): void {
+    const next = this.floorChanged(mutate, base, items);
+    if (next && !this.showHeld(next)) this.setDoc(next, null);
+  }
+
+  /** The plan with that change, not stored yet. */
+  floorChanged(this: Fp3dEditor, mutate: (floor: Floor) => void, base: Building, items?: readonly string[]): Building | null {
     const i = base.floors.findIndex((f) => f.id === this._floorId);
-    if (i < 0) return;
+    if (i < 0) return null;
     const from = base.floors[i];
+    const all = items?.length ? [...items, ...ridersOf(from, items)] : items;
     // (a camera's look moves with its camera)
-    const floor = items ? { ...from, furniture: from.furniture.map((f) => (f.look_of || items.includes(f.id) ? structuredClone(f) : f)), placements: structuredClone(from.placements) } : structuredClone(from);
+    const floor = all ? { ...from, furniture: from.furniture.map((f) => (f.look_of || all.includes(f.id) ? structuredClone(f) : f)), placements: structuredClone(from.placements) } : structuredClone(from);
     mutate(floor);
+    carryRiders(from, floor);
     const floors = base.floors.slice();
     floors[i] = floor;
     // camera looks follow their camera on this floor; the shared floors are not touched
     syncCameraLooks({ ...base, floors: [floor] }, base);
-    const next = { ...base, floors };
-    if (!this.showHeld(next)) this.setDoc(next, null);
+    return { ...base, floors };
   }
 
   undo(this: Fp3dEditor): void {
@@ -388,8 +399,12 @@ export class PlanViewPart {
       return;
     }
     this._guides = {
-      lines: guides.map((q) => ({ a: q.a, b: q.b, label: this.t(`snap_${q.kind}` as I18nKey, q.value !== undefined ? { d: this.m(q.value) } : undefined) })),
+      lines: guides.map((q) => ({ a: q.a, b: q.b, label: this.guideText(q) })),
     };
+  }
+
+  guideText(this: Fp3dEditor, q: Guide): string {
+    return this.t(`snap_${q.kind}` as I18nKey, q.value !== undefined ? { d: this.m(q.value) } : undefined);
   }
 
   renderGrid(this: Fp3dEditor) {

@@ -55,10 +55,10 @@ test("no Fit in the top bar (the plan's zoom buttons have it, #321); 'Fit with g
   const el = editor();
   const bar = flat(el.renderToolBar());
   const groups = bar.split(/<div class="fp3d-seg/);
-  const views = groups.find((g) => g.includes("3D beside"))!;
+  const views = groups.find((g) => g.includes("data-view"))!;
   assert.doesNotMatch(views, /fp3d-fit-btn| Fit<\/button>/);
   assert.match(flat(el.renderNav()), /fp3d-nav-btn[^>]*>⤢/, "the plan's own Fit is beside + and −");
-  assert.match(views, /3D beside/);
+  assert.match(views, /Plan<.*3D<.*Both</);
   assert.doesNotMatch(views, /Wall view/);
   assert.doesNotMatch(bar, /Wall view/, "in More since #755");
   assert.doesNotMatch(bar, /Fit with garden|Whole plan|Fit everything/, "no second look-alike button in the row");
@@ -74,5 +74,8 @@ test("no Fit in the top bar (the plan's zoom buttons have it, #321); 'Fit with g
 test("the 3D pane beside the plan has its own button to fold it away (#91)", () => {
   const el = editor();
   el._split = true;
+  el._solo3d = false;
   assert.match(flat(el.render3d()), /fp3d-3d-fold/);
+  el._solo3d = true;
+  assert.doesNotMatch(flat(el.render3d()), /fp3d-3d-fold/, "alone it has no plan to fold away to: the switch goes there");
 });

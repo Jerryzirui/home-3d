@@ -199,10 +199,10 @@ test("the editor opens at the room: its floor, Select, the room chosen and its p
 
 // ---- the editor toolbar
 
-test("one toolbar row: Undo and Redo, the floor, Build, Outside, Furniture, then 3D beside and More; the rest is in More (#755)", () => {
+test("one toolbar row: Undo and Redo, the floor, Build, Outside, Furniture, then Plan / 3D / Both and More; the rest is in More (#755)", () => {
   const el = editor();
   const bar = flat(el.renderToolBar(el.floor));
-  for (const w of ["Undo", "Redo", "Build", "Outside", "Furniture", "3D beside", "fp3d-more-btn"]) assert.ok(bar.includes(w), w);
+  for (const w of ["Undo", "Redo", "Build", "Outside", "Furniture", "data-view=both", "fp3d-more-btn"]) assert.ok(bar.includes(w), w);
   for (const w of ["Energy", "Wall view", "Select several"]) assert.ok(!bar.includes(w), `${w} is in More`);
   assert.doesNotMatch(bar, /fp3d-tool-done/, "no tool in hand: nothing to be done with");
   el._tool = "wall";

@@ -38,9 +38,9 @@ test("the bar keeps clear of the safe area (16 px at least, as the HA app on And
   assert.match(phone, /--fp3d-bar-h: 76px; --fp3d-bar-h: calc\(60px \+ max\(16px, env\(safe-area-inset-bottom, 0px\)/);
 });
 
-test("the bar steps aside while the keyboard is up or something is moved on the plan", () => {
+test("the bar steps aside while the keyboard is up; while something is moved it stays and takes no press", () => {
   assert.match(rule(".fp3d-phone.fp3d-typing > fp3d-phone-bar"), /display: none/);
-  assert.match(rule(":host([data-dragging]) .fp3d-phone > fp3d-phone-bar"), /visibility: hidden/);
+  assert.match(rule(":host([data-dragging]) .fp3d-phone > fp3d-phone-bar"), /^[^}]*pointer-events: none/);
 });
 
 test("the details sheet has peek, half and full heights, sits above the bar and respects reduced motion", () => {

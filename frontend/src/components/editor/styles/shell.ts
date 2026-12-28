@@ -1,7 +1,8 @@
 // The editor's frame: host, settings links, layout, side strip, toolbar, picture rules, the 3D pane and the canvas.
 // Part of the editor's styles (fp3d-editor static styles, #202): the slices are applied in the order editor.ts lists them.
 
-import { css } from "lit";
+import { css, unsafeCSS } from "lit";
+import { COMPACT_MAX_PX } from "../../../phone.ts";
 
 export const shellStyles = css`
       :host {
@@ -218,7 +219,6 @@ export const shellStyles = css`
       .fp3d-toolbar .fp3d-menu-wrap > button:hover:not(:disabled) {
         background: color-mix(in srgb, var(--fp3d-accent) 8%, transparent);
       }
-      .fp3d-seg-views > button,
       .fp3d-seg-more .fp3d-menu-wrap > button,
       .fp3d-seg-floor .fp3d-menu-wrap > button {
         border: 1px solid var(--fp3d-line);
@@ -226,8 +226,15 @@ export const shellStyles = css`
       .fp3d-seg-more .fp3d-menu-wrap > button[aria-expanded="true"] {
         border-color: var(--fp3d-accent);
       }
-      .fp3d-seg-views {
-        gap: 6px;
+      /* Plan / 3D / Both (#907): one control of two or three parts */
+      .fp3d-toolbar > .fp3d-seg-views {
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--fp3d-line);
+        border-radius: var(--fp3d-radius-control, 6px);
+      }
+      .fp3d-toolbar > .fp3d-seg-views > button {
+        justify-content: center;
       }
       .fp3d-tb-grow {
         flex: 1 1 0;
@@ -242,7 +249,6 @@ export const shellStyles = css`
           padding: 5px 8px;
           font-size: 13px;
         }
-        .fp3d-split-btn .fp3d-tool-word,
         .fp3d-toolbar .fp3d-menu-label {
           display: none;
         }
@@ -300,6 +306,23 @@ export const shellStyles = css`
       .fp3d-warn {
         color: var(--fp3d-warm);
         font-size: 12.5px;
+      }
+      /* a warning that comes never makes the row higher: where it is narrow only the sign and the number show (the words
+         are on a second line that is cut away; they stay for a screen reader) */
+      @media (max-width: ${unsafeCSS(COMPACT_MAX_PX)}px) {
+        .fp3d-editor > .fp3d-toolbar > .fp3d-warn.fp3d-warnings > button.fp3d-warn-count {
+          display: block;
+          width: 58px;
+          height: 40px;
+          padding: 0 6px;
+          line-height: 38px;
+          text-align: center;
+          white-space: normal;
+          overflow: hidden;
+        }
+        .fp3d-editor > .fp3d-toolbar > .fp3d-warn.fp3d-warnings > button.fp3d-warn-count > svg {
+          vertical-align: -3px;
+        }
       }
       .fp3d-warn-btn {
         border: none;
@@ -402,6 +425,33 @@ export const shellStyles = css`
       .fp3d-split > .fp3d-canvas-wrap {
         flex: 0 0 var(--fp3d-split, 55%);
       }
+      /* the 3D house alone (#907): the plan keeps its place and size under it, so its view is as it was when it comes back */
+      .fp3d-stage-pair.fp3d-solo {
+        position: relative;
+      }
+      .fp3d-solo > .fp3d-canvas-wrap {
+        position: absolute;
+        inset: 0;
+        visibility: hidden;
+        content-visibility: hidden;
+      }
+      /* a tool that draws on the plan: the plan over the house for as long as it is in hand */
+      .fp3d-stage-pair.fp3d-plan-over {
+        position: relative;
+      }
+      .fp3d-stage-pair.fp3d-plan-over > .fp3d-canvas-wrap {
+        flex: 1 1 auto;
+      }
+      .fp3d-stage-pair.fp3d-plan-over > .fp3d-editor-3d {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        visibility: hidden;
+      }
+      .fp3d-stage-pair.fp3d-solo > .fp3d-editor-3d {
+        flex: 1 1 auto;
+        border: 0;
+      }
       .fp3d-split-handle {
         flex: 0 0 8px;
         cursor: col-resize;
@@ -469,6 +519,17 @@ export const shellStyles = css`
         background: var(--fp3d-chrome);
         box-shadow: var(--fp3d-shadow);
         font-size: 13px;
+      }
+      /* the house alone (#907): the panel beside it (a phone's sheet) has the name and the sizes, so one row does */
+      .fp3d-solo .fp3d-3d-bar {
+        width: max-content;
+        padding: 6px 8px;
+      }
+      .fp3d-solo .fp3d-3d-bar > :is(span, .fp3d-3d-size, .fp3d-3d-select) {
+        display: none;
+      }
+      .fp3d-solo .fp3d-3d-bar:has(~ .fp3d-hint) {
+        bottom: 72px;
       }
       .fp3d-danger-chip {
         color: var(--fp3d-danger, #ff6b7a);

@@ -28,10 +28,12 @@ export interface ControlEvents {
   /** Press without moving for HOLD_MS; the following release is no tap. */
   hold(x: number, y: number): void;
   /** Pointer down: return true to take the pointer (drag an object instead of turning the view). */
-  grab?(x: number, y: number): boolean;
+  grab?(x: number, y: number, type: string): boolean;
   /** `free`: Alt is held (move without snapping, #143). */
-  drag?(x: number, y: number, free?: boolean): void;
+  drag?(x: number, y: number, free?: boolean, shift?: boolean): void;
   drop?(): void;
+  /** A second finger comes down during a drag: true gives the drag up, and both fingers move the view (#907). */
+  yield?(): boolean;
   /**
    * A one-finger drag starts at (x, y) moving by (dx, dy): return true to take it as a swipe on an
    * object (dimming a lamp, moving a blind) instead of turning the view. Moves then report the
@@ -149,7 +151,7 @@ export class OrbitControls {
    * The newest drag move not yet passed on: pointer moves come faster than frames (a 1000 Hz mouse), so one
    * per frame goes to events.drag. A move waiting longer than DRAG_WAIT_MS goes at once (a page whose frames stall).
    */
-  private pendingDrag: [number, number, boolean] | null = null;
+  private pendingDrag: [number, number, boolean, boolean] | null = null;
   private dragFrame = 0;
   private dragAskedAt = 0;
   /** A swipe on an object: vertical moves go to events.swipeMove. */
@@ -455,10 +457,13 @@ export class OrbitControls {
   }
 
   private onDown(e: PointerEvent): void {
-    // a second finger must not take over (or end) a furniture drag
-    if (this.grabbing) return;
+    // a second finger must not take over (or end) a furniture drag, unless its owner gives it up for a zoom
+    if (this.grabbing) {
+      if (e.pointerType !== "touch" || !this.events.yield?.()) return;
+      this.letGo();
+    }
     this.el.setPointerCapture(e.pointerId);
-    if (this.pointers.size === 0 && e.button === 0 && this.events.grab && this.events.grab(...this.local(e))) {
+    if (this.pointers.size === 0 && e.button === 0 && this.events.grab && this.events.grab(...this.local(e), e.pointerType)) {
       this.grabbing = true;
       this.grabId = e.pointerId;
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType });
@@ -497,7 +502,9 @@ export class OrbitControls {
     if (!p) return;
     if (this.grabbing) {
       if (e.pointerId !== this.grabId) return;
-      if (this.events.drag) this.queueDrag(...this.local(e), e.altKey);
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (this.events.drag) this.queueDrag(...this.local(e), e.altKey, e.shiftKey);
       return;
     }
     if (stale(e, performance.now()) && !this.swiping) {
@@ -567,8 +574,8 @@ export class OrbitControls {
   }
 
   /** A drag move, passed on with the next frame (only the newest of the moves before it). */
-  private queueDrag(x: number, y: number, free: boolean): void {
-    this.pendingDrag = [x, y, free];
+  private queueDrag(x: number, y: number, free: boolean, shift: boolean): void {
+    this.pendingDrag = [x, y, free, shift];
     const raf = globalThis.requestAnimationFrame;
     // no frames to wait for (tests, a worker), or frames stalled: at once
     if (!raf || (this.dragFrame && performance.now() - this.dragAskedAt > DRAG_WAIT_MS)) return this.flushDrag();
@@ -578,6 +585,21 @@ export class OrbitControls {
       this.dragFrame = 0;
       this.flushDrag();
     });
+  }
+
+  /** The drag is over without a drop; its pointer moves the view from here on. */
+  private letGo(): void {
+    this.cancelDragFrame();
+    this.pendingDrag = null;
+    this.grabbing = false;
+    this.grabId = null;
+  }
+
+  /** The drag was taken back (Escape): what the pointer still does until it lifts means nothing. */
+  cancelGrab(): void {
+    if (!this.grabbing) return;
+    if (this.grabId !== null) this.pointers.delete(this.grabId);
+    this.letGo();
   }
 
   private flushDrag(): void {

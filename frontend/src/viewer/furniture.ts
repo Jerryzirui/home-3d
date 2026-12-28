@@ -555,8 +555,11 @@ export function ownModels(on?: boolean): boolean {
   return ownModelsDrawn;
 }
 
-export function setLightLook(on: boolean): void {
+/** Returns what it was. */
+export function setLightLook(on: boolean): boolean {
+  const was = lightLook;
   lightLook = on;
+  return was;
 }
 
 /**

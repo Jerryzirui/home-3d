@@ -87,18 +87,13 @@ test("the phone's More has a Select several switch that picks the select tool (#
   assert.equal(lateEnglish.multi_more, "Select several");
 });
 
-// 6. 3D beside on a phone opens full screen with a way back to 2D
+// 6. 3D on a phone opens full screen (since #907 by the Plan / 3D switch)
 
-test("on a phone 3D beside covers the plan, its button goes back to 2D, Back closes it and it is not remembered (#263)", () => {
+test("on a phone 3D covers the plan, and the plan comes over it while a tool draws on it (#263, #907)", () => {
   const css = src("./components/editor/styles/phone.ts");
   assert.match(css, /\.fp3d-phone \.fp3d-split > \.fp3d-editor-3d \{\s*position: absolute;\s*inset: 0;/);
   assert.match(css, /\.fp3d-phone \.fp3d-split > \.fp3d-canvas-wrap \{\s*flex: 1 1 auto;/);
-  const pane = src("./components/editor/pane3d.ts");
-  assert.match(pane, /this\._phone\s*\? html`<button class="fp3d-3d-fold" title=\$\{this\.t\("split_back_2d_hint"\)\}/);
-  assert.match(pane, /this\._split = !this\._split;\s*\/\/[^\n]*\n\s*if \(this\._phone\) return;/);
-  const phone = src("./components/editor/phone.ts");
-  assert.match(phone, /this\.backLayers\.sync\("3d", this\._phone && this\._split, \(\) => \(this\._split = false\), \(\) => \(this\._split = true\)\);/);
-  assert.match(phone, /if \(this\._phone && !was\) this\._split = false;/);
+  assert.match(src("./components/editor/styles/shell.ts"), /\.fp3d-stage-pair\.fp3d-plan-over > \.fp3d-editor-3d \{\s*position: absolute;\s*inset: 0;\s*z-index: -1;\s*visibility: hidden;/);
   assert.match(src("./components/editor.ts"), /this\.houseTool && !this\._split && !this\._mirror && !this\.narrow && !this\._phone\) this\._split = true;/);
 });
 

@@ -5,6 +5,7 @@ import { html, nothing, svg } from "lit";
 import { ref } from "lit/directives/ref.js";
 import { modalFocus } from "../../dialog-focus.ts";
 import { clampIntoRoom, sharedEdge } from "../../geometry/snap.ts";
+import { takeAway } from "../../geometry/stands-on.ts";
 import { poolNodeAt, runsOnWall } from "../../pool-runs.ts";
 import { mirroredShape, outlineOfHead, shapeHead } from "../../geometry/window-shape.ts";
 import { fromWall, furnitureOnWall, openingsOnWall, roomEdgeFrame, slideAlong, toWall, type WallFrame } from "../../geometry/wall-frame.ts";
@@ -1113,8 +1114,7 @@ export class WallViewPart {
     if (ids.length > 1) {
       if (!(await this.ask(this.t(ids.some((id) => this.isFixedItem("furniture", id)) ? "block_delete_fixed" : "block_delete", { n: ids.length })))) return;
     } else if (!(await this.confirmFixedDelete("furniture", ids[0]))) return;
-    const set = new Set(ids);
-    this.change((_, floor) => (floor.furniture = floor.furniture.filter((m) => !set.has(m.id))));
+    this.change((_, floor) => void takeAway(floor, ids));
     this._wallSel = null;
     this._wallMulti = [];
     this._wallSingle = false;

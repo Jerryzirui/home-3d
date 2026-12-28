@@ -44,7 +44,7 @@ export class Fp3dViewNav extends LitElement {
       }
       .pad {
         display: grid;
-        grid-template-columns: repeat(3, 40px);
+        grid-template-columns: repeat(3, var(--fp3d-nav-btn, 40px));
         border: 1px solid var(--fp3d-line);
         border-radius: 12px;
         background: var(--fp3d-chrome-solid);
@@ -54,8 +54,8 @@ export class Fp3dViewNav extends LitElement {
       .b {
         display: grid;
         place-items: center;
-        width: 40px;
-        height: 40px;
+        width: var(--fp3d-nav-btn, 40px);
+        height: var(--fp3d-nav-btn, 40px);
         padding: 0;
         border: 0;
         background: none;

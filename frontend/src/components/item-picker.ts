@@ -167,7 +167,7 @@ export class ItemPicker extends LitElement {
       }
       this.drawing++;
       const pic = pictureKey(entry);
-      thumbFor(`${pic}|${THUMB_PX}|1`, () => (this.thumb ? this.thumb(entry) : Promise.resolve(null)))
+      thumbFor(`${pic}|${THUMB_PX}|2`, () => (this.thumb ? this.thumb(entry) : Promise.resolve(null)))
         .then((url) => {
           if (url) {
             const next = new Map(this._thumbs);
@@ -187,7 +187,7 @@ export class ItemPicker extends LitElement {
     this.bigFor = entry.key;
     if (!this.picture) return;
     try {
-      const url = await thumbFor(`${pictureKey(entry)}|${BIG_PX}|1`, () => (this.picture ? this.picture(entry, BIG_PX) : Promise.resolve(null)));
+      const url = await thumbFor(`${pictureKey(entry)}|${BIG_PX}|2`, () => (this.picture ? this.picture(entry, BIG_PX) : Promise.resolve(null)));
       if (this.bigFor === entry.key) this._big = { key: entry.key, url };
     } catch {
       if (this.bigFor === entry.key) this._big = { key: entry.key, url: null };

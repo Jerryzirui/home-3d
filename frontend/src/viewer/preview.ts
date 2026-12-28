@@ -1,14 +1,14 @@
 // Small pictures of furniture and lamps for the editor's library: one offscreen renderer draws the
 // same low-poly models as the 3D view, seen from the front at an angle, into a PNG data URL.
 
-import { Box3, Color, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, OrthographicCamera, Scene, Vector3, WebGLRenderer, type Material } from "three";
+import { Box3, Color, DirectionalLight, HemisphereLight, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshPhongMaterial, OrthographicCamera, Scene, Vector3, WebGLRenderer, type Material } from "three";
 import type { Furniture } from "../model.ts";
 import { DRAFT_TYPE, isPackType, packItem, usePacksQuietly, withPackItem, type FurniturePack, type PackItem } from "../packs.ts";
-import { furnitureLook, pushFurniture, pushPackLamp } from "./furniture.ts";
+import { furnitureLook, pushFurniture, pushPackLamp, setLightLook } from "./furniture.ts";
 import { GeoBuffer, LineBuffer } from "./geo.ts";
 import { keepRender } from "./keep-render.ts";
-import { setTrueColours } from "./palette.ts";
-import { themed, themeIndex } from "./theme.ts";
+import { inRealPalette, setTrueColours } from "./palette.ts";
+import { makeStyleUniforms, themed, themeIndex, type ThemeUniform } from "./theme.ts";
 import { pushLampModel, type LampModel } from "./viewer3d.ts";
 
 let renderer: WebGLRenderer | null = null;
@@ -91,6 +91,8 @@ function snapshot(r: WebGLRenderer): string {
   return url;
 }
 const DAY = { value: themeIndex("day") };
+/** Own colours in full, thin edges; numbers of its own, so the style of the house does not reach it. */
+const REAL = { value: themeIndex("realistic"), style: makeStyleUniforms() };
 const cache = new Map<string, string>();
 
 export interface PreviewItem {
@@ -99,40 +101,49 @@ export interface PreviewItem {
   d: number;
   h: number;
   variant?: string | null;
+  mirror?: boolean;
   /** Lamp model for lamp types (they are drawn by the lamp code, lit). */
   lamp?: LampModel | null;
 }
 
 /**
- * The item's model (lamps lit, pack lamps from their parts) in buffers, turned by `rotation` degrees. In its plain colours,
- * also while a house in Realistic or a natural style is on the page: the marks that its shader takes off again
- * (setTrueColours) made the pictures white (#818).
+ * The item's model (lamps lit, pack lamps from their parts) in buffers, turned by `rotation` degrees. `look`: "plain", its
+ * colours without the marks of Realistic and the natural styles, which made the pictures white (#818); "real", as
+ * Realistic has it, whatever the house is drawn in (#912); "house", as the house has it now.
  */
-export function buildModel(item: PreviewItem, rotation = 0): { buf: GeoBuffer; lines: LineBuffer } {
-  const marks = setTrueColours(false);
+export function buildModel(item: PreviewItem, rotation = 0, look: "plain" | "real" | "house" = "plain"): { buf: GeoBuffer; lines: LineBuffer } {
+  if (look === "real") {
+    const light = setLightLook(true);
+    try {
+      return inRealPalette(() => buildModel(item, rotation, "house"));
+    } finally {
+      setLightLook(light);
+    }
+  }
+  const marks = look === "plain" && setTrueColours(false);
   const buf = new GeoBuffer();
   const lines = new LineBuffer();
   const packed = packItem(item.type);
   if (packed?.light) {
-    pushPackLamp(buf, packed, { x: 0, z: 0, rotation, w: item.w, d: item.d, h: item.h }, 0, 0xffb547, true);
+    pushPackLamp(buf, packed, { x: 0, z: 0, rotation, w: item.w, d: item.d, h: item.h, mirror: item.mirror }, 0, 0xffb547, true);
   } else if (item.lamp) {
     // hanging lamps hang from a ceiling just above them
     pushLampModel(buf, { x: 0, z: 0, size: [item.w, item.d, item.h], base: 0, rotation, variant: item.variant ?? null, lamp: item.lamp }, Math.max(item.h + 0.15, 0.6), 0xffb547);
   } else {
-    const f: Furniture = { id: "preview", type: item.type, x: 0, z: 0, rotation, w: item.w, d: item.d, h: item.h, variant: item.variant ?? null, entity: null, power: null };
+    const f: Furniture = { id: "preview", type: item.type, x: 0, z: 0, rotation, w: item.w, d: item.d, h: item.h, variant: item.variant ?? null, entity: null, power: null, ...(item.mirror ? { mirror: true } : {}) };
     pushFurniture(buf, lines, new GeoBuffer(), f, 0, true);
   }
   if (marks) setTrueColours(true);
   return { buf, lines };
 }
 
-/** PNG data URL of an item (cached per type and size); `packs` are needed for pack furniture. */
+/** PNG data URL of an item in its real colours, whatever style the house has (#912; cached per type and size); `packs` are needed for pack furniture. */
 export function furniturePreview(item: PreviewItem, size = 180, packs?: FurniturePack[], brightness = 1.3): string {
   const key = `${item.type}|${item.w}|${item.d}|${item.h}|${item.variant ?? ""}|${size}|${brightness}|${furnitureLook()}`;
   const hit = cache.get(key);
   if (hit) return hit;
   if (packs) usePacksQuietly(packs);
-  const url = picture(buildModel(item), size, new Vector3(0.9, 0.75, 1.3), brightness);
+  const url = picture(buildModel(item, 0, "real"), size, new Vector3(0.9, 0.75, 1.3), brightness, REAL);
   // a library item drawn before its recipe came (#44) is a plain box: not kept, the next call draws it properly
   if (!blank && (!isPackType(item.type) || packItem(item.type))) cache.set(key, url);
   return url;
@@ -152,7 +163,7 @@ export function itemPicture(item: PackItem, size = 320, yaw = 35, pitch = 25, li
 }
 
 /** Draw a model seen from `dir` (towards the camera) into a square PNG data URL, the model filling it. */
-function picture({ buf, lines }: { buf: GeoBuffer; lines: LineBuffer }, size: number, dir: Vector3, brightness: number, light = false, steady = false, zoom = 1, more?: (scene: Scene, wall: Material, lines: Material) => void): string {
+function picture({ buf, lines }: { buf: GeoBuffer; lines: LineBuffer }, size: number, dir: Vector3, brightness: number, light: boolean | ThemeUniform = false, steady = false, zoom = 1, more?: (scene: Scene, wall: Material, lines: Material) => void): string {
   const renderer = offscreen();
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.setSize(size, size, false);
@@ -160,12 +171,21 @@ function picture({ buf, lines }: { buf: GeoBuffer; lines: LineBuffer }, size: nu
 
   const scene = new Scene();
   // the neon palette is made for a dark room: pictures get a little more light and brighter edges
-  const mesh = new Mesh(buf.geometry(), new MeshBasicMaterial({ vertexColors: true, color: new Color(brightness, brightness, brightness) }));
+  const real = light === REAL;
+  const mesh = new Mesh(buf.geometry(), real ? new MeshPhongMaterial({ vertexColors: true, flatShading: true, specular: 0x000000, shininess: 0 }) : new MeshBasicMaterial({ vertexColors: true, color: new Color(brightness, brightness, brightness) }));
   const edges = new LineSegments(lines.geometry(), new LineBasicMaterial({ vertexColors: true, color: new Color(brightness * 1.8, brightness * 1.8, brightness * 1.8) }));
+  if (real) {
+    // daylight from the front left, as in Realistic
+    const sun = new DirectionalLight(0xffffff, 1.6);
+    sun.position.set(-0.5, 1.6, 1);
+    scene.add(new HemisphereLight(0xffffff, 0xb8b0a8, 1.5), sun);
+  }
   if (light) {
     // the 3D view's day look (theme.ts), so the picture matches a light plan
-    themed(mesh.material, DAY);
-    themed(edges.material, DAY, true);
+    const look = light === true ? DAY : light;
+    themed(mesh.material, look);
+    themed(edges.material, look, true);
+    edges.material.transparent = real;
   }
   scene.add(mesh, edges);
   // an own model (#633) in the same materials, or its own lit ones
@@ -199,7 +219,7 @@ function picture({ buf, lines }: { buf: GeoBuffer; lines: LineBuffer }, size: nu
   const url = snapshot(renderer);
 
   mesh.geometry.dispose();
-  (mesh.material as MeshBasicMaterial).dispose();
+  (mesh.material as Material).dispose();
   edges.geometry.dispose();
   (edges.material as LineBasicMaterial).dispose();
   return url;

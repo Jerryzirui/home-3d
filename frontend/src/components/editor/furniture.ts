@@ -7,15 +7,20 @@ import { guard } from "lit/directives/guard.js";
 import { hasScreen, kindOf } from "../../devices.ts";
 import { furnitureSymbol } from "../furniture2d.ts";
 import { snapToWall, wallSnap } from "../../geometry/snap.ts";
-import { snapPoint, snapTolerance } from "../../geometry/snap-guides.ts";
+import { takeAway } from "../../geometry/stands-on.ts";
+import { snapPoint, snapTolerance, type Guide } from "../../geometry/snap-guides.ts";
 import { translate, type I18nKey } from "../../i18n.ts";
 import { retypePatch, typeOptionLabels } from "../../item-panel.ts";
 import { moveToFloor } from "../../item-floor.ts";
-import { bounds, centroid, FURNITURE_GROUPS, FURNITURE_TYPES, isLamp, LAMP_MODEL, uid, type Floor, type Furniture, type Placement, type Vec2, STAIR_TYPES, stairLimits, stairOptionPatch } from "../../model.ts";
+import { bounds, centroid, FURNITURE_GROUPS, FURNITURE_TYPES, isLamp, LAMP_MODEL, uid, type Floor, type Furniture, type Placement, type Room, type Vec2, STAIR_TYPES, stairLimits, stairOptionPatch } from "../../model.ts";
 import { choosePackItems, fetchPackNames, fetchPackUpdates, saveCustomItem, updatePlacedItems } from "../../api.ts";
 import { libraryUpdates, sameSet } from "../../pack-updates.ts";
 import { dropAdminActions } from "../../item-actions.ts";
 import { load3d } from "../../load3d.ts";
+import { roomSpace, type RoomSpace } from "../../library-fit.ts";
+import { FINGER_PX, type CardMove } from "../library-drag.ts";
+import { dockKind } from "./lib-dock.ts";
+import { renderSwap, swapItem, swapTo } from "./swap.ts";
 import { ensureRecipes } from "../../pack-recipes.ts";
 import { placeKitPieces } from "../../kits/kit-place.ts";
 import { basicTypes, buildIndex, roomKindOf, type LibraryEntry } from "../../library-index.ts";
@@ -30,6 +35,7 @@ import { loadKits } from "../../load-kits.ts";
 import { MAX_MOUNT_Y, round, isEnergyDevice, EN_HASS, type PlaceTarget } from "./helpers.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { boardsOf } from "../../boards.ts";
+import { besideOf } from "./overlap.ts";
 import { boardsChunk, loadBoards, need, loadItemPicker, loadLibrary, loadPackBrowser } from "./lazy.ts";
 import { itemShown } from "../../show-when.ts";
 import { rememberFromPin } from "./from-pin.ts";
@@ -56,6 +62,15 @@ export function furnitureFits(entityId: string): (type: string) => boolean {
 
 /** What the lowered sheet and the bar under it take of the plan (px): a new thing is placed above them. */
 const PEEK_PX = 160;
+
+/** What fits into a room, by the room's own object: an edit makes a new one. */
+const spaces = new WeakMap<Room, RoomSpace>();
+
+/** Copies come to the nearest free place beside their originals; where there is none, half over them. */
+function setBeside(ed: Fp3dEditor, copies: Furniture[]): void {
+  const [dx, dz] = besideOf(ed, copies) ?? [0.3, 0.3];
+  for (const c of copies) Object.assign(c, { x: round(c.x + dx), z: round(c.z + dz) });
+}
 
 /** FurniturePart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
 export class FurniturePart {
@@ -230,13 +245,25 @@ export class FurniturePart {
   placeInView(this: Fp3dEditor, type: string, mirror: boolean): void {
     if (this._sheeted) this._sheet = "peek";
     void ensureRecipes(this.hass!, [type]).then(() => {
-      const [w, h] = [this._size.w, this._size.h - (this._sheeted ? PEEK_PX : 0)];
-      const mid = this.room ? centroid(this.room.points) : null;
-      const [x, y] = mid ? this.toScreen(mid) : [-1, -1];
-      const at = mid && x > 0 && y > 0 && x < w && y < h ? mid : this.toWorld(w / 2, h / 2);
-      this.placeFurniture(type, mirror, { at: [round(at[0]), round(at[1])], rotation: 0, roomId: this.roomAt(at), wall: null });
+      const at = this.middleShown(this.room ? centroid(this.room.points) : null);
+      const target: PlaceTarget = { at: [round(at[0]), round(at[1])], rotation: 0, roomId: this.roomAt(at), wall: null };
+      // to the nearest free place, as a copy; where there is none it stands in the middle and the warning says so
+      const by = this.floor && besideOf(this, [this.newFurniture(this.floor, type, mirror, target)]);
+      if (by) target.at = [round(at[0] + by[0]), round(at[1] + by[1])];
+      this.placeFurniture(type, mirror, target);
       this.sayChange("note_added");
     });
+  }
+
+  /** `want` where it is in view, else the middle of what shows of the plan or of the house. */
+  middleShown(this: Fp3dEditor, want: Vec2 | null): Vec2 {
+    const house = this.planHidden() ? this.house3d : null;
+    const size = house?.viewer.size ?? this._size;
+    const [w, h] = [size.w, size.h - (this._sheeted ? PEEK_PX : 0)];
+    const p = house && want ? house.screen([want[0], 0, want[1]]) : null;
+    const [x, y] = house ? (p ? [p.x, p.y] : [-1, -1]) : want ? this.toScreen(want) : [-1, -1];
+    if (want && x > 0 && y > 0 && x < w && y < h) return want;
+    return house?.floorPoint(w / 2, h / 2) ?? this.toWorld(w / 2, h / 2);
   }
 
   /** The armed card placed at a target (or in the room's middle without one); Ctrl/Cmd-click keeps it armed. */
@@ -282,41 +309,52 @@ export class FurniturePart {
    * line with other items (#143), else on the grid, then against the nearest wall of the room under the pointer
    * (back to the wall, flush). The room is the one under the true pointer, not the snapped point. `free`: no snapping.
    */
-  placeTarget(this: Fp3dEditor, world: Vec2, free: boolean): PlaceTarget {
+  placeTarget(this: Fp3dEditor, world: Vec2, free: boolean, scale = this._view.scale): PlaceTarget {
+    const { guides, ...target } = this.spotFor(this._placing?.type ?? null, world, free, scale);
+    this.showGuides(guides);
+    return target;
+  }
+
+  /** The same for a type of furniture, with the lines that hold it there; nothing is drawn. */
+  spotFor(this: Fp3dEditor, type: string | null, world: Vec2, free: boolean, scale: number): PlaceTarget & { guides: Guide[] } {
     const g = this._doc.settings.grid;
     const grid = (v: number) => (free || !g ? round(v) : round(Math.round(v / g) * g));
-    const p = this._placing;
     const floor = this.floor;
     const roomId = this.roomAt(world);
-    if (free || !p || !floor) {
-      this.showGuides([]);
-      return { at: [grid(world[0]), grid(world[1])], rotation: 0, roomId, wall: null };
-    }
-    const [w, d, h] = furnitureSize(p.type);
+    if (free || !type || !floor) return { at: [grid(world[0]), grid(world[1])], rotation: 0, roomId, wall: null, guides: [] };
+    const [w, d, h] = furnitureSize(type);
     // the lines are gathered again only when the plan changed
     if (this.placeLines?.floor !== floor) this.placeLines = { floor, lines: this.alignLinesFor(floor, null) };
-    const s = snapPoint(world, [w / 2, d / 2], this.placeLines.lines, snapTolerance(this._view.scale));
+    const s = snapPoint(world, [w / 2, d / 2], this.placeLines.lines, snapTolerance(scale));
     let x = s.x ? round(s.p[0]) : grid(world[0]);
     let z = s.z ? round(s.p[1]) : grid(world[1]);
     let rotation = 0;
     let wall: PlaceTarget["wall"] = null;
-    const stand: Furniture = { id: "", type: p.type, x, z, rotation: 0, w, d, h, variant: null };
+    const stand: Furniture = { id: "", type, x, z, rotation: 0, w, d, h, variant: null };
     const hit = roomId ? wallSnap(floor, stand, this._doc.settings.wall_interior, undefined, { turn: true, roomId }) : null;
     if (hit) {
       ({ x, z, rotation } = hit);
       wall = { roomId: hit.roomId, edge: hit.edge };
     }
     // a wall that pulled the item off a guide drops that guide
-    this.showGuides(s.guides.length ? s.guides.filter((q) => Math.abs(q.axis === "x" ? x - s.p[0] : z - s.p[1]) < 0.002) : []);
-    return { at: [x, z], rotation, roomId, wall };
+    return { at: [x, z], rotation, roomId, wall, guides: s.guides.filter((q) => Math.abs(q.axis === "x" ? x - s.p[0] : z - s.p[1]) < 0.002) };
   }
 
   placeFurniture(this: Fp3dEditor, type: string, mirror: boolean, target: PlaceTarget | null = null): void {
     const floor = this.floor;
     if (!floor || !this.isEditor) return;
-    const at = target?.at ?? null;
     // placed by a click (#76): into the room under the pointer itself (#173), not under the snapped point
     if (target) this._roomId = target.roomId ?? this._roomId;
+    const item = this.newFurniture(floor, type, mirror, target);
+    this.change((_, f) => f.furniture.push(item));
+    this.selectItem("furniture", item.id);
+    // small items are easy to lose in a large plan: bring the new one into view
+    this.showPoint(item.x, item.z);
+  }
+
+  /** A new piece as it would stand at a target (or in the open room's middle without one); it is not in the plan yet. */
+  newFurniture(this: Fp3dEditor, floor: Floor, type: string, mirror: boolean, target: PlaceTarget | null): Furniture {
+    const at = target?.at ?? null;
     const [w, d, h0] = furnitureSize(type);
     // stairs reach up to the next floor, a pack's stairs too (the ones that open the floor above): they came at their
     // own fixed height whatever the storey (#557, NeonPlan 3D 4.0.3)
@@ -324,8 +362,8 @@ export class FurniturePart {
     // a kit's stair (#596) is built to measure already: it keeps its own size
     const stairs = STAIR_TYPES.has(type) || (!!packItem(type)?.hole && !isKitType(type));
     const h = stairs ? round(above ? above.elevation - floor.elevation : floor.height + 0.25) : h0;
-    const room = this.room;
-    const [x, z] = at ?? (room ? centroid(room.points) : this.toWorld(this._size.w / 2, this._size.h / 2));
+    const room = (target?.roomId && floor.rooms.find((r) => r.id === target.roomId)) || this.room;
+    const [x, z] = at ?? (room ? centroid(room.points) : this.middleShown(null));
     let rotation = target?.wall ? target.rotation : 0;
     if (type === "parking" && room && !target?.wall) {
       // a parking spot runs into the room from its garage door, else along the room's longer side
@@ -335,11 +373,7 @@ export class FurniturePart {
       const b = bounds(room.points);
       rotation = (a && c ? Math.abs(c[1] - a[1]) > Math.abs(c[0] - a[0]) : b.x1 - b.x0 > b.z1 - b.z0) ? 90 : 0;
     }
-    const item: Furniture = { id: uid("furniture"), type, x: round(x), z: round(z), rotation, w, d, h, variant: null, ...(mirror ? { mirror: true } : {}) };
-    this.change((_, f) => f.furniture.push(item));
-    this.selectItem("furniture", item.id);
-    // small items are easy to lose in a large plan: bring the new one into view
-    this.showPoint(item.x, item.z);
+    return { id: uid("furniture"), type, x: round(x), z: round(z), rotation, w, d, h, variant: null, ...(mirror ? { mirror: true } : {}) };
   }
 
   /**
@@ -409,10 +443,10 @@ export class FurniturePart {
     if (set.length > 1) {
       const fixed = set.some((x) => this.isFixedItem("furniture", x));
       if (!(await this.ask(this.t(fixed ? "block_delete_fixed" : "block_delete", { n: set.length })))) return;
-      const ids = new Set(set);
-      this.change((_, floor) => (floor.furniture = floor.furniture.filter((f) => !ids.has(f.id))));
+      let n = 0;
+      this.change((_, floor) => void (n = takeAway(floor, set)));
       this.selectItem("room", this._roomId);
-      this.sayChange("note_deleted_items", undefined, { n: set.length });
+      this.sayChange("note_deleted_items", undefined, { n });
       return;
     }
     if (!(await this.confirmFixedDelete("furniture", id))) return;
@@ -423,9 +457,11 @@ export class FurniturePart {
       this._furnitureId = null;
       return boardsChunk()!.deleteBoard(this, id);
     }
-    this.change((_, floor) => (floor.furniture = floor.furniture.filter((f) => f.id !== id)));
+    let n = 0;
+    this.change((_, floor) => void (n = takeAway(floor, [id])));
     this._furnitureId = null;
-    if (f) this.sayChange("note_deleted", undefined, { name: this.itemTitle(f) });
+    if (n > 1) this.sayChange("note_deleted_items", undefined, { n });
+    else if (f) this.sayChange("note_deleted", undefined, { name: this.itemTitle(f) });
   }
 
   duplicateFurniture(this: Fp3dEditor): void {
@@ -436,14 +472,16 @@ export class FurniturePart {
       // the copy of a block is a block of its own
       const items = this.floor!.furniture.filter((m) => set.includes(m.id));
       const blocks = new Map<string, string>();
-      const copies = items.map((m) => ({ ...structuredClone(m), id: uid("furniture"), x: round(m.x + 0.3), z: round(m.z + 0.3), group: m.group ? (blocks.get(m.group) ?? blocks.set(m.group, uid("block")).get(m.group)!) : null, locked: null }));
+      const copies = items.map((m) => ({ ...structuredClone(m), id: uid("furniture"), group: m.group ? (blocks.get(m.group) ?? blocks.set(m.group, uid("block")).get(m.group)!) : null, locked: null }));
+      setBeside(this, copies);
       const dropped = this.dropCopiedAdminActions(copies);
       this.change((_, floor) => floor.furniture.push(...copies));
       this.setMulti(copies.map((c) => c.id));
       this.noteDroppedActions(dropped);
       return;
     }
-    const copy = { ...structuredClone(f), id: uid("furniture"), x: round(f.x + 0.3), z: round(f.z + 0.3), group: this._single ? f.group : null };
+    const copy = { ...structuredClone(f), id: uid("furniture"), group: this._single ? f.group : null };
+    setBeside(this, [copy]);
     const dropped = this.dropCopiedAdminActions([copy]);
     this.change((_, floor) => floor.furniture.push(copy));
     this.selectItem("furniture", copy.id);
@@ -679,7 +717,7 @@ export class FurniturePart {
     return this._libBrowse && this.isEditor && !(wanted?.added && this.packs?.some((p) => p.id === wanted.pack));
   }
 
-  /** The Items and Browse tabs; Items goes back to the search "Add pack" was pressed in. */
+  /** The library or the list of packs; the library goes back to the search "Add pack" was pressed in. */
   showLibraryTab(this: Fp3dEditor, browse: boolean): void {
     if (browse && this._sheeted) return this.askPacks({});
     this.libWanted = browse || !this.libWanted ? null : { ...this.libWanted, added: false };
@@ -687,7 +725,16 @@ export class FurniturePart {
     this.requestUpdate();
   }
 
+  /** The library in a panel or a sheet that has a title of its own (a floor's settings page, a tablet's sheet). */
   renderFurnitureLibrary(this: Fp3dEditor) {
+    return this.renderLibrary("narrow");
+  }
+
+  /**
+   * The furniture library (#912): `layout` as in components/library.ts, `end`: a button beside its search (slot "end").
+   * It is one element wherever it stands: at the left of the house, in a phone's sheet.
+   */
+  renderLibrary(this: Fp3dEditor, layout: "wide" | "narrow" | "row", end: unknown = nothing) {
     const browsing = this.browsingPacks();
     // the library below takes the search on its first update; from then on it is its own
     if (!browsing && this.libWanted)
@@ -705,12 +752,11 @@ export class FurniturePart {
       this._sheet = "full";
       void this.updateComplete.then(() => field.scrollIntoView?.({ block: "start" }));
     };
-    return html`<section @focusin=${typing}>
-      ${this._sheeted ? nothing : html`<h3>${this.t("furniture_add")}</h3>`}
-      ${this._placing || (this._sheeted && !room) ? nothing : html`<p class="fp3d-sub">${room ? this.t("furniture_into", { room: room.name }) : this.t("furniture_pick_room")}</p>`}
-      ${this._placing
+    const swap = swapItem(this);
+    return html`<section class="fp3d-lib" @focusin=${typing}>
+      ${swap ? renderSwap(this, swap) : nothing}${this._placing
         ? html`<div class="fp3d-placing" role="status">
-            <span>${this.t("place_armed", { name: furnitureName(this.hass, this._placing.type) })}</span>
+            <span>${this.t(this.shownView() !== "plan" ? "place_armed_house" : "place_armed", { name: furnitureName(this.hass, this._placing.type) })}</span>
             <label class="fp3d-check" title=${this.t("snap_toggle_hint")}
               ><input type="checkbox" .checked=${this._snapOn} @change=${(e: Event) => this.setSnapOn((e.target as HTMLInputElement).checked)} />
               ${this.t("snap_toggle")}</label
@@ -719,16 +765,17 @@ export class FurniturePart {
             <button class="fp3d-btn" @click=${() => this.cancelPlacing()}>${this.t("cancel")}</button>
           </div>`
         : nothing}
-      ${this.isEditor
-        ? html`<div class="fp3d-seg fp3d-lib-tabs" role="tablist">
-            <button role="tab" aria-selected=${!browsing} aria-pressed=${!browsing} @click=${() => this.showLibraryTab(false)}>${this.t("pb_tab_items")}</button>
-            <button role="tab" aria-selected=${browsing} aria-pressed=${browsing} @click=${() => this.showLibraryTab(true)}>${this.t("pb_tab_browse")}</button>
-          </div>`
-        : nothing}
-      ${browsing ? this.renderPackBrowser() : html`<fp3d-library
+      ${browsing
+        ? html`<div class="fp3d-lib-packs"><button type="button" class="fp3d-link fp3d-back fp3d-crumb" @click=${() => this.showLibraryTab(false)}>‹ ${this.t("library_crumb")}</button>${this.renderPackBrowser()}</div>`
+        : html`<fp3d-library
+        .layout=${layout}
         .entries=${this.libraryEntries(lang)}
         .language=${lang}
+        .unit=${this.unit}
         .roomHint=${room ? roomKindOf(room.name) : null}
+        .space=${this.roomSpace(room)}
+        .armed=${this._placing?.type ?? swap?.type ?? null}
+        .swap=${swap?.type ?? null}
         .admin=${this.isEditor}
         .t=${(k: string, v?: Record<string, string | number>) => this.t(k as I18nKey, v)}
         .thumb=${this.libraryThumb}
@@ -736,21 +783,60 @@ export class FurniturePart {
         .kits=${this.isEditor ? KIT_LIST : null}
         .names=${async () => (this.hass ? fetchPackNames(this.hass) : [])}
         .start=${this.libWanted}
+        @library-browse=${() => this.showLibraryTab(true)}
+        @library-drag=${(e: CustomEvent<CardMove>) => this.cardOverPlan(e)}
         @library-add-pack=${(e: CustomEvent<{ pack: string; query: string; items?: string[]; partial?: boolean }>) => this.openPackPreview(e.detail)}
         @library-kit=${(e: CustomEvent<{ kit: string; item?: string }>) => void this.openKits(e.detail.kit, e.detail.item)}
         @library-update=${(e: CustomEvent<{ types: string[] }>) => void this.updateFromLibrary(e.detail.types)}
-        @library-add=${(e: CustomEvent<{ type: string; mirror?: boolean }>) => this.addFurniture(e.detail.type, !!e.detail.mirror)}
+        @library-add=${(e: CustomEvent<{ type: string; mirror?: boolean }>) => (swapItem(this) ? swapTo(this, e.detail.type, !!e.detail.mirror) : this.addFurniture(e.detail.type, !!e.detail.mirror))}
         @library-preview=${(e: CustomEvent<{ type: string | null; element: HTMLElement | null }>) => {
-          if (e.detail.type && e.detail.element) void this.showPreview(e.detail.type, e.detail.element);
+          // (docked at the left its cards have the picture)
+          if (e.detail.type && e.detail.element && layout === "narrow" && !dockKind(this)) void this.showPreview(e.detail.type, e.detail.element);
           else this._preview = null;
         }}
-      ></fp3d-library>`}
-    </section>
-    <div class="fp3d-ext-teaser">
-      <b>${this.t("ext_teaser_title")}</b>
-      <span class="fp3d-sub">${this.t("ext_teaser_text")}</span>
-      <button class="fp3d-btn fp3d-primary" @click=${() => this.dispatchEvent(new CustomEvent("open-extensions", { bubbles: true, composed: true }))}>${this.t("ext_open")}</button>
-    </div>`;
+      >${swap ? nothing : end}</fp3d-library>`}
+    </section>`;
+  }
+
+  /** What fits between the walls of the open room ("Fits the room"), worked out once per room and height. */
+  roomSpace(this: Fp3dEditor, room: Room | undefined): RoomSpace | null {
+    const floor = this.floor;
+    if (!room || !floor || room.points.length < 3) return null;
+    const had = spaces.get(room);
+    if (had?.height === floor.height) return had;
+    const space = roomSpace(room.points, floor.height, this._doc.settings.wall_interior);
+    spaces.set(room, space);
+    return space;
+  }
+
+  /**
+   * A card pulled over the plan (library-drag.ts): it shows where it would stand, as a chosen card under the mouse does,
+   * and letting go places it. Over the 3D house editor3d/library.ts has it.
+   */
+  cardOverPlan(this: Fp3dEditor, e: CustomEvent<CardMove>): void {
+    const { type, mirror, step, touch, free } = e.detail;
+    const over = step === "start" || step === "move";
+    // a phone's sheet makes room for the house while a card is out of it
+    if (this.hasAttribute("data-card") !== over) this.toggleAttribute("data-card", over);
+    if (step === "start") {
+      this.cancelPlacing();
+      if (this.hass) void ensureRecipes(this.hass, [type]);
+      return;
+    }
+    const box = this.planHidden() ? null : this.renderRoot.querySelector("svg.fp3d-plan")?.getBoundingClientRect();
+    const [x, y] = [e.detail.x, e.detail.y - (touch ? FINGER_PX : 0)];
+    const inside = !!box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    if (step === "cancel" || !inside) {
+      if (this._placing) this.cancelPlacing();
+      if (step === "drop" && this._sheeted) setTimeout(() => this.requestUpdate());
+      return;
+    }
+    e.preventDefault();
+    if (this._placing?.type !== type) this._placing = { type, mirror };
+    this._placeAt = this.placeTarget(this.toWorld(x - box!.left, y - box!.top), free || !this._snapOn);
+    if (step !== "drop") return;
+    if (this._sheeted) this._sheet = "peek";
+    this.placeArmed(this._placeAt);
   }
 
   /**

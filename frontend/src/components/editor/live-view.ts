@@ -257,7 +257,7 @@ export class LiveViewPart {
     const d = this.drag;
     const view = heldView();
     // the 3D beside the plan follows every step, as before
-    if (!this.live.finger || this._split || !view || !d || !HELD.has(d.kind) || (d.kind === "furnset" && d.areas)) return false;
+    if (!this.live.finger || this.editView() === "both" || !view || !d || !HELD.has(d.kind) || (d.kind === "furnset" && d.areas)) return false;
     const before = this.live.next;
     this.live.next = next;
     if (view.draw(this)) return true;

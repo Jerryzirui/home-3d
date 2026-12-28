@@ -2,6 +2,20 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.4.0 (28 December 2026)
+
+The plan format is still 10. Your plan opens as it is.
+
+- **The editor works in the 3D house (#907):** choose **Plan**, **3D** or **Both** at the top of the editor. It opens with the one you used last. Tap an item to select it, drag it to move it, drag beside it to turn the house. One Undo takes back one drag.
+- **Pull a wall (#908):** the walls of the selected room have an arrow. The room on the other side changes with it, and doors, windows and the furniture at the wall come along. The plan's own wall drag takes them along now too.
+- **Slide doors and windows (#909):** along the wall, wider or higher, with the distances to both corners.
+- **See at once if an item fits (#910):** green with the distance, or red with the reason and the nearest free place. Nothing is blocked: you can leave an item where it overlaps.
+- **Tools beside the item (#911):** move, turn, copy, swap, colour, lock and delete, a ring to turn it, and Shift or Ctrl for several items.
+- **A larger furniture library (#912):** groups, size, order and "Fits the room" beside search, packs and favourites. Cards show real colours, and you drag them into the house. "Browse packs" is in the menu of packs.
+- **Paint walls and floors in the picture (#913):** tap a room, one wall or the floor. Hold to paint every room of the storey.
+- **Warnings in one list (#914):** blocked doors, items in each other or in a wall, devices in no room and rooms that overlap. Each line flies to the place and can repair it. You can put a warning aside.
+- **Made for a finger (#915):** a sheet with the library on a phone, a narrow library beside the house on a foldable. An item that you did not select never moves by accident.
+
 ## Home 3D 2.3.0 (28 December 2026)
 
 The plan format is still 10. Your plan opens as it is.

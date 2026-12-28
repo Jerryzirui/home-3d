@@ -1369,7 +1369,7 @@ Then run `python tools/pack_vectors.py judge FILE --merge` for each `.jsonl` fil
 At the end of the list is a link to the packs site, to its styles or languages when the list shows those. Home 3D itself
 never contacts the site.
 
-The editor's Library has two tabs: **Items** (what can be placed) and **Browse packs** (editors only). Browse packs
+The editor's Library shows what can be placed. **Browse packs** is in its menu of packs (editors only). Browse packs
 lists the packs in `index.json` of [`amluto-solutions/home-3d-packs`](https://github.com/amluto-solutions/home-3d-packs).
 Those are our packs today. The list can hold community packs too (`community.json`), but it takes no new ones by pull
 request: people share a pack on the [packs site](https://packs.home3d.amluto.com/help/authors). CI there checks every

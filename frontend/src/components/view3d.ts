@@ -512,6 +512,7 @@ export class Fp3dView3d extends LitElement {
     alarm: { attribute: false },
     furnish: { type: Boolean },
     surfaceGrab: { attribute: false },
+    onViewer: { attribute: false },
     furnishTypes: { attribute: false },
     trail: { type: Boolean },
     cameraWall: { attribute: false },
@@ -800,6 +801,8 @@ export class Fp3dView3d extends LitElement {
   declare furnish: boolean;
   /** Editor: moves solar fields and roof windows with rays from the camera (null: none). */
   declare surfaceGrab: SurfaceGrab | null;
+  /** Told about the 3D viewer when it is made and when it goes (null): the editor works in the house with it (#907). */
+  declare onViewer: ((viewer: unknown, lib: unknown) => void) | null | undefined;
   /** Editor: only these furniture types can be moved in 3D (null: all). */
   declare furnishTypes: readonly string[] | null;
   /** Motion trail: where motion was reported in the last half hour, with times. */
@@ -1775,6 +1778,7 @@ export class Fp3dView3d extends LitElement {
     clearTimeout(this.flashTimer);
     this.flashTimer = undefined;
     clearTimeout(this.infoTimer);
+    if (this.viewer) this.onViewer?.(null, null);
     this.viewer?.dispose();
     this.viewer = null;
   }
@@ -1889,6 +1893,7 @@ export class Fp3dView3d extends LitElement {
       this.viewer.setFurnishMode(this.furnish);
       this.viewer.setSurfaceGrab(this.surfaceGrab ?? null);
       this.viewer.setFurnishTypes(this.furnishTypes ?? null);
+      if ("funLib" in mod) this.onViewer?.(this.viewer, mod.funLib);
       this.viewer.roomPlacer = (pins, had) => this.cards?.placer.icons(pins.map((p) => (lampsRoom(p.key) ? { ...p, whole: true } : this._phoneStage && !this._roomAll && !p.key.startsWith("sensor.") /* its number is all it has to say (#882) */ ? { ...p, w: p.h } : p)), had) ?? new Map();
       this.viewer.setAnchorCallback((i, x, y, on, scale) => (i < this.holoCount ? this.cards?.placer.anchor(i, this.holoCount, x, y, on, scale) : this.flowLayer?.place(i - this.holoCount, x, y, on)));
       this.viewer.setFloorStack(this.floorStack);
@@ -1986,6 +1991,7 @@ export class Fp3dView3d extends LitElement {
     this._through = null;
     this._menu = null;
     this._popup = null;
+    if (this.viewer) this.onViewer?.(null, null);
     this.viewer?.dispose();
     this.viewer = null;
     this.shownPacks = -1;
@@ -12335,6 +12341,12 @@ export class Fp3dView3d extends LitElement {
         }
         .fp3d-pin[data-room] {
           padding: calc(8px * var(--fp3d-room-scale, 1)) calc(12px * var(--fp3d-room-scale, 1));
+        }
+        /* a finger hits it a little above and below its box too */
+        .fp3d-pin[data-room]::after {
+          content: "";
+          position: absolute;
+          inset: -5px 0;
         }
       }
       .fp3d-dev-ease {

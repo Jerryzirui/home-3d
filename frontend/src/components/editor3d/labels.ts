@@ -1,0 +1,217 @@
+// HTML held at a point of the 3D house (#907): a room's name, a size, a bar of buttons. The layer lies over the picture
+// inside the editor, so the editor's own classes style it; `css` of a tool (types.ts) adds what is new. Those with a
+// `rank` share the picture: lay-out.ts gives each its place.
+
+import type { House } from "./house.ts";
+import { layOut, type Ask, type Box, type Side, type Spot } from "./lay-out.ts";
+import type { P3 } from "./marks.ts";
+
+export interface Label {
+  /** Metres: x and z of the plan, y above the floor. */
+  at: readonly [number, number, number];
+  /** Where it sits at its point: over it (default), under it or on it. */
+  side?: Side;
+  /** Px between the point and the label (over, under). */
+  gap?: number;
+  /** Takes taps (a bar); a name lets them through to the house. */
+  live?: boolean;
+  /** Stays whole inside the picture instead of leaving it with its point. */
+  keep?: boolean;
+  /** It keeps off the other labels with a rank and off the fixed buttons; the lowest has the first right (0: the knob). */
+  rank?: number;
+}
+
+/** A room's name this near (px) to what is in hand fades. */
+const NAME = { x: 44, y: 24 };
+/** The fixed buttons are looked for again this often at most (ms). */
+const LOOK_MS = 250;
+
+/** Where a box of `w` x `h` goes for a point on a picture of `W` x `H`; null: out of the picture. Pure. */
+export function placeBox(p: { x: number; y: number }, box: { w: number; h: number }, pic: { w: number; h: number }, label: Pick<Label, "side" | "gap" | "keep">): { x: number; y: number } | null {
+  const gap = label.gap ?? 8;
+  const side = label.side ?? "over";
+  if (!label.keep && (p.x < -20 || p.y < -20 || p.x > pic.w + 20 || p.y > pic.h + 20)) return null;
+  let x = p.x - box.w / 2;
+  let y = side === "on" || side === "right" ? p.y - box.h / 2 : side === "under" ? p.y + gap : p.y - gap - box.h;
+  if (label.keep) {
+    if (side === "over" && y < 8) y = p.y + gap;
+    x = Math.min(Math.max(8, x), Math.max(8, pic.w - box.w - 8));
+    y = Math.min(Math.max(8, y), Math.max(8, pic.h - box.h - 8));
+  }
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+export class Labels {
+  private readonly shown = new Map<string, { el: HTMLElement; label: Label; size: { w: number; h: number } | null; last?: Spot | null }>();
+  private readonly h: House;
+  /** The corners of what is in hand: the labels keep off it, and the names of rooms near it fade. */
+  about: readonly P3[] | null = null;
+  /** The fixed buttons over the picture (px in the layer). */
+  taken: readonly Box[] = [];
+  private looked = -Infinity;
+  private again: ReturnType<typeof setTimeout> | undefined;
+  private faded = new Map<HTMLElement, string>();
+  private nameSizes = new WeakMap<HTMLElement, { text: string; w: number; h: number }>();
+
+  constructor(h: House) {
+    this.h = h;
+  }
+
+  /**
+   * The element of label `key`, at its place from the next frame on: put your content into it (Lit's render, or text).
+   * Call it again after its content changed. Null takes it away.
+   */
+  set(key: string, label: Label): HTMLElement;
+  set(key: string, label: null): null;
+  set(key: string, label: Label | null): HTMLElement | null {
+    let s = this.shown.get(key);
+    if (!label) {
+      s?.el.remove();
+      this.shown.delete(key);
+      return null;
+    }
+    if (!s) {
+      const el = document.createElement("div");
+      el.className = "fp3d-house-label";
+      el.dataset.label = key;
+      el.style.visibility = "hidden";
+      this.h.layer.append(el);
+      s = { el, label, size: null };
+      this.shown.set(key, s);
+    }
+    s.label = label;
+    s.size = null;
+    s.el.toggleAttribute("data-live", !!label.live);
+    this.h.viewer.invalidate();
+    return s.el;
+  }
+
+  /** A short text in a chip. */
+  text(key: string, label: Label | null, text = ""): void {
+    if (!label) return void this.set(key, null);
+    const had = this.shown.get(key);
+    const el = this.set(key, label);
+    el.classList.add("fp3d-house-chip");
+    if (had && el.textContent === text) return;
+    el.textContent = text;
+  }
+
+  clear(prefix = ""): void {
+    for (const key of [...this.shown.keys()]) if (key.startsWith(prefix)) this.set(key, null);
+  }
+
+  /** The editor was drawn: a sheet may have come, a button gone. It is looked at now and once it has slid in. */
+  look(): void {
+    if (typeof requestAnimationFrame !== "function") return;
+    this.looked = -Infinity;
+    clearTimeout(this.again);
+    this.again = setTimeout(() => {
+      this.looked = -Infinity;
+      if (this.shown.size) this.h.viewer.invalidate();
+    }, 350);
+  }
+
+  /** The fixed buttons as they stand now. */
+  fixed(): readonly Box[] {
+    this.looked = -Infinity;
+    this.measure({ w: this.h.layer.clientWidth, h: this.h.layer.clientHeight });
+    return this.taken;
+  }
+
+  /** What stands fixed over the picture: the view's own buttons, the wall switch, "Colours", a hint, a phone's sheet. */
+  private measure(pic: { w: number; h: number }): void {
+    const now = performance.now();
+    if (now - this.looked < LOOK_MS) return;
+    this.looked = now;
+    const { layer, viewer, ed } = this.h;
+    const at = layer.getBoundingClientRect();
+    const all = new Set<Element>([...layer.children, ...viewer.host.children, ...ed.renderRoot.querySelectorAll(".fp3d-toolbar > *, .fp3d-toolbar .fp3d-menu")]);
+    // what lies beside the picture in the editor, and beside that: some of it reaches over it
+    const own = new Set<Element>();
+    for (let el: Element | null = layer; el; el = el.parentElement) {
+      own.add(el);
+      for (const o of el.parentElement?.children ?? []) if (!o.classList.contains("fp3d-toolbar")) all.add(o);
+    }
+    const out: Box[] = [];
+    for (const el of all) {
+      if (own.has(el) || el.classList.contains("fp3d-house-label") || el.classList.contains("fp3d-pivot")) continue;
+      const r = el.getBoundingClientRect();
+      const [x, y] = [Math.max(0, r.left - at.left), Math.max(0, r.top - at.top)];
+      const [w, h] = [Math.min(pic.w, r.right - at.left) - x, Math.min(pic.h, r.bottom - at.top) - y];
+      // (what covers the picture is a layer of it)
+      if (w < 4 || h < 4 || (w > pic.w * 0.95 && h > pic.h * 0.95)) continue;
+      const css = getComputedStyle(el);
+      if (css.visibility !== "hidden" && css.opacity !== "0") out.push({ x, y, w, h });
+    }
+    this.taken = out;
+  }
+
+  /** After a frame: each at its point, seen from where the picture was drawn. */
+  drawn(): void {
+    const pic = { w: this.h.layer.clientWidth, h: this.h.layer.clientHeight };
+    // measured first, moved after: no layout in between
+    this.measure(pic);
+    if (!this.shown.size) return this.fade([]);
+    const off = this.h.offset();
+    const all = [...this.shown.values()];
+    for (const s of all) s.size ??= { w: s.el.offsetWidth, h: s.el.offsetHeight };
+    const point = (at: P3): Spot | null => {
+      const p = this.h.screen(at);
+      return p && { x: p.x + off.x, y: p.y + off.y };
+    };
+    const put = (el: HTMLElement, at: Spot | null) => {
+      el.style.visibility = at ? "" : "hidden";
+      if (at) el.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    };
+    const about = this.about && boxRound(this.about.map(point));
+    const ranked: { s: (typeof all)[number]; ask: Ask }[] = [];
+    for (const s of all) {
+      const { label, size } = s;
+      const p = point(label.at);
+      const gone = !p || (!label.keep && !placeBox(p, size!, pic, label));
+      if (label.rank === undefined || gone) put(s.el, p && placeBox(p, size!, pic, label));
+      else ranked.push({ s, ask: { p, ...size!, side: label.side ?? "over", gap: label.gap ?? 8, fixed: label.rank === 0, last: s.last } });
+    }
+    ranked.sort((a, b) => a.s.label.rank! - b.s.label.rank!);
+    const spots = layOut(ranked.map((r) => r.ask), this.taken, about, pic);
+    ranked.forEach(({ s, ask }, i) => {
+      s.last = { x: spots[i].x - ask.p.x, y: spots[i].y - ask.p.y };
+      put(s.el, spots[i]);
+    });
+    this.fade(about ? [about, ...ranked.map(({ ask }, i) => ({ ...spots[i], w: ask.w, h: ask.h }))] : []);
+  }
+
+  /** The names of rooms near what is in hand step back, and let a press through; one under a fixed button goes. */
+  private fade(near: readonly Box[]): void {
+    const now = new Map<HTMLElement, string>();
+    for (const { pin, cx, cz } of this.h.floorDrawn?.roomPins ?? []) {
+      const p = pin.hidden ? null : this.h.screen([cx, 0.05, cz]);
+      if (!p) continue;
+      const { w, h } = this.nameSize(pin);
+      const own = { x: p.x - w / 2, y: p.y - h / 2, w, h };
+      if (this.taken.some((b) => meet(own, b))) now.set(pin, "0");
+      else if (near.some((b) => p.x > b.x - NAME.x && p.x < b.x + b.w + NAME.x && p.y > b.y - NAME.y && p.y < b.y + b.h + NAME.y)) now.set(pin, "0.15");
+    }
+    for (const el of this.faded.keys()) if (!now.has(el)) el.style.opacity = el.style.pointerEvents = "";
+    for (const [el, to] of now) if (this.faded.get(el) !== to) [el.style.opacity, el.style.pointerEvents] = [to, "none"];
+    this.faded = now;
+  }
+
+  /** A name's size in the picture, measured once per text. */
+  private nameSize(pin: HTMLElement): { w: number; h: number } {
+    const text = pin.textContent ?? "";
+    let s = this.nameSizes.get(pin);
+    if (s?.text !== text || !s.w) this.nameSizes.set(pin, (s = { text, w: pin.offsetWidth, h: pin.offsetHeight }));
+    return s;
+  }
+}
+
+const meet = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+/** The box round points of the picture; null when one lies behind the camera. */
+function boxRound(points: readonly (Spot | null)[]): Box | null {
+  if (!points.length || points.some((p) => !p)) return null;
+  const [xs, ys] = [points.map((p) => p!.x), points.map((p) => p!.y)];
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}

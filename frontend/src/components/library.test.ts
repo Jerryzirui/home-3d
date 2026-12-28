@@ -14,9 +14,10 @@ function filtered() {
   lib.entries = [stool];
   lib.roomHint = "kitchen";
   lib.willUpdate(new Map([["roomHint", null], ["entries", null]]));
-  lib.setRoom("bath");
+  lib._room = "bath";
   lib._electric = lib._light = lib._outdoor = true;
   lib._pack = "acme.mixed";
+  lib._size = 0;
   lib._query = "stool";
   return lib;
 }
@@ -25,114 +26,89 @@ test("Clear filters switches every chip off and shows all rooms, the typed words
   const lib = filtered();
   assert.deepEqual(lib.activeFilters, ["room", "pack", "electric", "light", "outdoor"]);
   lib.clearFilters();
-  assert.deepEqual(lib.filter, { query: "stool", room: null, electric: false, light: false, outdoor: false, live: false, pack: null });
+  assert.deepEqual(lib.filter, { query: "stool", room: null, near: "kitchen", electric: false, light: false, outdoor: false, live: false, pack: null, size: null, space: null });
   assert.deepEqual(lib.activeFilters, []);
 });
 
-test("placing an item resets the filters: chips off, the room chip back on the open room (#77)", () => {
+test("a card is placed; what is shown stays as it was, for the next one (#912)", () => {
   const lib = filtered();
   const added: unknown[] = [];
   lib.addEventListener("library-add", (e: Event) => added.push((e as CustomEvent).detail));
+  const before = lib.filter;
   lib.pick(stool);
   assert.deepEqual(added, [{ type: "stool", mirror: false }]);
-  assert.deepEqual(lib.filter, { query: "stool", room: null, electric: false, light: false, outdoor: false, live: false, pack: null }, "words look in every room (#834)");
-  lib._query = "";
-  assert.equal(lib.filter.room, "kitchen");
-  // the preset follows the open room again
-  lib.roomHint = "bath";
-  lib.willUpdate(new Map([["roomHint", "kitchen"]]));
-  assert.equal(lib.filter.room, "bath");
+  assert.deepEqual(lib.filter, before);
+  assert.deepEqual(lib._recent, ["stool"]);
 });
 
-test("the Recently used block folds away and back, and starts open (#78)", () => {
+const mk = (key: string, kind: string, label: string, size = [0.4, 0.4, 0.6]) => ({ ...stool, key, type: key, kind, label, rooms: [], search: label.toLowerCase(), size }) as unknown as LibraryEntry;
+function grouped(store?: Map<string, string>) {
+  if (store) (globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
   const lib = new FurnitureLibrary() as unknown as Record<string, any>;
-  assert.equal(lib._recentShut, false);
-  const open = (): boolean => {
-    const t = lib.section("recent", "Recently used", [], false);
-    return t.values.some((v: unknown) => v === true);
+  Object.assign(lib, { entries: [mk("couch", "sofa", "Couch", [2.2, 0.9, 0.8]), mk("chair", "seating", "Chair"), mk("vase", "vase", "Vase", [0.1, 0.1, 0.3]), mk("cot", "bed", "Cot", [1.2, 0.6, 1])], t: (k: string) => k });
+  lib.cards = [];
+  lib.card = (c: { key: string }) => (lib.cards.push(c.key), null);
+  lib.shown = () => {
+    lib.cards = [];
+    // the cards are drawn as the grid asks for them
+    const run = (v: any): void => {
+      if (Array.isArray(v)) v.forEach(run);
+      else if (v?.values) {
+        if (typeof v.values[0]?.[Symbol.iterator] === "function" && typeof v.values[2] === "function") [...v.values[0]].forEach(v.values[2]);
+        else v.values.forEach(run);
+      }
+    };
+    run(lib.render());
+    return lib.cards;
   };
-  assert.equal(open(), true);
-  lib.toggleRecent();
-  assert.equal(lib._recentShut, true);
-  assert.equal(open(), false);
-  lib.toggleRecent();
-  assert.equal(lib._recentShut, false);
-});
-
-/** A library with two sections (sofas and seating) and one favourite, as the headers see it (#211). */
-function sectioned() {
-  const mk = (key: string, kind: string, label: string) => ({ ...stool, key, type: key, kind, label, rooms: [], search: label.toLowerCase() }) as unknown as LibraryEntry;
-  const lib = new FurnitureLibrary() as unknown as Record<string, any>;
-  lib.entries = [mk("couch", "sofa", "Couch"), mk("chair", "seating", "Chair")];
-  lib._open = null;
-  lib._fav = ["couch"];
-  lib._shut = new Set();
-  lib._searchShut = new Set();
-  lib.render();
   return lib;
 }
 
-test("the first section is open by default and can be closed (#211)", () => {
-  const lib = sectioned();
-  assert.equal(lib.isOpen("sofa", false), true);
-  assert.equal(lib.isOpen("seating", false), false);
-  lib.toggleOpen("sofa", false);
-  assert.equal(lib.isOpen("sofa", false), false);
-  lib.toggleOpen("sofa", false);
-  assert.equal(lib.isOpen("sofa", false), true);
-});
-
-test("opening one section leaves the others as they are, any number open at once (#211)", () => {
-  const lib = sectioned();
-  lib.toggleOpen("seating", false);
-  assert.equal(lib.isOpen("sofa", false), true);
-  assert.equal(lib.isOpen("seating", false), true);
-  lib.toggleOpen("sofa", false);
-  assert.equal(lib.isOpen("sofa", false), false);
-  assert.equal(lib.isOpen("seating", false), true);
-});
-
-test("Favourites and Other rooms headers fold away and back (#211)", () => {
-  const lib = sectioned();
-  for (const key of ["fav", "other-rooms"]) {
-    assert.equal(lib.isOpen(key, false), true);
-    lib.toggleOpen(key, false);
-    assert.equal(lib.isOpen(key, false), false);
-    lib.toggleOpen(key, false);
-    assert.equal(lib.isOpen(key, false), true);
-  }
-});
-
-test("during a search every section shows expanded and its header still folds it (#211)", () => {
-  const lib = sectioned();
-  lib.setQuery("c");
-  assert.equal(lib.isOpen("seating", true), true);
-  assert.equal(lib.isOpen("fav", true), true);
-  lib.toggleOpen("seating", true);
-  assert.equal(lib.isOpen("seating", true), false);
-  lib.toggleOpen("seating", true);
-  assert.equal(lib.isOpen("seating", true), true);
-  // folding during a search does not touch the remembered sections, and ends with the search
-  lib.toggleOpen("sofa", true);
-  assert.equal(lib.isOpen("sofa", false), true);
-  lib.setQuery("");
-  assert.equal(lib.isOpen("sofa", true), true);
-});
-
-test("the open sections are remembered per device, including all closed (#211)", () => {
+test("the library opens with the group of the open room; one chosen by hand stays, also the next time (#912)", () => {
   const store = new Map<string, string>();
-  (globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
   try {
-    const lib = sectioned();
-    lib.toggleOpen("sofa", false);
-    assert.equal(store.get("home3d.lib.open"), "[]");
-    const again = new FurnitureLibrary() as unknown as Record<string, any>;
-    assert.equal(again.isOpen("sofa", false), false);
-    lib.toggleOpen("fav", false);
-    assert.equal(store.get("home3d.lib.shut"), '["fav"]');
+    const lib = grouped(store);
+    assert.deepEqual(lib.shown(), ["couch"]);
+    lib.roomHint = "bedroom";
+    assert.deepEqual(lib.shown(), ["cot"]);
+    lib.setGroup("deco");
+    assert.deepEqual(lib.shown(), ["vase"], "the small kinds of decoration are one group");
+    lib.roomHint = null;
+    assert.equal(lib.group, "deco");
+    assert.equal(grouped(store).group, "deco");
+    store.set("home3d.lib.group", '"nonsense"');
+    assert.equal(grouped(store).group, "sofa");
   } finally {
     delete (globalThis as any).localStorage;
   }
+});
+
+test("a search looks in every group, a group narrows it and a second press opens it again; it ends where it began (#912)", () => {
+  const lib = grouped();
+  lib.setGroup("bed");
+  lib.setQuery("c");
+  assert.equal(lib.group, null);
+  assert.deepEqual([...lib.shown()].sort(), ["chair", "cot", "couch"]);
+  lib.setGroup("seating");
+  assert.deepEqual(lib.shown(), ["chair"]);
+  lib.setGroup("seating");
+  assert.equal(lib.group, null);
+  lib.setQuery("");
+  assert.deepEqual(lib.shown(), ["cot"]);
+});
+
+test("Fits the room, the size and the order say what shows (#912)", () => {
+  const lib = grouped();
+  lib.setQuery("c");
+  lib.space = { spans: [[1.5, 1]], height: 2.4 };
+  assert.deepEqual([...lib.shown()].sort(), ["chair", "cot"], "the couch is too long for this room");
+  lib.setFits(false);
+  lib._sort = "large";
+  assert.deepEqual(lib.shown(), ["couch", "cot", "chair"]);
+  lib._sort = "name";
+  assert.deepEqual(lib.shown(), ["chair", "cot", "couch"]);
+  lib._size = 0;
+  assert.deepEqual(lib.shown(), ["chair"]);
 });
 
 test("a pack update draws its pictures again and queued items are asked for anew (#192)", () => {
@@ -166,25 +142,6 @@ test("pictures of the unchanged items survive a change of the entries (#192)", (
   assert.equal(lib.wanted.has("stool|3"), true);
 });
 
-test("the Recently used block is hidden while a search is typed (#192)", () => {
-  const lib = new FurnitureLibrary() as unknown as Record<string, any>;
-  lib.entries = [stool];
-  lib._recent = ["stool"];
-  const text = (v: unknown): string => JSON.stringify(v, (_k, x) => (typeof x === "function" ? undefined : x));
-  assert.ok(text(lib.render()).includes("lib_recent"));
-  lib._query = "stool";
-  assert.equal(text(lib.render()).includes("lib_recent"), false);
-});
-
-test("the sticky search header is opaque and reaches up over the panel's top padding (#320)", async () => {
-  const { readFileSync } = await import("node:fs");
-  const css = readFileSync(new URL("./library.ts", import.meta.url), "utf8");
-  const rule = css.slice(css.indexOf(".fp3d-lib-top {"), css.indexOf(".fp3d-lib-bar {"));
-  assert.match(rule, /position: sticky/);
-  assert.match(rule, /background: var\(--fp3d-chrome-solid/);
-  assert.match(rule, /box-shadow: 0 -\d+px 0 var\(--fp3d-chrome-solid/, "the strip above the header is painted too");
-});
-
 test("favourites and recent items of a pack that is not installed are kept, not shown, and come back with it (#720)", () => {
   const store = new Map<string, string>([
     ["home3d.lib.fav", '["gone","stool"]'],
@@ -196,14 +153,13 @@ test("favourites and recent items of a pack that is not installed are kept, not 
     const gone = { ...stool, key: "gone", type: "gone", label: "Gone", search: "gone" } as LibraryEntry;
     const lib = new FurnitureLibrary() as unknown as Record<string, any>;
     const shown: Record<string, string[]> = {};
-    lib.section = (key: string, _title: string, cards: unknown[]) => {
-      shown[key] = (JSON.stringify(cards).match(/"key":"[a-z]+"/g) ?? []).map((k) => k.slice(7, -1));
-      return null;
-    };
     const load = (entries: LibraryEntry[]) => {
       lib.entries = entries;
       lib.willUpdate(new Map([["entries", null]]));
-      lib.render();
+      for (const g of ["fav", "recent"]) {
+        lib.setGroup(g);
+        shown[g] = JSON.stringify(lib.render()).match(/"key":"[a-z]+"/g)?.map((k: string) => k.slice(7, -1)) ?? [];
+      }
     };
     // no packs yet, then all but one
     load([]);

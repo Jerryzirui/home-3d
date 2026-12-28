@@ -27,6 +27,8 @@ test("near the top edge the toolbar flips below the item; near the sides it stay
   const right = barPlace({ x0: 780, y0: 300, x1: 830, y1: 340 }, plan, bar)!;
   assert.equal(right.x, plan.w - bar.w - 4);
   // a tall item filling the plan: the toolbar still stays inside
+  const zoom = barPlace({ x0: 780, y0: 300, x1: 830, y1: 340 }, plan, bar, 0, 60)!;
+  assert.equal(zoom.x, right.x - 60, "it never lies on the zoom buttons");
   const tall = barPlace({ x0: 300, y0: 2, x1: 400, y1: 598 }, plan, bar)!;
   assert.ok(tall.y >= 4 && tall.y + bar.h <= plan.h - 4);
   assert.equal(barPlace({ x0: 900, y0: 300, x1: 950, y1: 340 }, plan, bar), null, "no toolbar for an item out of view");

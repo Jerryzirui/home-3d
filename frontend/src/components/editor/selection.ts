@@ -659,9 +659,12 @@ export class SelectionPart {
     return html`<label class="fp3d-check fp3d-multi-toggle"><input type="checkbox" .checked=${this._multiMode} @change=${(e: Event) => (this._multiMode = (e.target as HTMLInputElement).checked)} /> ${this.t("multi_mode")}</label>`;
   }
 
-  /** A tap in the 3D pane: select there, and fold the sidebar away (the bar under the pane has the essentials). */
-  selectFrom3d(this: Fp3dEditor, kind: "room" | "furniture" | "device", id: string | null): void {
+  /**
+   * A tap in the 3D pane: select there. Beside the plan the folded sidebar stays away (the bar under the pane has the
+   * essentials); alone the house works as the plan does and the panel follows (#907).
+   */
+  selectFrom3d(this: Fp3dEditor, kind: "room" | "opening" | "furniture" | "device" | "outdoor", id: string | null): void {
     this.selectItem(kind, id);
-    this._sideOpen = false;
+    this._sideOpen = !!id && this.planHidden();
   }
 }

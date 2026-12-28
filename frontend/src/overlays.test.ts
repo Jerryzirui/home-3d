@@ -310,6 +310,7 @@ const OWNED: Record<string, [number, string]> = {
   "components/tool-panel.ts": [1, "menu"],
   "components/editor/help-view.ts": [1, "help"],
   "components/editor/wall-view.ts": [1, "wall"],
+  "components/editor/warnings-list.ts": [1, "menu"],
   "components/rack-sheet.ts": [1, "rack"],
   "settings/settings-page.ts": [1, "a page of its own"],
   "share/share-dialog.ts": [1, "its own hook, share:dialog"],

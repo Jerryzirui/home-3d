@@ -6,7 +6,7 @@ import type { nothing, render, svg } from "lit";
 import type { iconPath } from "../../icons.ts";
 import type { furnitureSymbol } from "../furniture2d.ts";
 import type { Fp3dEditor } from "../editor.ts";
-import { pullWall } from "../../geometry/move-wall.ts";
+import { applyWallStep, pullWall } from "../../geometry/move-wall.ts";
 
 export interface HeldKit {
   svg: typeof svg;
@@ -18,6 +18,7 @@ export interface HeldKit {
 
 export interface HeldView {
   pullWall: typeof pullWall;
+  applyWallStep: typeof applyWallStep;
   /** Draws what is held where `ed.live.next` has it; false when there is no plan on the page to draw it over. */
   draw(ed: Fp3dEditor): boolean;
   clear(ed: Fp3dEditor): void;
@@ -31,6 +32,7 @@ export function makeHeldView({ svg, render, nothing, furnitureSymbol, deviceIcon
   const shown = new WeakSet<Fp3dEditor>();
   return {
     pullWall,
+    applyWallStep,
     draw(ed) {
       const { plan, over } = parts(ed);
       const d = ed.drag;
@@ -75,10 +77,16 @@ export function makeHeldView({ svg, render, nothing, furnitureSymbol, deviceIcon
         const ids = d.kind === "furnset" ? d.ids : "id" in d ? [d.id] : [];
         const items = floor.furniture.filter((f) => ids.includes(f.id));
         const one = items.length === 1 ? items[0] : null;
+        // what stands on them goes along (geometry/stands-on.ts)
+        const from = new Map(was?.furniture.map((f) => [f.id, f]));
+        const along = floor.furniture.filter((f) => {
+          const o = from.get(f.id);
+          return o && !ids.includes(f.id) && (o.x !== f.x || o.z !== f.z || o.rotation !== f.rotation);
+        });
         const [lx, ly] = one ? ed.toScreen([one.x, one.z]) : [0, 0];
         const says = one && (d.kind === "resize" ? `${ed.m(one.w, 2)} × ${ed.m(one.d, 2)}` : d.kind === "rotate" ? `${Math.round(one.rotation)}°` : "");
         body = svg`${one && d.kind === "furniture" ? way(was?.furniture.find((f) => f.id === one.id), one) : nothing}
-          <g transform="translate(${ox} ${oy}) scale(${k})">${items.map(
+          <g transform="translate(${ox} ${oy}) scale(${k})">${[...items, ...along].map(
             (f) => svg`<g class="fp3d-furn fp3d-furn-sel"><g transform="translate(${f.x} ${f.z}) rotate(${f.rotation}) scale(${f.mirror ? -1 : 1} 1)">
               <rect class="fp3d-furn-body" x=${-f.w / 2} y=${-f.d / 2} width=${f.w} height=${f.d} />
               <g class="fp3d-furn-sym">${furnitureSymbol(f.type, f.w, f.d)}</g>

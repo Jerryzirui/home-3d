@@ -63,9 +63,11 @@ Each screen can have its own style, and the style can follow the time of day. A 
 
 ## Draw it, then walk through it
 
-| The 3D house grows while you draw the plan | Walk at eye height and switch lamps on the way |
+| Edit right in the 3D house | Walk at eye height and switch lamps on the way |
 |:---:|:---:|
-| ![The editor with the plan on the left and the 3D house beside it](docs/images/readme-editor.jpg) | ![The kitchen and the dining table at eye height on a walk](docs/images/readme-walk.jpg) |
+| ![The editor in the 3D house: the furniture library on the left, and an armchair that fits, with green on the floor](docs/images/readme-editor.jpg) | ![The kitchen and the dining table at eye height on a walk](docs/images/readme-walk.jpg) |
+
+Pull a wall, slide a window, drag a sofa from the library into the room. Green shows that it fits. The flat plan is one tap away. [How the editor works](docs/guide.md#edit-in-the-3d-house)
 
 ## New in 2.0
 

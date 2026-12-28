@@ -7,6 +7,7 @@ import type { I18nKey } from "../../i18n.ts";
 import type { Floor } from "../../model.ts";
 import { activeCard, TOOL_CARDS, type ToolGroup } from "../../tool-cards.ts";
 import { hintKey, touchOnly, touchWording, type Tool } from "../../editor-hint.ts";
+import { renderWarnings } from "./overlap.ts";
 import { sideFoldOpen } from "./item-sections.ts";
 import { uiIcon, type UiIcon } from "../../ui-icons.ts";
 import { startChecklist, type StartStep } from "../../start-checklist.ts";
@@ -17,6 +18,7 @@ import type { Fp3dEditor } from "../editor.ts";
 
 /** Select several: two items in a dashed frame, drawn like the toolbar's icons (ui-icons.ts). */
 const MULTI_ICON = svg`<svg class="fp3d-ui-icon" viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.2em"><rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 3"/><rect x="7" y="7" width="4" height="4"/><rect x="13" y="13" width="4" height="4"/></svg>`;
+import { dockKind } from "./lib-dock.ts";
 
 /** ToolbarPart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
 export class ToolbarPart {
@@ -33,8 +35,10 @@ export class ToolbarPart {
     if (this._find?.alone) return this._find.hint();
     if (this._bgQuad) return this.t(this._bgQuad.length < 4 ? "bg_quad_hint" : "bg_quad_ready", { n: this._bgQuad.length + 1 });
     const key = this.hintKeyNow();
+    if (this.planHidden() && key === "hint_furniture") return this.t(touchOnly() ? "hint_library_touch" : "hint_library");
+    if (this.planHidden() && key === "hint_select") return say("hint_3d");
     // the kind the next tap adds is always named: it is never inherited silently (#63)
-    if (key === "hint_place" && this._placing) return say("hint_place", { name: furnitureName(this.hass, this._placing.type) });
+    if (key === "hint_place" && this._placing) return say(this.shownView() !== "plan" ? "hint_place_house" : "hint_place", { name: furnitureName(this.hass, this._placing.type) });
     if (key === "hint_opening") return this._openingNote ?? this._openingHover ?? say("hint_opening", { kind: this.t(`preset_${this._openingPreset}` as I18nKey) });
     return say(key);
   }
@@ -50,7 +54,7 @@ export class ToolbarPart {
       selected: this._deviceId ? "device" : this._furnitureId ? "furniture" : this._openingId ? "opening" : this._roomId ? "room" : null,
       wallPick: this._wallPick,
       kerbPick: this._kerbPick,
-      fixedHint: this._fixedHint,
+      fixedHint: this._fixedHint && !!this.sheetSelection(),
       outdoorFree: !!this._outdoorFree,
       jointPlace: !!this._jointPlace,
       pipeMode: !!this._pipeMode,
@@ -68,6 +72,7 @@ export class ToolbarPart {
       this.clearToolSelection();
       if (tool === "roof" || tool === "energy") this._roomId = null;
     }
+    if (tool !== this._tool) this._fixedHint = false;
     this._tool = tool;
     // an armed library card ends with every change of tool, Select and Done too (#834)
     if (tool !== "furniture") this.cancelPlacing();
@@ -85,7 +90,7 @@ export class ToolbarPart {
       if (first) this.selectItem("outdoor", first.id);
     }
     // another tool: its sidebar (library, presets, details) unfolds again, even if it was collapsed for the last one
-    this.setSideFolded(false);
+    if (!dockKind(this)) this.setSideFolded(false);
   }
 
   /**
@@ -129,11 +134,9 @@ export class ToolbarPart {
         <button aria-pressed=${this._tool === "furniture"} ?disabled=${off} @click=${() => (close(), this.setTool("furniture"))}>${uiIcon("sofa")} ${this.t("tool_furniture")}</button>
       </div>
       ${using ? html`<div class="fp3d-seg fp3d-seg-menu"><button class="fp3d-tool-done" @click=${stop}>${this._tool === "energy" ? this.t("tool_energy") + ": " : this._multiMode ? this.t("tool_multi") + ": " : this._wallPick ? this.t("wall_view") + ": " : ""}${this.t("done")}</button></div>` : nothing}
-      ${warn}
       <span class="fp3d-tb-grow"></span>
-      <div class="fp3d-seg fp3d-seg-menu fp3d-seg-views">
-        <button class="fp3d-split-btn" aria-pressed=${this._split} title=${this.t("split_3d_hint")} aria-label=${this.t("split_3d")} @click=${() => (close(), this.toggleSplit())}>${uiIcon(this._split ? "split-on" : "split-off")}<span class="fp3d-tool-word"> ${this.t("split_3d")}</span></button>
-      </div>
+      ${renderWarnings(this, floor, warn)}
+      ${this.renderViewSwitch()}
       ${this.renderMoreMenu(close)}`;
   }
 
@@ -332,9 +335,9 @@ export class ToolbarPart {
     if (this._phone && !this.showsPhoneHint()) return nothing;
     const key = this.hintKeyNow();
     const first = key === "hint_empty" || key === "hint_first_room";
-    const warn = this._fixedHint || (this._tool === "opening" && !!this._openingNote);
+    const warn = key === "fixed_drag_hint" || (this._tool === "opening" && !!this._openingNote);
     // a sentence only while a tool, a guide or a first step has something to say; the rest is in Help
-    if (!this._phone && !first && !warn && (this._tool === "select" || this._tool === "furniture") && !this._placing && !this._wallPick && !this.bgTapping() && !this.drag) return nothing;
+    if (!this._phone && !first && !warn && (this._tool === "select" || this._tool === "furniture") && !this._placing && !this._wallPick && !this.bgTapping() && !this.drag && !(this.planHidden() && !this.selectedFix)) return nothing;
     // the tooltip names the key that turns snapping off while dragging (#143)
     return html`<div class="fp3d-hint ${warn ? "fp3d-hint-fixed" : ""} ${first ? "fp3d-hint-first" : ""}" role="status" aria-live="polite" title=${touchOnly() ? nothing : this.t("snap_off_tip")}>
       <span class="fp3d-hint-text" .textContent=${live(this.hintText())}></span>

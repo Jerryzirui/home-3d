@@ -172,3 +172,22 @@ test("a part field typed in % is kept as the fraction of the item (#420, HELP-3)
   (handler as unknown as (e: Event) => void)({ target: { value: "-12.5" } } as unknown as Event);
   assert.equal(el._draft.parts[0].x, -0.125);
 });
+
+test("the library is there again after Undo of what was added, and \"Furniture\" always opens it", async () => {
+  const el = await phone();
+  el.phoneTool("furniture");
+  el.syncSheet();
+  assert.equal(el._sheet, "half");
+  el._sheet = "peek";
+  el.placeFurniture("sofa", false, { at: [2, 2], rotation: 0, roomId: "g", wall: null });
+  el.syncSheet();
+  assert.equal(el._sheet, "peek", "the new item in sight");
+  el.undo();
+  el.syncSheet();
+  assert.equal(el._sheet, "half");
+  el.selectItem("furniture", "car");
+  el._sheet = "peek";
+  el.syncSheet();
+  el.phoneTool("furniture");
+  assert.deepEqual([el._sheet, el.showsLibrary()], ["half", true]);
+});

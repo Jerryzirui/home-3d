@@ -83,6 +83,7 @@ import { clampIntoRoom } from "../geometry/snap.ts";
 import { NEIGHBOUR_SNAP, snapToNeighbours } from "../geometry/snap.ts";
 import { alignLines, halfSize, itemBox, snapPoint, SNAP_GUIDE_PX, type AlignLines, type Box } from "../geometry/snap-guides.ts";
 import { activeSections, dormerRise, hangsFrom, roofRider, roofUnderAt, sectionAbove, sectionCutsBelow } from "../roof-sections.ts";
+import { itemNear } from "./item-near.ts";
 import { buildFloorGeometry, buildRackGear, floorGeometrySteps, keepFurnitureOf, primeStoredPieces, roomTopColor, SLAB, stairHoleParts, takeCollected, type FloorGeometry, type RackGearAt, type RoomTop } from "./build.ts";
 import { idleClock, nextTask, pageClock, runSliced, SLICE_MS, type SliceJob } from "./slices.ts";
 import { openStore, readFloor, writeFloor, type StoredFloor } from "./piece-store.ts";
@@ -147,6 +148,7 @@ import { hasWallColours, paletteKey, setNaturalPalette, setTrueColours, setWallT
 export type { Theme } from "./theme.ts";
 import { ALWAYS, DEG, GeoBuffer, HUNG_UP_SMALL, LineBuffer, pushPrism, pushRings, softHalo, triangulate } from "./geo.ts";
 import { floorsToSlice } from "./edit-slices.ts";
+import type { Carry, EditHook } from "./edit-hook.ts";
 import { buildLightSurface, lightSurfaceSteps, relight, roomIndexAt, type GlowCache, type LightKind, type LightSource, type LightSurface, zoneOf, UNSEEN } from "./lighting.ts";
 import { outlineOfHead, rectInside } from "../geometry/window-shape.ts";
 import { meanHeight } from "./shaped-window.ts";
@@ -1055,13 +1057,10 @@ export class FloorplanViewer {
   private grab: {
     floorId: string;
     id: string;
-    offset: [number, number];
     x: number;
     z: number;
     moved: boolean;
-    plane?: number;
-    /** Seen almost level: the pointer's way on screen moves the item (a plane gives huge jumps there). */
-    screen?: { x0: number; y0: number; fx: number; fz: number; right: [number, number]; fwd: [number, number]; perPx: number; gain: number };
+    carry: Carry;
     /** the editor's alignment guides (#143), gathered on the first move */
     lines?: AlignLines;
     /** the pieces it sits flush against (gathered on the first move) */
@@ -1069,6 +1068,8 @@ export class FloorplanViewer {
     /** Alt held on the last move: dropped freely, no snapping */
     free?: boolean;
   } | null = null;
+  /** The editor's hands (#907): asked first about presses, drags and taps; null while nobody edits. */
+  editHook: EditHook | null = null;
   private ghost: LineSegments | null = null;
   /** One material for every ghost: a new one per drag move compiled the line shader again each time (freeze, Intel Arc). */
   private ghostMat: LineBasicMaterial | null = null;
@@ -3976,7 +3977,7 @@ export class FloorplanViewer {
   private makeControls(): OrbitControls {
     return new OrbitControls(this.renderer.domElement, this.camera, {
       change: () => this.invalidate(),
-      tap: (x, y) => this.onTap(x, y),
+      tap: (x, y) => this.editHook?.tap(x, y) || this.onTap(x, y),
       hold: (x, y) => this.onHold(x, y),
       hover: (x, y) => this.onHover(x, y),
       leave: () => this.onHover(null, 0),
@@ -3987,10 +3988,16 @@ export class FloorplanViewer {
         this.swipe = null;
       },
       // the arrow keys steer the view, except while furnishing: there they nudge the selection (#195)
-      keys: () => !this.furnish,
-      grab: (x, y) => this.grabFurniture(x, y),
-      drag: (x, y, free) => this.dragFurniture(x, y, free),
-      drop: () => this.dropFurniture(),
+      keys: () => !this.furnish || !!this.editHook?.arrows(),
+      grab: (x, y, type) => {
+        const mine = this.editHook?.grab(x, y, type, this.pendingDevice);
+        if (mine === undefined) return this.grabFurniture(x, y);
+        this.pendingDevice = null;
+        return mine;
+      },
+      drag: (x, y, free, shift) => this.editHook?.drag(x, y, !!(free || shift)) || this.dragFurniture(x, y, free),
+      drop: () => this.editHook?.drop() || this.dropFurniture(),
+      yield: () => !!this.editHook?.yield(),
       doubleTap: (x, y) => this.onDoubleTap(x, y),
     });
   }
@@ -6855,7 +6862,7 @@ export class FloorplanViewer {
   }
 
   /** Furniture item (or lamp) under a screen point, with the floor it is on. */
-  private furnitureAt(x: number, y: number): { fv: FloorView; id: string; y: number } | null {
+  private furnitureAt(x: number, y: number): { fv: FloorView; id: string; y: number; d: number } | null {
     const ray = this.rayAt(x, y);
     const floors = this.activeFloors();
     // a TV's screen and its picture, a smart fridge's doors are meshes of their own: they belong to the item too
@@ -6866,38 +6873,29 @@ export class FloorplanViewer {
       if (own) {
         // an item drawn from an own model (#633)
         const at = this.floorMap.get(hit.object.userData.floorId as string);
-        if (at) return { fv: at, id: own, y: hit.point.y };
+        if (at) return { fv: at, id: own, y: hit.point.y, d: hit.distance };
         continue;
       }
       if (hit.faceIndex == null) continue;
       const fv = floors.find((f) => f.group === hit.object.parent || extra(f).includes(hit.object as Mesh))!;
       if (!fv) continue;
-      if (hit.object.userData.rackId) return { fv, id: hit.object.userData.rackId as string, y: hit.point.y };
+      if (hit.object.userData.rackId) return { fv, id: hit.object.userData.rackId as string, y: hit.point.y, d: hit.distance };
       if (hit.object !== fv.lampMesh && hit.object !== fv.wallMesh) {
-        const id = this.furnitureNear(fv, hit.point.x, hit.point.z);
-        if (id) return { fv, id, y: hit.point.y };
+        const id = this.furnitureNear(fv, hit.object as Mesh, hit.point.x, hit.point.y - fv.group.position.y, hit.point.z);
+        if (id) return { fv, id, y: hit.point.y, d: hit.distance };
         continue;
       }
       const list = hit.object === fv.lampMesh ? fv.lampFurnTris : fv.geo.furnitureTris;
       const id = list.find((r) => hit.faceIndex! >= r.start && hit.faceIndex! < r.end)?.id;
-      if (id) return { fv, id, y: hit.point.y };
+      if (id) return { fv, id, y: hit.point.y, d: hit.distance };
     }
     return null;
   }
 
-  /** The item whose footprint (a little grown: a screen stands in front of its front) holds a point, the nearest one. */
-  private furnitureNear(fv: FloorView, x: number, z: number): string | null {
-    let best: { id: string; d: number } | null = null;
-    for (const f of fv.floor.furniture) {
-      const a = f.rotation * DEG;
-      const dx = x - f.x;
-      const dz = z - f.z;
-      const u = Math.abs(dx * Math.cos(a) + dz * Math.sin(a)) - f.w / 2;
-      const v = Math.abs(-dx * Math.sin(a) + dz * Math.cos(a)) - f.d / 2;
-      const d = Math.max(u, v);
-      if (d < 0.25 && (!best || d < best.d)) best = { id: f.id, d };
-    }
-    return best?.id ?? null;
+  /** Whose a point of the lit screens, rings or moving parts is, at its height above the floor (item-near.ts). */
+  private furnitureNear(fv: FloorView, mesh: Mesh, x: number, y: number, z: number): string | null {
+    const moves = (f: Furniture) => f.type === "fridge_smart" || f.type === "awning" || !!packMotion(f.type) || this.binGlide.has(f.id);
+    return itemNear(fv.floor, x, y, z, mesh === fv.fridgeMesh ? moves : (f) => this.screens.has(f.id));
   }
 
   /** Point on a floor's plane under a screen point (or on a level plane at height `at`, world coordinates). */
@@ -6983,20 +6981,19 @@ export class FloorplanViewer {
   }
 
   /**
-   * Takes an item to drag. It moves on a level plane at the height where it was grabbed (not the floor): seen
-   * almost level (the wall view at eye height), the floor under the back of an armchair lies far behind it or
-   * above the horizon, and the grab failed – the view turned instead.
+   * How a thing standing at `from` follows the pointer that went down at (x, y). It moves on a level plane at the height
+   * where it was grabbed (`at`; not the floor): seen almost level (the wall view at eye height), the floor under the back
+   * of an armchair lies far behind it or above the horizon, and the grab failed – the view turned instead.
    */
-  private grabItem(fv: FloorView, id: string, x: number, y: number, at?: number): boolean {
-    const f = fv.floor.furniture.find((m) => m.id === id);
+  private carry(fv: FloorView, from: { x: number; z: number }, x: number, y: number, at?: number): Carry | null {
     // the plane stays a little below the eye: a plane at eye height gives no point at all
     const plane = at === undefined ? undefined : Math.min(at, this.camera.position.y - 0.3);
     const p = this.floorPoint(fv, x, y, plane);
-    if (!f || !p) return false;
+    if (!p) return null;
+    const { x: fx, z: fz } = from;
     // seen almost level (the wall view at eye height, a tall piece grabbed high up), a level plane turns a few
     // pixels into metres or none at all: then the pointer's way on screen moves the item, forward and back a
     // little faster as the depth looks shortened
-    let screen: NonNullable<typeof this.grab>["screen"];
     const dir = this.rayAt(x, y).ray.direction;
     if (at !== undefined && -dir.y < 0.34) {
       const cam = this.camera.position;
@@ -7007,15 +7004,37 @@ export class FloorplanViewer {
       const dist = Math.hypot(p[0] - cam.x, p[1] - cam.z, (plane ?? 0) - cam.y);
       const h = this.renderer.domElement.getBoundingClientRect().height || 1;
       const perPx = (2 * dist * Math.tan((this.camera.fov * Math.PI) / 360)) / h;
-      screen = { x0: x, y0: y, fx: f.x, fz: f.z, right: [-fwd[1], fwd[0]], fwd, perPx, gain: Math.min(2, 1 / Math.max(0.5, -dir.y)) };
+      const gain = Math.min(2, 1 / Math.max(0.5, -dir.y));
+      return {
+        perPx,
+        at: (nx, ny) => {
+          const dx = (nx - x) * perPx;
+          const dy = (ny - y) * perPx * gain;
+          return [fx - fwd[1] * dx - fwd[0] * dy, fz + fwd[0] * dx - fwd[1] * dy];
+        },
+      };
     }
+    return {
+      perPx: null,
+      at: (nx, ny) => {
+        const q = this.floorPoint(fv, nx, ny, plane);
+        return q && [q[0] + fx - p[0], q[1] + fz - p[1]];
+      },
+    };
+  }
+
+  /** Takes an item to drag (see carry). */
+  private grabItem(fv: FloorView, id: string, x: number, y: number, at?: number): boolean {
+    const f = fv.floor.furniture.find((m) => m.id === id);
+    const carry = f && this.carry(fv, f, x, y, at);
+    if (!carry) return false;
     if (f.locked) {
       // fixed: selected, but a drag turns the view instead of moving it
       this.selectFurniture(f.id);
       this.options.onFurnitureSelect?.(f.id);
       return false;
     }
-    this.grab = { floorId: fv.floor.id, id: f.id, offset: [f.x - p[0], f.z - p[1]], x: f.x, z: f.z, moved: false, plane, screen };
+    this.grab = { floorId: fv.floor.id, id: f.id, x: f.x, z: f.z, moved: false, carry };
     this.selectFurniture(f.id);
     this.options.onFurnitureSelect?.(f.id);
     return true;
@@ -7119,22 +7138,15 @@ export class FloorplanViewer {
     const g = this.grab;
     const fv = g && this.floorMap.get(g.floorId);
     if (!g || !fv) return;
-    const sc = g.screen;
-    let p: [number, number] | null;
-    if (sc) {
-      const dx = (x - sc.x0) * sc.perPx;
-      const dy = (y - sc.y0) * sc.perPx * sc.gain;
-      p = [sc.fx + sc.right[0] * dx - sc.fwd[0] * dy - g.offset[0], sc.fz + sc.right[1] * dx - sc.fwd[1] * dy - g.offset[1]];
-    } else p = this.floorPoint(fv, x, y, g.plane);
+    const p = g.carry.at(x, y);
     if (!p) return;
     const grid = this.building?.settings.grid ?? 0.05;
     const f = fv.floor.furniture.find((m) => m.id === g.id);
-    const rx = p[0] + g.offset[0];
-    const rz = p[1] + g.offset[1];
+    const [rx, rz] = p;
     // the same alignment guides as in the 2D editor (#143): rooms' centre lines, other items' edges and centres; an
     // axis no guide takes goes on the grid; Alt moves freely. Tolerance: the editor's pixels on screen
     // when seen level, else 8 cm.
-    const s = f && !free ? snapPoint([rx, rz], halfSize(f), (g.lines ??= this.alignLinesOf(fv.floor, this.movingWith(f.id))), sc ? sc.perPx * SNAP_GUIDE_PX : 0.08) : null;
+    const s = f && !free ? snapPoint([rx, rz], halfSize(f), (g.lines ??= this.alignLinesOf(fv.floor, this.movingWith(f.id))), g.carry.perPx ? g.carry.perPx * SNAP_GUIDE_PX : 0.08) : null;
     const gx = s?.x ? s.p[0] : free ? Math.round(rx * 100) / 100 : Math.round(rx / grid) * grid;
     const gz = s?.z ? s.p[1] : free ? Math.round(rz * 100) / 100 : Math.round(rz / grid) * grid;
     // the whole piece stays in its room: pushed against a wall it stops there
@@ -7228,7 +7240,7 @@ export class FloorplanViewer {
 
   /** While an item is dragged: its box (and the boxes of the items that go along) at the drag position. */
   private moveGhost(): void {
-    if (!this.ghost) return;
+    if (!this.ghost || this.editHook?.ghost(this.ghost)) return;
     const g = this.grab;
     const f = g && this.ghostIds.includes(g.id) ? this.floorMap.get(g.floorId)?.floor.furniture.find((m) => m.id === g.id) : undefined;
     this.ghost.position.x = g && f ? g.x - f.x : 0;
@@ -7938,6 +7950,7 @@ export class FloorplanViewer {
     if (laid?.length) this.showWarm(laid);
     // the realistic look: lit twins for new surfaces; the tablet level redraws its shadows only when more than the camera moved
     if (this.realism.active) this.realism.realize(this.scene, !!this.realPlan(), this.renderer, floorsMoving || openingsMoving || roofMoving || robotsMoving || fansTurning);
+    this.editHook?.ready();
     // the items' glass (#612): split anew only where a geometry changed
     for (const fv of this.floors) this.syncGlass(fv);
     // lamp glows keep a visible size when zoomed out (#89): one number per floor material, no rebuild
@@ -7960,6 +7973,7 @@ export class FloorplanViewer {
       this.labelsDirty = false;
       this.updateLabels();
     }
+    this.editHook?.drawn();
     // the real sky turns with the camera only (#476): not on every label change
     if (turned) this.sky.viewChanged();
     // everything that keeps drawing (also the energy flow, effects, robots) shows in the frame rate
@@ -8761,7 +8775,7 @@ function makeGroundTexture(): CanvasTexture {
   return tex;
 }
 
-export { furnitureFront, furniturePreview, itemPicture, releasePreviewRenderer, type FrontPicture, type PreviewItem } from "./preview.ts";
+export { buildModel, furnitureFront, furniturePreview, itemPicture, releasePreviewRenderer, type FrontPicture, type PreviewItem } from "./preview.ts";
 export { loadModelsBundle, setModelSource } from "./own-models.ts";
 
 /** A rack's gear as a mesh and its edges (#121), drawn with the floor's materials; tagged with the rack for taps. */
