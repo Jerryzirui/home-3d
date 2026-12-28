@@ -14,6 +14,22 @@ export const NO_UPSTAIRS = 1 << 16;
 /** Set in the glass walls in the editor: nothing that hangs on a wall or a ceiling fades there, one is to move it (#869). */
 export const ALL_THERE = 1 << 16;
 
+/**
+ * Whether the shader below draws a solid part of this fold value under these masks: what is not drawn takes no tap (#921).
+ * (What fades or goes with its wall outside the editor, by its fraction, is not looked at: in the editor all is there.)
+ */
+export function foldShown(fold: number, standing: number, glass: number): boolean {
+  if (fold <= -0.5) return true;
+  const n = Math.floor(fold + 0.5);
+  const kind = n >> 4;
+  const bit = 1 << (n & 15);
+  const stands = (standing & bit) !== 0;
+  if (kind === 5) return stands && standing < NO_UPSTAIRS;
+  if (kind === 1 || kind === 3) return !stands;
+  if ((kind === 0 || kind === 2) && (glass & bit) !== 0) return false;
+  return stands || kind === 2 || kind === 6;
+}
+
 export interface FoldMask {
   value: number;
 }

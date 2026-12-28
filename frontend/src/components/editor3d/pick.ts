@@ -44,18 +44,20 @@ export function wallFace(floor: Pick<Floor, "rooms">, at: Vec2, out: Vec2): Pick
     }
     return best as (Pick<WallHit, "roomId" | "edge" | "offset"> & { d: number }) | null;
   };
-  const step: Vec2 = [at[0] + n[0] * 0.3, at[1] + n[1] * 0.3];
-  const room = floor.rooms.find((r) => r.points.length >= 3 && inside(step, r.points));
-  const hit = near(room?.id) ?? near();
+  const hit = near(roomBefore(floor, at, n)) ?? near();
   return hit && { roomId: hit.roomId, edge: hit.edge, offset: hit.offset };
 }
+
+/** The room just off a wall's face, `n` the way to look (a unit vector). */
+const roomBefore = (floor: Pick<Floor, "rooms">, at: Vec2, n: Vec2) => floor.rooms.find((r) => r.points.length >= 3 && inside([at[0] + n[0] * 0.3, at[1] + n[1] * 0.3], r.points))?.id;
 
 /** The first triangle a ray meets that is really there: the part of a wall above the cut is folded away in the shader only. */
 function standing(v: HouseViewer, fv: FloorDrawn, ray: Raycaster, meshes: Mesh[], glassToo: boolean) {
   for (const hit of ray.intersectObjects(meshes.filter((m) => m.visible), false)) {
     if (hit.faceIndex == null || !hit.face) continue;
     const fold = (hit.object as Mesh).geometry.getAttribute("fold")?.getX(hit.face.a) ?? 32;
-    if (v.wallMode === "cut" && Math.floor(fold / 16) === 0) continue;
+    // (the upper part of a wall, of an item, and of what hangs on a wall: geo.ts)
+    if (v.wallMode === "cut" && [0, 4, 7].includes(Math.floor(fold / 16))) continue;
     if (!glassToo && Math.floor(fold / 16) < 2 && (fv.mask.glass.value & (1 << fold % 16)) !== 0) continue;
     return hit;
   }
@@ -67,11 +69,21 @@ const holds = (list: Tris[], tri: number) => list.find((r) => tri >= r.start && 
 export function hitAt(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number): Hit | null {
   const base = fv.group.position.y;
   const ray = v.rayAt(x, y);
-  const item = v.furnitureAt(x, y);
+  const first = v.itemAt(x, y);
+  const item = first?.id != null ? first : null;
   const open = standing(v, fv, ray, [fv.framesMesh, fv.glassMesh, fv.blindsMesh], true);
   const openId = open && holds(open.object === fv.framesMesh ? fv.frameTris : open.object === fv.glassMesh ? fv.glassTris : fv.blindTris, open.faceIndex!);
-  if (item && item.fv === fv && (!openId || item.d <= open!.distance)) return { kind: "furniture", id: item.id, y: item.y - base };
-  if (openId && plan.openings.some((o) => o.id === openId)) return { kind: "opening", id: openId, y: open!.point.y - base };
+  if (item && item.fv === fv && (!openId || item.d <= open!.distance)) return { kind: "furniture", id: item.id!, y: item.y - base };
+  // a solid wall before all of it: the press is the wall's, so the room's on this side of it, else the one behind it
+  const wall = first?.fv === fv ? first.wall : undefined;
+  const walled = !!wall && (!openId || first!.d < open!.distance);
+  if (walled && !wall.lamp) {
+    const { x: dx, z: dz } = ray.ray.direction;
+    const l = Math.hypot(dx, dz) || 1;
+    const id = roomBefore(plan, wall.at, [-dx / l, -dz / l]) ?? wallFace(plan, wall.at, wall.out)?.roomId ?? roomBefore(plan, wall.at, [dx / l, dz / l]);
+    return id ? { kind: "room", id, y: 0 } : null;
+  }
+  if (openId && !walled && plan.openings.some((o) => o.id === openId)) return { kind: "opening", id: openId, y: open!.point.y - base };
   const other = v.pick(x, y);
   if (other && "entity" in other) return plan.placements.some((p) => p.entity_id === other.entity) ? { kind: "device", id: other.entity, y: 0 } : null;
   return other?.roomId ? { kind: "room", id: other.roomId, y: 0 } : null;

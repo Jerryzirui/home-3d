@@ -2,6 +2,15 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.4.2 (28 December 2026)
+
+The plan format is still 10. Your plan opens as it is.
+
+- **No extra lamp for a hidden light (#921):** a light that you placed on its own, with its icon set to "Hide", still drew a ceiling lamp beside the real ones. It now draws no lamp and no glow in the air. It still lights the room, and it stays in the lists.
+- **Windows have the room's colour inside (#921):** with a brick or coloured outside, the sides, the top and the sill of windows and passages were in that colour in the room too. They now have the room's wall colour up to the frame, and the outside's colour beyond it.
+- **A click stops at a wall (#921):** in the 3D editor a click went through a solid wall and took the item behind it. It now selects the room. Walls that you see through still let the click pass, and pictures on a wall are selected as before.
+- **Only what you see can be selected (#921):** in "Cut", an item on the part of a wall that is cut away was not drawn, but a click could still select, move or delete it.
+
 ## Home 3D 2.4.1 (28 December 2026)
 
 The plan format is still 10. Your plan opens as it is.

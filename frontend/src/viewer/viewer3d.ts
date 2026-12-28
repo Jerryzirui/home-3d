@@ -65,7 +65,8 @@ import type { Building, Floor, Furniture, Room, StartView, Vec2 } from "../model
 import type { HeatField } from "../heat-field.ts";
 import type { FloorHeatState } from "../room-effects.ts";
 import type { FloorWarmth } from "./floor-warmth.ts";
-import { lampWall } from "./hangs.ts";
+import { lampWall, bodiless } from "./hangs.ts";
+import { itemHit, type ItemHit } from "./item-hit.ts";
 import { fadeUnlit, UP_THERE, LINEN_SHADE, litShade, PLAIN_SHADE, recolorLamps, SHADE_SENTINEL, shadeFactors, unlitOwn, unlitShade } from "./lamp-colors.ts";
 import type { QuietEl, QuietLayer } from "./quiet-pins.ts";
 import { SpotMark, type SpotThing } from "./spot-mark.ts";
@@ -5567,7 +5568,7 @@ export class FloorplanViewer {
       const k = left > FLASH_MS ? 0.5 + 0.5 * Math.sin(left / 140) : left / FLASH_MS;
       return Math.round(k * 10) / 10;
     };
-    const lamps = this.devices.filter((d) => d.floorId === fv.floor.id && (d.lamp || d.model));
+    const lamps = this.devices.filter((d) => d.floorId === fv.floor.id && (d.lamp || d.model) && !bodiless(d));
     const shapeSig =
       paletteKey() +
       this.wallMode +
@@ -5860,7 +5861,7 @@ export class FloorplanViewer {
       // cameras draw no field of view: they turn red while they see motion (buildLamps)
       if (d.model) continue;
       const glow = this.glowOf(d);
-      if (d.floorId !== fv.floor.id || !d.lamp || !glow) continue;
+      if (d.floorId !== fv.floor.id || !d.lamp || !glow || bodiless(d)) continue;
       if (HANGING.has(d.lamp) && this.wallMode === "cut" && (d.top ?? H) > Math.min(fv.floor.cut_height, H)) continue;
       const Ht = d.top ?? H;
       const [w, dd, h] = d.size ?? LAMP_SIZE[d.lamp];
@@ -6887,35 +6888,34 @@ export class FloorplanViewer {
     this.options.onRoomTap?.(room!.floorId, room!.roomId);
   }
 
-  /** Furniture item (or lamp) under a screen point, with the floor it is on. */
-  private furnitureAt(x: number, y: number): { fv: FloorView; id: string; y: number; d: number } | null {
+  /** Furniture item (or lamp) under a screen point, with the floor it is on; none behind a solid wall. */
+  private furnitureAt(x: number, y: number): (ItemHit<FloorView> & { id: string }) | null {
+    const hit = this.itemAt(x, y);
+    return hit?.id != null ? (hit as ItemHit<FloorView> & { id: string }) : null;
+  }
+
+  /** The same, and the solid wall that is before everything else there (id null; item-hit.ts, #921). */
+  private itemAt(x: number, y: number): ItemHit<FloorView> | null {
     const ray = this.rayAt(x, y);
     const floors = this.activeFloors();
     // a TV's screen and its picture, a smart fridge's doors are meshes of their own: they belong to the item too
     const extra = (f: FloorView) => [f.screenMesh, f.ringMesh, f.fridgeMesh, ...[...f.screenPics.values()].map((p) => p.mesh)];
     const meshes = [...floors.flatMap((f) => [f.lampMesh, f.wallMesh, ...rackGearShown(f), ...extra(f)].filter((m) => m.visible)), ...(this.models.layer?.pickables() ?? [])];
-    for (const hit of ray.intersectObjects(meshes, false)) {
-      const own = hit.object.userData.modelItem as string | undefined;
-      if (own) {
-        // an item drawn from an own model (#633)
-        const at = this.floorMap.get(hit.object.userData.floorId as string);
-        if (at) return { fv: at, id: own, y: hit.point.y, d: hit.distance };
-        continue;
-      }
-      if (hit.faceIndex == null) continue;
-      const fv = floors.find((f) => f.group === hit.object.parent || extra(f).includes(hit.object as Mesh))!;
-      if (!fv) continue;
-      if (hit.object.userData.rackId) return { fv, id: hit.object.userData.rackId as string, y: hit.point.y, d: hit.distance };
-      if (hit.object !== fv.lampMesh && hit.object !== fv.wallMesh) {
-        const id = this.furnitureNear(fv, hit.object as Mesh, hit.point.x, hit.point.y - fv.group.position.y, hit.point.z);
-        if (id) return { fv, id, y: hit.point.y, d: hit.distance };
-        continue;
-      }
-      const list = hit.object === fv.lampMesh ? fv.lampFurnTris : fv.geo.furnitureTris;
-      const id = list.find((r) => hit.faceIndex! >= r.start && hit.faceIndex! < r.end)?.id;
-      if (id) return { fv, id, y: hit.point.y, d: hit.distance };
-    }
-    return null;
+    return itemHit(
+      ray.intersectObjects(meshes, false),
+      // (an item drawn from an own model, #633, says its floor itself)
+      (hit) => {
+        const o = hit.object as Mesh;
+        return o.userData.modelItem ? this.floorMap.get(o.userData.floorId as string) : floors.find((f) => f.group === o.parent || extra(f).includes(o));
+      },
+      (hit, fv) => {
+        const o = hit.object as Mesh;
+        const own = (o.userData.modelItem ?? o.userData.rackId) as string | undefined;
+        if (own) return own;
+        if (o === fv.lampMesh || o === fv.wallMesh) return undefined;
+        return this.furnitureNear(fv, o, hit.point.x, hit.point.y - fv.group.position.y, hit.point.z);
+      },
+    );
   }
 
   /** Whose a point of the lit screens, rings or moving parts is, at its height above the floor (item-near.ts). */
@@ -7573,7 +7573,7 @@ export class FloorplanViewer {
   private syncFans(devices: DeviceMarker[]): void {
     const seen = new Set<string>();
     for (const d of devices) {
-      if (d.lamp !== "fan") continue;
+      if (d.lamp !== "fan" || bodiless(d)) continue;
       const key = d.furnitureId ?? d.id;
       seen.add(key);
       const [w, , h] = d.size ?? LAMP_SIZE.fan;

@@ -73,6 +73,12 @@ export function wallBehind(walls: readonly Wall[], normals: readonly (Vec2 | nul
   return best;
 }
 
+/**
+ * A light placed on its own whose icon is hidden for good (#921): a group over lamps that are drawn themselves, mostly. It
+ * draws no lamp and no glow in the air; it lights its room and stays in the lists. A lamp that is furniture stays.
+ */
+export const bodiless = (d: { lamp?: unknown; show?: string; furnitureId?: string }): boolean => !!d.lamp && d.show === "never" && !d.furnitureId;
+
 /** Whether a device is so small that nobody misses it while its wall is away. */
 export const isSmall = (f: { w: number; h: number }): boolean => Math.max(f.w, f.h) <= SMALL_SIDE && f.w * f.h <= SMALL_FACE;
 

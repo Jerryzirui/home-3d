@@ -24,7 +24,7 @@ import { pushOutdoor } from "./outdoor.ts";
 import { pushModules } from "./roof.ts";
 import type { RoofFace } from "../solar.ts";
 import { hangsOf } from "./hangs.ts";
-import { cutAbove, cutLinesAbove, FURN_OFFSET, ON_WALL, ON_WALL_UP, OUTSIDE, ALWAYS, CAP_OFFSET, CUT_OFFSET, EDGE_BASE, EDGE_CUT, EDGE_SOFT, EDGE_TOP, GeoBuffer, LineBuffer, type GeoSlice, type LineSlice, LOWER_OFFSET, pushPrism, triangulate, UPSTAIRS_OFFSET } from "./geo.ts";
+import { cutAbove, cutLinesAbove, FURN_OFFSET, ON_WALL, ON_WALL_UP, OUTSIDE, ALWAYS, CAP_OFFSET, CUT_OFFSET, EDGE_BASE, EDGE_CUT, EDGE_SOFT, EDGE_TOP, type FlatPart, GeoBuffer, LineBuffer, type GeoSlice, type LineSlice, LOWER_OFFSET, pushPrism, triangulate, UPSTAIRS_OFFSET } from "./geo.ts";
 import { runAll } from "./slices.ts";
 import type { StoredFloor } from "./piece-store.ts";
 import { cutTopColor, facadeColor, FLOOR_MARK, hexColor, naturalPalette, palette, paletteKey, signColor, WALL_TINT, wallTinting } from "./palette.ts";
@@ -564,6 +564,35 @@ export function* floorGeometrySteps(
     // a wall drawn on its own may have a colour of its own, on both sides (#460)
     const ownColour = wall.free && floorSide ? hexColor(floor.walls?.find((w) => w.id === wall.free)?.color) : null;
     const sideColor = ownColour !== null ? () => ownColour : floorSide;
+    // The inside of an opening (#921): its frame stands in the middle of the wall, and each half goes with the wall's face
+    // on that side: the room's colour up to the frame, the facade's beyond it.
+    const nLeft: Vec2 = [-ax[1], ax[0]];
+    const middle = (wall.left - wall.right) / 2;
+    const across = (p: Vec2) => (p[0] - wall.a[0]) * nLeft[0] + (p[1] - wall.a[1]) * nLeft[1] - middle;
+    const insides = new Map<Span, { left: number | null; right: number | null }>();
+    const insideAt = (t: number) => {
+      const sp = sideColor && list.find((o) => t > o.s0 - 1e-4 && t < o.s1 + 1e-4);
+      if (!sp) return null;
+      let c = insides.get(sp);
+      if (!c) {
+        const s = (sp.s0 + sp.s1) / 2;
+        const face = (off: number, k: number) => {
+          const p: Vec2 = [wall.a[0] + ax[0] * s + nLeft[0] * off, wall.a[1] + ax[1] * s + nLeft[1] * off];
+          return sideColor(p, p, nLeft[0] * k, nLeft[1] * k);
+        };
+        insides.set(sp, (c = { left: face(wall.left, 1), right: face(-wall.right, -1) }));
+      }
+      return c;
+    };
+    /** The two halves of a sill or of an opening's head; null: in the wall's plain colours. */
+    const halves = (poly: Vec2[], t: number): FlatPart[] | null => {
+      const c = insideAt(t);
+      if (!c) return null;
+      return [
+        { poly: clipAlong(poly, wall.a, nLeft, middle, Infinity), color: c.left },
+        { poly: clipAlong(poly, wall.a, nLeft, -Infinity, middle), color: c.right },
+      ].filter((h) => h.poly.length >= 3);
+    };
     const H = wallHeight(wall, floor.height);
     // under a dormer it may rise above its own height (#480)
     const reach = reachOf(wall, H);
@@ -695,6 +724,19 @@ export function* floorGeometrySteps(
       const open0 = prev && prev.ranges !== piece.ranges && Math.abs(prev.t1 - piece.t0) < 1e-6 ? wallGaps(prev.ranges, piece.t0) : null;
       const open1 = next && next.ranges !== piece.ranges && Math.abs(next.t0 - piece.t1) < 1e-6 ? wallGaps(next.ranges, piece.t1) : null;
       const sideBands = open0 || open1 ? (p: Vec2, q: Vec2) => (open0 && on(p, piece.t0) && on(q, piece.t0) ? open0 : open1 && on(p, piece.t1) && on(q, piece.t1) ? open1 : null) : undefined;
+      const sideParts = (p: Vec2, q: Vec2) => {
+        const t = [piece.t0, piece.t1].find((e) => on(p, e) && on(q, e));
+        const c = t === undefined ? null : insideAt(t);
+        if (!c) return null;
+        const [d0, d1] = [across(p), across(q)];
+        if (d0 * d1 >= 0) return [{ to: q, color: d0 + d1 > 0 ? c.left : c.right }];
+        const k = d0 / (d0 - d1);
+        return [
+          { to: [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k] as Vec2, color: d0 > 0 ? c.left : c.right },
+          { to: q, color: d0 > 0 ? c.right : c.left },
+        ];
+      };
+      const inHole = halves(poly, (piece.t0 + piece.t1) / 2);
       // the roof over this step: the lowest point of its footprint decides what is left of each range
       const roofTop = underRoof ? Math.min(...poly.map(([x, z]) => topAt(x, z, H, wall))) : H;
       for (const [y0, y1raw, head] of piece.ranges) {
@@ -705,7 +747,7 @@ export function* floorGeometrySteps(
           const below = Math.min(...poly.map(([x, z]) => bottomY(x, z))) < cut - 1e-6;
           const tops = poly.map(([x, z]) => topY(x, z));
           const stands = Math.max(...tops) > cut + 1e-6 && Math.min(...tops) > cut - 1e-3;
-          const look = { sideColor, aoFrom: 0, skipSide, sideBands };
+          const look = { sideColor, sideParts, bottomParts: inHole, aoFrom: 0, skipSide, sideBands };
           if (below) pushPrism(wallBuf, poly, y0, (x, z) => Math.min(cut, topY(x, z)), NEON.wall, NEON.wallTop, { ...look, bottom: true, bottomY, fold: LOWER_OFFSET + b, topFold: (stands ? CAP_OFFSET : LOWER_OFFSET) + b });
           if (stands) pushPrism(wallBuf, poly, below ? cut : y0, topY, NEON.wall, NEON.wallTop, { ...look, fold: b, ...(below ? {} : { bottom: true, bottomY }) });
           continue;
@@ -715,13 +757,15 @@ export function* floorGeometrySteps(
         const lintel = y0 > 0.01;
         const sloped = underRoof && y1raw > roofTop;
         const topOf = (x: number, z: number) => Math.min(y1raw, topAt(x, z, H, wall));
+        // it ends under an opening (not at a doorway's floor): its top is that one's sill
+        const sill = y1raw > 0.01 && y1raw < reach - 1e-4 ? inHole : null;
         if (y0 < cut - 1e-6) {
           // the top face at the cut height is only seen while the wall is cut
           const topFold = y1 > cut + 1e-6 ? CAP_OFFSET + b : LOWER_OFFSET + b;
           const capped = sloped && roofTop < cut ? (x: number, z: number) => Math.min(cut, topOf(x, z)) : Math.min(y1, cut);
-          pushPrism(wallBuf, poly, y0, capped, NEON.wall, NEON.wallTop, { sideColor, aoFrom: 0, bottom: lintel, fold: LOWER_OFFSET + b, topFold, skipSide, sideBands });
+          pushPrism(wallBuf, poly, y0, capped, NEON.wall, NEON.wallTop, { sideColor, sideParts, topParts: y1 > cut + 1e-6 ? null : sill, bottomParts: inHole, aoFrom: 0, bottom: lintel, fold: LOWER_OFFSET + b, topFold, skipSide, sideBands });
         }
-        if (y1 > cut + 1e-6 && roofTop > cut - 1e-4) pushPrism(wallBuf, poly, Math.max(y0, cut), sloped ? (x: number, z: number) => Math.max(cut, topOf(x, z)) : y1, NEON.wall, NEON.wallTop, { sideColor, aoFrom: 0, fold: b, bottom: lintel && y0 >= cut, skipSide, sideBands });
+        if (y1 > cut + 1e-6 && roofTop > cut - 1e-4) pushPrism(wallBuf, poly, Math.max(y0, cut), sloped ? (x: number, z: number) => Math.max(cut, topOf(x, z)) : y1, NEON.wall, NEON.wallTop, { sideColor, sideParts, topParts: sill, bottomParts: inHole, aoFrom: 0, fold: b, bottom: lintel && y0 >= cut, skipSide, sideBands });
       }
     }
     yield;

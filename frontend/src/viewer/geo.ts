@@ -611,6 +611,15 @@ export function pushLyingCyl(buf: GeoBuffer, at: (along: number, across: number)
   }
 }
 
+/** A part of a level face with a colour of its own. */
+export interface FlatPart {
+  poly: Vec2[];
+  color: number | null;
+}
+
+/** A colour with the wall colours' mark (palette.ts WALL_TINT). */
+const marked = (c: Color): Color => c.setRGB(c.r + WALL_TINT, c.g + WALL_TINT, c.b + WALL_TINT);
+
 export function pushPrism(
   buf: GeoBuffer,
   poly: Vec2[],
@@ -635,6 +644,11 @@ export function pushPrism(
     bottomY?: (x: number, z: number) => number;
     /** An own colour for one side (a wall colour, #437): given the side's corners and its outward unit normal in the plan. */
     sideColor?: (a: Vec2, b: Vec2, nx: number, nz: number) => number | null;
+    /** A side in several colours along its way, each up to `to` (the inside of an opening, #921); null: one colour. */
+    sideParts?: (a: Vec2, b: Vec2) => { to: Vec2; color: number | null }[] | null;
+    /** The top or the bottom in parts with a colour each (null: the plain one): the sill and the head of an opening. */
+    topParts?: FlatPart[] | null;
+    bottomParts?: FlatPart[] | null;
   } = {},
 ): void {
   // a top that follows a height function (a wall ending under a roof slope): planar for a wall piece
@@ -649,7 +663,19 @@ export function pushPrism(
   const holes = (opts.holes ?? []).map((h) => (ringArea(h) > 0 ? [...h].reverse() : h));
   const all = holes.length ? [...poly, ...holes.flat()] : poly;
   const tris = opts.topFace === false && !opts.bottom ? [] : triangulate(poly, holes);
-  if (opts.topFace !== false) {
+  const flat = (parts: FlatPart[], y: (p: Vec2) => number, up: boolean, light: number, plain: Color) => {
+    for (const part of parts) {
+      const col = part.color === null ? plain : marked(shade(part.color, light));
+      for (const [i, j, l] of triangulate(part.poly, [])) {
+        const [a, b, c] = up ? [part.poly[i], part.poly[l], part.poly[j]] : [part.poly[i], part.poly[j], part.poly[l]];
+        buf.tri([a[0], y(a), a[1]], [b[0], y(b), b[1]], [c[0], y(c), c[1]], col, col, col, undefined, up ? (opts.topFold ?? fold) : fold);
+      }
+    }
+  };
+  if (opts.topFace !== false && opts.topParts) {
+    buf.paint(top, side);
+    flat(opts.topParts, topY, true, 1, new Color(top));
+  } else if (opts.topFace !== false) {
     buf.paint(top, side);
     const topC = new Color(top);
     for (const [i, j, l] of tris) {
@@ -663,7 +689,8 @@ export function pushPrism(
   buf.paint(side);
   if (opts.bottom) {
     const botC = shade(side, 0.55);
-    for (const [i, j, l] of tris) {
+    if (opts.bottomParts) flat(opts.bottomParts, botY, false, 0.55, botC);
+    else for (const [i, j, l] of tris) {
       const a = all[i];
       const b = all[j];
       const c = all[l];
@@ -674,36 +701,37 @@ export function pushPrism(
     // the outward side of a counter-clockwise ring (x, z) lies at (dz, -dx); a clockwise one (a hole) the other way
     const ccw = !opts.sideColor || ringArea(ring) > 0;
     for (let i = 0; i < ring.length; i++) {
-      const a = ring[i];
-      const b = ring[(i + 1) % ring.length];
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
+      const from = ring[i];
+      const end = ring[(i + 1) % ring.length];
+      const dx = end[0] - from[0];
+      const dz = end[1] - from[1];
       const l = Math.hypot(dx, dz);
-      if (l < 1e-6 || opts.skipSide?.(a, b)) continue;
+      if (l < 1e-6 || opts.skipSide?.(from, end)) continue;
       const dir = sideLight(dz / l, -dx / l);
-      const ya = topY(a);
-      const yb = topY(b);
-      const own = opts.sideColor ? opts.sideColor(a, b, (ccw ? dz : -dz) / l, (ccw ? -dx : dx) / l) : null;
-      const col = own ?? side;
-      const face = (u: number, va: number, vb: number, w = u) => {
-        const lo = shade(col, k(u) * dir);
-        const loB = w === u ? lo : shade(col, k(w) * dir);
-        const hiA = shade(col, k(va) * dir);
-        const hiB = shade(col, k(vb) * dir);
-        if (own !== null) for (const c of w === u ? [lo, hiA, hiB] : [lo, loB, hiA, hiB]) c.setRGB(c.r + WALL_TINT, c.g + WALL_TINT, c.b + WALL_TINT);
-        buf.tri([a[0], u, a[1]], [a[0], va, a[1]], [b[0], vb, b[1]], lo, hiA, hiB, undefined, fold);
-        buf.tri([a[0], u, a[1]], [b[0], vb, b[1]], [b[0], w, b[1]], lo, hiB, loB, undefined, fold);
-      };
-      const bands = opts.sideBands?.(a, b);
-      if (!bands) {
-        face(botY(a), ya, yb, botY(b));
-        continue;
-      }
-      for (const [u0, v] of bands) {
-        const u = Math.max(u0, low ? Math.min(botY(a), botY(b)) : y0);
-        const va = Math.max(u, Math.min(v, ya));
-        const vb = Math.max(u, Math.min(v, yb));
-        if (Math.max(va, vb) - u > 1e-4) face(u, va, vb);
+      const bands = opts.sideBands?.(from, end);
+      let a = from;
+      for (const { to: b, color: own } of opts.sideParts?.(from, end) ?? [{ to: end, color: opts.sideColor ? opts.sideColor(from, end, (ccw ? dz : -dz) / l, (ccw ? -dx : dx) / l) : null }]) {
+        const ya = topY(a);
+        const yb = topY(b);
+        const col = own ?? side;
+        const p = a;
+        const face = (u: number, va: number, vb: number, w = u) => {
+          const lo = shade(col, k(u) * dir);
+          const loB = w === u ? lo : shade(col, k(w) * dir);
+          const hiA = shade(col, k(va) * dir);
+          const hiB = shade(col, k(vb) * dir);
+          if (own !== null) for (const c of w === u ? [lo, hiA, hiB] : [lo, loB, hiA, hiB]) marked(c);
+          buf.tri([p[0], u, p[1]], [p[0], va, p[1]], [b[0], vb, b[1]], lo, hiA, hiB, undefined, fold);
+          buf.tri([p[0], u, p[1]], [b[0], vb, b[1]], [b[0], w, b[1]], lo, hiB, loB, undefined, fold);
+        };
+        if (!bands) face(botY(a), ya, yb, botY(b));
+        else for (const [u0, v] of bands) {
+          const u = Math.max(u0, low ? Math.min(botY(a), botY(b)) : y0);
+          const va = Math.max(u, Math.min(v, ya));
+          const vb = Math.max(u, Math.min(v, yb));
+          if (Math.max(va, vb) - u > 1e-4) face(u, va, vb);
+        }
+        a = b;
       }
     }
   }

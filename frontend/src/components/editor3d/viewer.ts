@@ -4,6 +4,7 @@
 import type * as THREE from "three";
 import type { Floor } from "../../model.ts";
 import type { Carry, EditHook } from "../../viewer/edit-hook.ts";
+import type { ItemHit } from "../../viewer/item-hit.ts";
 
 export type HouseLib = Pick<typeof THREE, "Group" | "Mesh" | "MeshBasicMaterial" | "Color" | "BufferGeometry" | "Float32BufferAttribute" | "Vector3" | "DoubleSide">;
 
@@ -46,7 +47,7 @@ export interface FloorDrawn {
   frameTris: Tris[];
   glassTris: Tris[];
   blindTris: Tris[];
-  mask: { glass: { value: number } };
+  mask: { standing: { value: number }; glass: { value: number } };
   roomPins: { pin: HTMLElement; cx: number; cz: number }[];
 }
 
@@ -78,7 +79,8 @@ export interface HouseViewer {
   getView(): HouseView;
   flyTo(view: HouseView, ms?: number): void;
   rayAt(x: number, y: number): THREE.Raycaster;
-  furnitureAt(x: number, y: number): { fv: FloorDrawn; id: string; y: number; d: number } | null;
+  /** The nearest item; or, id null, the solid wall before it (viewer/item-hit.ts). */
+  itemAt(x: number, y: number): ItemHit<FloorDrawn> | null;
   /** Whose a point of the lit screens (or of another mesh of a floor) is; `y` above the floor. */
   furnitureNear(fv: FloorDrawn, mesh: THREE.Mesh, x: number, y: number, z: number): string | null;
   pick(x: number, y: number): { entity: string } | { floorId: string; roomId: string | null } | null;

@@ -171,3 +171,38 @@ test("heatmap, selection and motion on a floor with a colour of its own (#644)",
   assert.equal(markOf(roomTopColor(own(true), { glow: true }).r), FLOOR_MARK.planks);
   assert.equal(markOf(roomTopColor(plain).r), 0);
 });
+
+test("the inside of an opening has the room's colour up to the frame and the facade's beyond it (#921)", () => {
+  setWallTints(true, "#3b6ea5");
+  const opening = (id: string, sill: number, height: number, edge = 0) => ({ id, type: "window", room_id: "a", edge, offset: 2, width: 1, height, sill, hinge: "left", swing: "in" }) as unknown as Floor["openings"][number];
+  for (const [sill, height] of [[0.9, 1.2], [1.5, 0.6], [0.3, 0.6]]) for (const more of [{ wall_color: "#c0392b" }, { wall_color: "#c0392b", facades: ["brick", null, null, null] }]) {
+    const g = build({ ...floorOf([room("a", 0, 4, more)]), openings: [opening("w", sill, height)] });
+    const p = g.getAttribute("position");
+    const c = g.getAttribute("color");
+    // the wall runs along z = 0: its inner face there, its outer one at z = -0.24, the frame at -0.12
+    const seen = { side: [0, 0], sill: [0, 0], head: [0, 0] };
+    for (let t = 0; t < p.count; t += 3) {
+      const v = [t, t + 1, t + 2];
+      const all = (f: (i: number) => boolean) => v.every(f);
+      if (!all((i) => p.getZ(i) < 1e-6 && p.getZ(i) > -0.2401 && p.getX(i) > 1.49 && p.getX(i) < 2.51 && p.getY(i) > sill - 1e-4 && p.getY(i) < sill + height + 1e-4)) continue;
+      const kind = all((i) => Math.abs(p.getY(i) - sill) < 1e-4) ? "sill" : all((i) => Math.abs(p.getY(i) - sill - height) < 1e-4) ? "head" : all((i) => Math.abs(p.getX(i) - p.getX(t)) < 1e-6) ? "side" : null;
+      if (!kind) continue;
+      const z = v.reduce((s, i) => s + p.getZ(i), 0) / 3;
+      const rgb = [0, 0, c.getX(t) - WALL_TINT, c.getY(t) - WALL_TINT, c.getZ(t) - WALL_TINT];
+      const inner = z > -0.12;
+      assert.ok(all((i) => (inner ? p.getZ(i) > -0.1201 : p.getZ(i) < -0.1199)), "no face runs on past the frame");
+      const ofRoom = Math.abs(rgb[2] / rgb[4] - new Color(0xc0392b).r / new Color(0xc0392b).b) < 0.05;
+      assert.equal(ofRoom, inner, `${kind} at ${z}`);
+      seen[kind][inner ? 0 : 1]++;
+    }
+    for (const [k, n] of Object.entries(seen)) assert.ok(n[0] > 0 && n[1] > 0, `${k} of ${sill}: ${n}`);
+  }
+});
+
+test("a passage between two rooms: each half of its inside goes with its own room (#921)", () => {
+  setWallTints(true, "#d9a066");
+  const passage = { id: "p", type: "door", style: "passage", room_id: "a", edge: 1, offset: 2, width: 1, height: 2, sill: 0, hinge: "left", swing: "in" } as unknown as Floor["openings"][number];
+  const v = tinted(build({ ...floorOf([room("a", 0, 4, { wall_color: "#c0392b" }), room("b", 4, 8, { wall_color: "#3b6ea5" })]), openings: [passage] })).filter((q) => q[1] > 1.49 && q[1] < 2.51 && q[0] > 3.93 && q[0] < 4.07);
+  assert.ok(v.length > 0 && v.every((q) => red(q) || blue(q)), "no facade colour in the house");
+  assert.ok(v.filter((q) => q[0] < 3.99).every(red) && v.filter((q) => q[0] > 4.01).every(blue));
+});
