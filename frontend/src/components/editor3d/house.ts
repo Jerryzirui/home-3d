@@ -10,7 +10,7 @@ import { Lifts } from "./lifts.ts";
 import { Live } from "./live.ts";
 import { Marks } from "./marks.ts";
 import { clearTheta, SPOT_PHI } from "./look.ts";
-import { fingerHit, hitAt, wallAt } from "./pick.ts";
+import { badgeOver, fingerHit, hitAt, wallAt } from "./pick.ts";
 import { TOOLS } from "./tools.ts";
 import type { Drag, Hit, HouseTool, LiveStep, Point, WallHit } from "./types.ts";
 import type { FloorDrawn, HouseLib, HouseViewer } from "./viewer.ts";
@@ -248,6 +248,7 @@ export class House implements EditHook {
   grab(x: number, y: number, type: string, device: string | null): boolean | undefined {
     this.pressedAt = performance.now();
     this.pin = device;
+    this.before = this.ed._openingId;
     this.finger = type === "touch";
     this.name = this.nextName;
     this.nextName = null;
@@ -306,14 +307,28 @@ export class House implements EditHook {
     const p = this.point(x, y, "", false);
     const [pin, name] = [this.pin, this.name];
     const [fv, plan] = [this.floorDrawn, this.plan];
-    if (pin) p.hit = () => ({ kind: "device", id: pin, y: 0 });
+    if (pin) p.hit = once(() => badgeOver(pin, this.finger && fv && plan ? hitAt(this.viewer, fv, plan, x, y) : null, this.before));
     else if (name) p.hit = () => ({ kind: "room", id: name, y: 0 });
     else if (this.finger && fv && plan) p.hit = once(() => fingerHit(this.viewer, fv, plan, x, y, this.ed._openingId));
     this.tools.some((t) => t.tap?.(this, p));
     return true;
   }
+
+  /** A click on a device's badge, after its tap. True: a finger meant the door that the badge covers; it is chosen now (#929). */
+  badge(device: string, x: number, y: number, type: string): boolean {
+    const [fv, plan] = [this.floorDrawn, this.plan];
+    if (type !== "touch" || this.ed.houseTool || this.ed._placing || !this.ed.isEditor || !fv || !plan) return false;
+    // (a locked device's badge had no tap before its click)
+    const hit = badgeOver(device, hitAt(this.viewer, fv, plan, x, y), this.pin === device && this.pressed ? this.before : this.ed._openingId);
+    if (hit.kind !== "opening") return false;
+    this.ed.selectFrom3d("opening", hit.id);
+    return true;
+  }
+
   /** The last press was a finger's: it covers more than one point (pick.ts fingerHit). */
   private finger = false;
+  /** The door or window that was chosen when the last press went down. */
+  private before: string | null = null;
   /** The device whose pin the last press went down on. */
   private pin: string | null = null;
 

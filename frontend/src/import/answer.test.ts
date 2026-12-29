@@ -52,9 +52,10 @@ test("what is wrong is said: nothing pasted, no plan, cut off, broken, far too l
 });
 
 test("a hostile text takes no long time", () => {
-  const start = performance.now();
+  const start = process.cpuUsage();
   fails("{".repeat(MAX_PASTE));
   fails('{"floors":['.repeat(150_000));
   fails('{"a":1}'.repeat(250_000));
-  assert.ok(performance.now() - start < 4000, `${performance.now() - start} ms`);
+  const used = process.cpuUsage(start), ms = (used.user + used.system) / 1000; // not the clock: a busy machine is no fault
+  assert.ok(ms < 4000, `${ms} ms`);
 });

@@ -131,6 +131,14 @@ export function fingerHit(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number
   return id && id !== chosen ? { kind: "opening", id, y: 0 } : mid;
 }
 
+/**
+ * What a finger's tap on a device's badge takes. On a phone the badge of a doorbell covers the door it hangs beside (#929):
+ * the door wins there, and a second tap on the same place takes the device. Pure.
+ */
+export function badgeOver(device: string, under: Pick<Hit, "kind" | "id"> | null, chosen: string | null): Hit {
+  return under?.kind === "opening" && under.id !== chosen ? { kind: "opening", id: under.id, y: 0 } : { kind: "device", id: device, y: 0 };
+}
+
 export function wallAt(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number): WallHit | null {
   const hit = standing(v, fv, v.rayAt(x, y), [fv.wallMesh], false);
   if (!hit || hit.faceIndex! >= (fv.geo.wallTris ?? 0)) return null;

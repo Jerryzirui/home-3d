@@ -9,7 +9,7 @@ import { placeBox } from "./labels.ts";
 import { shift } from "./lifts.ts";
 import { Live } from "./live.ts";
 import { markTriangles } from "./marks.ts";
-import { openingUnder, wallFace } from "./pick.ts";
+import { badgeOver, openingUnder, wallFace } from "./pick.ts";
 import { TOOLS } from "./tools.ts";
 import type { Hit, HouseTool } from "./types.ts";
 
@@ -213,4 +213,12 @@ test("a finger takes the door it lies on, not what is seen beside it through the
   assert.equal(over(5, { ...car, d: 8 }), null, "what stands before the door stays");
   assert.equal(over(5, null), null, "beside the house nothing is meant");
   assert.equal(over(-20), null, "the middle has it already");
+});
+
+test("a finger on a badge that covers a door takes the door, a second tap the device (#929)", () => {
+  const door = { kind: "opening", id: "front" } as const;
+  assert.equal(badgeOver("camera.porch", door, null).id, "front");
+  assert.equal(badgeOver("camera.porch", door, "front").id, "camera.porch");
+  assert.equal(badgeOver("camera.porch", { kind: "room", id: "hall" }, null).id, "camera.porch");
+  assert.equal(badgeOver("camera.porch", null, null).id, "camera.porch");
 });

@@ -4240,6 +4240,8 @@ export class FloorplanViewer {
     pin.addEventListener("click", (e) => {
       e.stopPropagation();
       if (this.furnish) {
+        const r = this.host.getBoundingClientRect();
+        if (this.editHook?.badge(entityId, e.clientX - r.left, e.clientY - r.top, (e as PointerEvent).pointerType)) return;
         this.selectDevice(entityId);
         this.options.onDeviceSelect?.(entityId);
         return;

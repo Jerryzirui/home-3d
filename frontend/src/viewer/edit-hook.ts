@@ -15,6 +15,8 @@ export interface EditHook {
   drop(): boolean;
   /** A second finger came down: the drag goes back and the fingers move the view. */
   yield(): boolean;
+  /** A click on a device's badge, at a point of the view: true when the editor took it for what lies under the badge. */
+  badge(device: string, x: number, y: number, type: string): boolean;
   tap(x: number, y: number): boolean;
   /** The arrow keys turn the view (nothing is chosen that they would move). */
   arrows(): boolean;

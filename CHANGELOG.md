@@ -2,6 +2,11 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.6.1 (29 December 2026)
+
+- **A tap on a door takes the door (#929):** in the 3D editor on a phone, the badge of a doorbell or camera can cover the door beside it. A tap there now chooses the door, and a second tap chooses the device.
+- **Exact hints (#929):** the hints for the colours of frames, doors and tiles say that the colour shows in every style. Dark styles show light colours a little softer.
+
 ## Home 3D 2.6.0 (28 December 2026)
 
 The plan format is still 10. Your plan opens as it is. If you gave tiles, stairs, doors, frames or lamp shades a colour, they now show in every style (see below).
