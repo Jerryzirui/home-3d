@@ -54,6 +54,9 @@ test("a tapped card for a wall hangs on a free wall that looks at who looks, nev
   assert.deepEqual(at([2, 2], [2, 9], [picture("tv", 2)])?.slice(0, 2), ["a", 0]);
   assert.ok(Math.abs(at([2, 2], [2, 9], [picture("tv", 2)])![2] as number - 2) >= 1);
   assert.notEqual(at([2, 2], [2, 9], [], [{ id: "w", room_id: "a", edge: 0, offset: 2.5, width: 4.6, type: "window", sill: 1, height: 1 }])![1], 0);
+  // the picture shows the right part of the wall: there, whole
+  const whole = hangInView(floor([picture("tv", 2)]), f, { wall_interior: 0.12, wall_exterior: 0.24 }, y, [2, 2], "a", [2, 9], (p) => (p.x - 0.5 > 1.4 ? 2 : p.x > 1.4 ? 1 : 0))!;
+  assert.deepEqual([whole.edge, whole.x], [0, 3.05]);
   // a lamp for outdoors goes on the outer face that is seen
   assert.deepEqual(at([2, 2], [2, 9], [], [], { type: "lamp_outdoor" }), ["a", 2, 2, 4.255]);
 });

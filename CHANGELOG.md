@@ -2,6 +2,16 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.7.2 (29 December 2026)
+
+The plan format is still 10. Your plan opens as it is.
+
+- **The list of floors:** the arrow above it works on the first tap. The list opens at once and its pictures follow, without holding the house still.
+- **An open room:** the list of floors is hidden while a room is open. **House** and the cross bring you back.
+- **Lights tile:** while its button says "Undo", the tile shows its name whole, in every language.
+- **Furniture library on a phone:** a thing you tap lands in the room you look at, also when you look straight at a wall. Garden things still go into the garden when you see it.
+- **New things in the picture:** a new thing that would stand half past the edge of the screen comes into the picture whole, and a picture you tap no longer goes on the wall behind you.
+
 ## Home 3D 2.7.1 (29 December 2026)
 
 The plan format is still 10. Your plan opens as it is.

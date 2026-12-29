@@ -411,6 +411,11 @@ export class Plan2dViewer implements ViewerSurface {
     setTimeout(() => this.draw(), 950);
   }
 
+  /** The plan's pictures need no shaders. */
+  warmThumbnails(): null {
+    return null;
+  }
+
   floorThumbnails(width = 200, height = 150): { floorId: string; url: string }[] {
     return this.building ? floorPictures(this.building, width, height) : [];
   }

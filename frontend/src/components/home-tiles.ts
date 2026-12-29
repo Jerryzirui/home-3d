@@ -288,7 +288,7 @@ export class Fp3dHomeTiles extends LitElement {
     const act = this.button(v);
     const again = this._armed === v.key ? this.t("home_again") : null;
     const body = faceBody(v, again);
-    return html`<div class=${faceClass(v, { place, picture, button: act !== nothing, again })} style=${this.row && place.full ? "grid-column: span 2" : nothing} data-tile=${v.key}>
+    return html`<div class=${faceClass(v, { place, picture, button: act !== nothing, label: this.undo.at === v.key ? this.t("undo") : null, again })} style=${this.row && place.full ? "grid-column: span 2" : nothing} data-tile=${v.key}>
       ${picture ? facePicture(picture, () => (this._dead = picture)) : nothing}
       ${v.open.what === "none"
         ? html`<div class="main" @pointerdown=${this.press(v.slot)} @contextmenu=${this.menu(v.slot)}>${body}</div>`

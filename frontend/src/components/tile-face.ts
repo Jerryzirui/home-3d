@@ -13,14 +13,18 @@ export interface FaceState {
   place?: { row: number; col: number; full: boolean };
   /** It shows a button. */
   button?: boolean;
+  /** What its button says now, when it is not its own word (Undo). */
+  label?: string | null;
   /** "Tap again": what it says until the second tap. */
   again?: string | null;
   picture?: string | null;
 }
 
 /** The classes of a tile. */
-export const faceClass = (v: TileView, s: FaceState): string =>
-  ["tile", v.lit && "lit", (v.pressed || v.here) && "is-on", v.warn && "warn", s.picture && "picture", s.button && "two", s.button && isCrowded(v.title, v.button?.label ?? "") && "crowd", v.says && "says", s.again && "armed", s.place?.full ? "full" : s.place && !s.place.col && "start", s.place?.row && "under"].filter(Boolean).join(" ");
+export const faceClass = (v: TileView, s: FaceState): string => {
+  const label = s.label ?? v.button?.label ?? "";
+  return ["tile", v.lit && "lit", (v.pressed || v.here) && "is-on", v.warn && "warn", s.picture && "picture", s.button && "two", s.button && isCrowded(v.title, label) && "crowd", s.button && longest(v.title) + label.length > 16 && "bare", v.says && "says", s.again && "armed", s.place?.full ? "full" : s.place && !s.place.col && "start", s.place?.row && "under"].filter(Boolean).join(" ");
+};
 
 /** What stands in a tile: the sign, its place, the main line and the small one. */
 export const faceBody = (v: TileView, again?: string | null) =>
@@ -30,13 +34,15 @@ export const faceBody = (v: TileView, again?: string | null) =>
 export const facePicture = (src: string, failed: () => void) =>
   html`<img src=${src} alt="" draggable="false" ?data-tall=${isTall(src)} @load=${(e: Event) => (e.currentTarget as HTMLElement).toggleAttribute("data-tall", noteShape(src, e.currentTarget as HTMLImageElement) < 1)} @error=${failed} />`;
 
+const longest = (title: string) => Math.max(...title.split(/[\s-]+/).map((w) => w.length));
+
 /**
  * A name beside its button is cut on a phone: a word of it is too long for the room the button's own word leaves, or it
  * needs a third line. Counted in letters, for the names of a home and for every language.
  */
-export const isCrowded = (title: string, button: string): boolean => Math.max(...title.split(/[\s-]+/).map((w) => w.length)) + button.length > 12 || title.length + 1.5 * button.length > 21;
+export const isCrowded = (title: string, button: string): boolean => longest(title) + button.length > 11 || title.length + 1.5 * button.length > 21;
 
-/** A narrow phone (#879): the sign stands in the first line of the name, and a line of its own may take two. Only numbers and class names of this file go in. */
+/** A narrow phone (#879): the sign stands in the first line of the name (a first word that is too long for the rest of it goes under the sign). Only numbers and class names of this file go in. */
 const narrow = (width: number, tile: string) => {
   const main = `${tile}.two:not(.says, .armed, .full) .main`;
   return unsafeCSS(`@media (max-width: ${width}px) {
@@ -53,11 +59,15 @@ const narrow = (width: number, tile: string) => {
     }
     ${main} > b {
       grid-area: 1 / 1;
-      text-indent: 25px;
       font-size: 0.9375rem;
       -webkit-line-clamp: 3;
       overflow-wrap: break-word;
       hyphens: auto;
+    }
+    ${main} > b::before {
+      content: "";
+      display: inline-block;
+      width: 25px;
     }
     ${tile}.two .act {
       padding-inline: 6px;
@@ -246,6 +256,7 @@ export const faceCss = css`
   }
   .act svg {
     display: none;
+    margin: auto;
   }
   .act:is(.on, .undo) {
     box-shadow: inset 0 0 0 1.5px var(--fp3d-accent);
@@ -318,7 +329,6 @@ export const faceCss = css`
     }
     .act svg {
       display: block;
-      margin: auto;
     }
     .act span {
       display: none;
@@ -345,6 +355,18 @@ export const faceCss = css`
   }
   ${narrow(374, ".tile")}
   ${narrow(430, ".crowd")}
+  /* two long words: the button shows its sign */
+  @media (max-width: 430px) {
+    .bare .act {
+      min-width: 48px;
+    }
+    .bare .act svg {
+      display: block;
+    }
+    .bare .act span {
+      display: none;
+    }
+  }
   .main small:has(> span:only-child) {
     height: auto;
   }

@@ -95,7 +95,7 @@ type Walls = { wall_interior: number; wall_exterior: number };
  * The nearest free place on a face to `near`, at least `by` metres from it: over no window and no other thing at the
  * height it hangs at. `y`: where a thing's foot is.
  */
-function freeOn(floor: Floor, f: Furniture, side: Side, near: number, walls: Walls, y: (f: Furniture) => number, by = 0): WallPose | null {
+function freeOn(floor: Floor, f: Furniture, side: Side, near: number, walls: Walls, y: (f: Furniture) => number, by = 0, ok: (p: WallPose) => boolean = () => true): WallPose | null {
   const [y0, y1] = [y(f), y(f) + f.h];
   const level = (a: number, b: number) => a < y1 - 0.02 && b > y0 + 0.02;
   const along = (x: number, z: number) => (x - side.a[0]) * side.u[0] + (z - side.a[1]) * side.u[1];
@@ -119,7 +119,10 @@ function freeOn(floor: Floor, f: Furniture, side: Side, near: number, walls: Wal
   for (; by <= side.len; by += 0.05)
     for (const s of [near + by, near - by]) {
       const [l, r] = [s - f.w / 2, s + f.w / 2];
-      if (l >= end && r <= side.len - end && !taken.some(([a, b]) => l < b + BESIDE - 1e-6 && r > a - BESIDE + 1e-6)) return poseOn(side, f, s);
+      if (l >= end && r <= side.len - end && !taken.some(([a, b]) => l < b + BESIDE - 1e-6 && r > a - BESIDE + 1e-6)) {
+        const pose = poseOn(side, f, s);
+        if (ok(pose)) return pose;
+      }
     }
   return null;
 }
@@ -148,18 +151,20 @@ export const OUTDOOR = /outdoor|garden|doorbell|charger|hanging_basket|hose|floo
 
 /**
  * Where a new thing for a wall hangs when nobody pointed at one: in the room at `at` (or nearest to it), on the free wall
- * that looks most at who looks from `eye`, near `at`. `seen`: a place is in the picture; those come first.
+ * that looks most at who looks from `eye`, near `at`. `seen`: how much of a place is in the picture (3: all, 0: it is behind the viewer); the most comes first.
  */
-export function hangInView(floor: Floor, f: Furniture, walls: Walls, y: (f: Furniture) => number, at: Vec2, room: string | null, eye: Vec2, seen: (p: WallPose) => boolean = () => true): WallPose | null {
+export function hangInView(floor: Floor, f: Furniture, walls: Walls, y: (f: Furniture) => number, at: Vec2, room: string | null, eye: Vec2, seen: (p: WallPose) => number = () => 3): WallPose | null {
   const all = sidesOf(floor, walls.wall_interior, walls.wall_exterior).filter((s) => !!s.out === OUTDOOR.test(f.type));
   const roomId = all.some((s) => s.roomId === room) ? room : nearestSide(all, at)?.side.roomId;
   let best: { pose: WallPose; v: number } | null = null;
   for (const side of all.filter((s) => s.roomId === roomId)) {
-    const pose = freeOn(floor, f, side, nearestSide([side], at)!.s, walls, y);
-    if (!pose) continue;
+    const { s } = nearestSide([side], at)!;
+    const much = [3, 2, 1, 0].find((n) => freeOn(floor, f, side, s, walls, y, 0, (p) => seen(p) >= n));
+    if (much === undefined) continue;
+    const pose = freeOn(floor, f, side, s, walls, y, 0, (p) => seen(p) >= much)!;
     const [dx, dz] = [eye[0] - pose.x, eye[1] - pose.z];
     const facing = (dx * side.n[0] + dz * side.n[1]) / (Math.hypot(dx, dz) || 1);
-    const v = facing + (facing > 0.1 ? 4 : 0) + (seen(pose) ? 2 : 0);
+    const v = facing + (facing > 0.1 ? 4 : 0) + much;
     if (!best || v > best.v) best = { pose, v };
   }
   return best?.pose ?? null;

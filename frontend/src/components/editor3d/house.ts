@@ -25,6 +25,8 @@ const SPOT_NEAR = 7;
 const ROOM_PHI = 0.85;
 const ROOM_NEAR = 4;
 
+/** So far from the edges of the picture a new thing stands (px). */
+const EDGE_PX = 16;
 /** A pointer that moves less than this (px) drags nothing, as in the plan. */
 const START_PX = 5;
 
@@ -128,24 +130,49 @@ export class House implements EditHook {
     return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
   }
 
+  /** A new thing that stands half past an edge of the picture comes in whole: the view moves just so far. */
+  bring(f: Furniture): void {
+    const [v, floor] = [this.viewer, this.plan];
+    const b = floor && this.boxOf(floor, f);
+    if (!b) return;
+    const by = (from: number, to: number, end: number) => (to - from > end - 2 * EDGE_PX ? 0 : from < EDGE_PX ? EDGE_PX - from : Math.min(0, end - EDGE_PX - to));
+    const [dx, dy] = [by(b.x0, b.x1, v.size.w), by(b.y0, b.y1, v.size.h)];
+    if (!dx && !dy) return;
+    const { matrixWorld: m, position: c, fov } = v.camera;
+    const e = m.elements;
+    const deep = (c.x - f.x) * e[8] + (c.y - this.floorDrawn!.group.position.y - mountBase(floor, f) - f.h / 2) * e[9] + (c.z - f.z) * e[10];
+    const px = (deep * 2 * Math.tan((fov * Math.PI) / 360)) / v.size.h;
+    const { goal } = v.controls;
+    const [x, y, z] = [0, 1, 2].map((i) => (e[4 + i] * dy - e[i] * dx) * px);
+    v.flyTo({ ...goal, target: new this.lib.Vector3(goal.target.x + x, goal.target.y + y, goal.target.z + z) }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 420);
+  }
+
   /**
    * The plan point the middle of the picture shows. Its floor may lie far behind a wall: it is in the first room the look
-   * goes into, as far as that room goes.
+   * goes into, as far as that room goes. Cut walls hide less, so what is for the garden may stand behind them; the rest
+   * stays in the last room before the garden (`inside`).
    */
-  middle(x: number, y: number): Vec2 | null {
+  middle(x: number, y: number, inside: boolean): Vec2 | null {
     const [end, plan] = [this.floorPoint(x, y), this.plan];
-    if (!end || !plan) return end;
-    const { origin: o } = this.viewer.rayAt(x, y).ray;
+    if (!plan) return end;
+    const { origin: o, direction: d } = this.viewer.rayAt(x, y).ray;
     const foot = this.floorDrawn!.group.position.y;
-    const top = this.ed._wall3d === "cut" ? plan.cut_height : plan.height;
-    const from = Math.max(0, 1 - top / Math.max(top, o.y - foot));
-    const steps = Math.ceil((Math.hypot(end[0] - o.x, end[1] - o.z) * (1 - from)) / 0.1);
-    let [room, last]: [string | null, Vec2] = [null, end];
+    // a level look meets no floor
+    if (!end) return this.along([o.x, o.y - foot, o.z], [o.x + d.x * 40, o.z + d.z * 40], Infinity);
+    const cut = this.ed._wall3d === "cut";
+    return this.along([o.x, o.y - foot, o.z], end, cut ? plan.cut_height : plan.height) ?? (cut && inside ? this.along([o.x, o.y - foot, o.z], end, plan.height, true) : null) ?? end;
+  }
+
+  /** Where a look from `o` to `end` on the floor leaves the first (or the last) room it goes through below `top`; null: it goes through none. */
+  private along(o: readonly [number, number, number], end: Vec2, top: number, lastRoom = false): Vec2 | null {
+    const from = o[1] > top ? 1 - top / o[1] : 0;
+    const steps = Math.ceil((Math.hypot(end[0] - o[0], end[1] - o[2]) * (1 - from)) / 0.1);
+    let [room, last]: [string | null, Vec2 | null] = [null, null];
     for (let i = 0; i <= steps; i++) {
       const t = from + ((1 - from) * i) / (steps || 1);
-      const p: Vec2 = [o.x + (end[0] - o.x) * t, o.z + (end[1] - o.z) * t];
+      const p: Vec2 = [o[0] + (end[0] - o[0]) * t, o[2] + (end[1] - o[2]) * t];
       const id = this.ed.roomAt(p);
-      if (room && id !== room) return last;
+      if (room && id !== room && !lastRoom) return last;
       if (id) [room, last] = [id, p];
     }
     return last;

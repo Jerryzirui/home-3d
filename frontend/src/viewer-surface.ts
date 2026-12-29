@@ -20,6 +20,7 @@ export type ViewerSurface = Pick<
   | "focus"
   | "flashDevices"
   | "floorThumbnails"
+  | "warmThumbnails"
   | "lookThrough"
   | "endLook"
   | "resetView"

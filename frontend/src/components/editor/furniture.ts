@@ -29,7 +29,7 @@ import { packsVersion as libPacksVersion } from "../../packs.ts";
 import { setCameraLook } from "../../camera-models.ts";
 import { linkCameraModel } from "../../furniture-links.ts";
 import { furnitureName } from "../../furniture-names.ts";
-import { energyRole, furnitureSize, isElectric, isKitType, isRobotMower, isRobotVacuum, mountBase, packItem, packItemName, packName, packType, type FurniturePack } from "../../packs.ts";
+import { energyRole, furnitureSize, isElectric, isKitType, isRobotMower, isRobotVacuum, mountBase, packInfo, packItem, packItemName, packName, packType, type FurniturePack } from "../../packs.ts";
 import { CUSTOM_PACK_ID, customItems, type CustomItem } from "../../custom-items.ts";
 import { KIT_LIST } from "../../kits/kit-list.ts";
 import { loadKits } from "../../load-kits.ts";
@@ -264,7 +264,8 @@ export class FurniturePart {
   placeInView(this: Fp3dEditor, type: string, mirror: boolean): void {
     if (this._sheeted) this._sheet = "peek";
     void ensureRecipes(this.hass!, [type]).then(() => {
-      const at = this.middleShown(this.room ? centroid(this.room.points) : null);
+      const garden = packInfo(type)?.group === "outdoor" || this.libraryEntries(this.hass?.language ?? "en").some((e) => e.type === type && e.outdoor);
+      const at = this.middleShown(this.room ? centroid(this.room.points) : null, !garden);
       const target: PlaceTarget = { at: [round(at[0]), round(at[1])], rotation: 0, roomId: this.roomAt(at), wall: null };
       // to the nearest free place, as a copy; where there is none it stands in the middle and the warning says so
       const item = this.floor && this.newFurniture(this.floor, type, mirror, target);
@@ -273,6 +274,8 @@ export class FurniturePart {
       if (wall) Object.assign(target, { at: [wall.x, wall.z], rotation: wall.rotation, roomId: wall.roomId, wall });
       else if (by) target.at = [round(at[0] + by[0]), round(at[1] + by[1])];
       this.placeFurniture(type, mirror, target);
+      const house = this.planHidden() ? this.house3d : null;
+      if (house && this.furnitureItem) house.bring(this.furnitureItem);
       this.sayChange("note_added");
     });
   }
@@ -280,24 +283,31 @@ export class FurniturePart {
   /** A free place for a thing for a wall, on a wall that is seen; the plan is looked at from its lower edge. */
   wallInView(this: Fp3dEditor, item: Furniture, at: Vec2) {
     const [floor, house] = [this.floor!, this.house3d];
-    const foot = mountBase(floor, item) + item.h / 2;
     const eye = house?.viewer.camera.position;
-    const seen = (x: number, z: number) => {
-      const [p, { w, h }] = [house!.screen([x, foot, z]), house!.viewer.size];
-      return !!p && p.x > 0 && p.x < w && p.y > 0 && p.y < h - (this._sheeted ? PEEK_PX : 0);
+    // whole in the picture, its middle at least, beside it, or behind the viewer
+    const seen = ({ x, z, rotation }: { x: number; z: number; rotation: number }) => {
+      const [b, { w, h }] = [house!.boxOf(floor, { ...item, x, z, rotation }), house!.viewer.size];
+      const low = h - (this._sheeted ? PEEK_PX : 0);
+      if (!b) return 0;
+      if (b.x0 > 0 && b.y0 > 0 && b.x1 < w && b.y1 < low) return 3;
+      const [mx, my] = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+      return mx > 0 && mx < w && my > 0 && my < low ? 2 : 1;
     };
-    return hangInView(floor, item, this._doc.settings, (f) => mountBase(floor, f), at, this.roomAt(at), eye ? [eye.x, eye.z] : [at[0], at[1] + 99], house ? (p) => seen(p.x, p.z) : undefined);
+    return hangInView(floor, item, this._doc.settings, (f) => mountBase(floor, f), at, this.roomAt(at), eye ? [eye.x, eye.z] : [at[0], at[1] + 99], house ? seen : undefined);
   }
 
   /** `want` where it is in view, else the middle of what shows of the plan or of the house. */
-  middleShown(this: Fp3dEditor, want: Vec2 | null): Vec2 {
+  middleShown(this: Fp3dEditor, want: Vec2 | null, inside = true): Vec2 {
     const house = this.planHidden() ? this.house3d : null;
     const size = house?.viewer.size ?? this._size;
     const [w, h] = [size.w, size.h - (this._sheeted ? PEEK_PX : 0)];
     const p = house && want ? house.screen([want[0], 0, want[1]]) : null;
     const [x, y] = house ? (p ? [p.x, p.y] : [-1, -1]) : want ? this.toScreen(want) : [-1, -1];
     if (want && x > 0 && y > 0 && x < w && y < h) return want;
-    return house?.middle(w / 2, h / 2) ?? this.toWorld(w / 2, h / 2);
+    const mid = house?.middle(w / 2, h / 2, inside);
+    // over the wall the garden, and a room lower in the picture: what is not for the garden goes into the room
+    const low = inside && mid && !this.roomAt(mid) ? house!.middle(w / 2, h * 0.75, true) : null;
+    return (low && this.roomAt(low) ? low : mid) ?? this.toWorld(w / 2, h / 2);
   }
 
   /** The armed card placed at a target (or in the room's middle without one); Ctrl/Cmd-click keeps it armed. */

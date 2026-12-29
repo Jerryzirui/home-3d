@@ -84,7 +84,7 @@ test("the tabs: whole house first, then the floors with rooms from the top down;
 test("with tabs the floors' name boxes over the house make way, and no floor pictures are drawn (#548)", () => {
   assert.match(css, /\.fp3d-tabs-on \.fp3d-pin-floor \{\s*visibility: hidden;/);
   const src = readFileSync(new URL("./view3d.ts", import.meta.url), "utf8");
-  assert.match(src, /if \(!this\.floorThumbs \|\| floors < 2 \|\| this\.phoneLabels\(\) \|\| this\.tabsMode\(\) \|\| \(this\.bar && this\.thumbsSaved !== "0"\)\) \{/);
+  assert.match(src, /if \(!this\.floorThumbs \|\| floors < 2 \|\| this\.phoneLabels\(\) \|\| this\.tabsMode\(\)\) \{/);
   // the tabs stop before the Walk button
   assert.match(css, /\.fp3d-stage:has\(> \.fp3d-walk-btn\) > fp3d-floor-tabs \{\s*--fp3d-ftabs-end: calc\(var\(--fp3d-walk-right, 12px\) \+ var\(--fp3d-walk-w, 96px\) \+ 8px\);/);
 });
@@ -112,4 +112,22 @@ test("the card hands its floor_tabs option to the view, and the card form offers
   const { englishTable } = await import("../i18n.ts");
   const t = englishTable() as Record<string, string>;
   for (const k of ["card_floor_tabs", "card_floor_tabs_auto", "card_floor_tabs_on", "card_floor_tabs_off"]) assert.ok(t[k], k);
+});
+
+test("the panel's list of floors: the first tap on its arrow shows in the next frame, and an open room hides it", () => {
+  (globalThis as Record<string, unknown>).localStorage ??= { setItem: () => undefined, getItem: () => null };
+  const el = view({ bar: true, _phoneStage: false });
+  el.thumbsSaved = null;
+  const asked: unknown[] = [];
+  el.scheduleThumbs = () => undefined;
+  el.requestUpdate = (name?: unknown) => asked.push(name);
+  const list = el.renderThumbs() as { values: unknown[] };
+  assert.match(flat(list), /fp3d-thumbs-compact/);
+  (list.values.filter((v) => typeof v === "function")[0] as () => void)();
+  assert.ok(asked.includes("_thumbsCompact"), "drawn again at once, not when the pictures come");
+  const open = flat(el.renderThumbs());
+  assert.doesNotMatch(open, /fp3d-thumbs-compact/, "no picture is there yet: the list opens all the same");
+  assert.match(open, /<i><\/i>/, "their places are");
+  el.roomId = "a";
+  assert.equal(typeof el.renderThumbs(), "symbol", "nothing in an open room");
 });

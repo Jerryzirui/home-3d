@@ -1089,6 +1089,7 @@ export class Fp3dView3d extends LitElement {
   /** What the floor pictures show of the devices (lamps, blinds): they are drawn again when it changes. */
   private thumbSig = "";
   private thumbsAt = 0;
+  private thumbTurn = 0;
   /** Search ("where is …?"): null = closed. */
   private declare _find: string | null;
   /** Floor pictures folded to plain floor buttons (D177), remembered per device. */
@@ -2293,7 +2294,9 @@ export class Fp3dView3d extends LitElement {
     v.setFree(this.free && (this._walk || this._through) ? { top: 0, right: 0, bottom: 0, left: 0 } : this.roomFree.free);
     // the phone view on a phone (#493): no floor pictures are drawn, so the floors' labels keep the whole width
     if (["phoneView", "_narrowStage", "_phoneStage", "floorTabs"].some((k) => changed.has(k) && changed.get(k) !== undefined)) this.scheduleThumbs();
-    if (changed.has("_thumbs") || changed.has("_narrowStage")) v.setLabelInset(this._thumbs.length ? (this.narrowThumbs ? 136 : 184) : 0);
+    if (["_thumbs", "_narrowStage", "_thumbsCompact", "roomId"].some((k) => changed.has(k))) v.setLabelInset(this._thumbs.length && !(this.bar && (this.roomId || this.thumbsSaved !== "0")) ? (this.narrowThumbs ? 136 : 184) : 0);
+    // back from a room: the list shows again, with pictures if it had none yet
+    if (changed.has("roomId") && !this.roomId && !this._thumbs.length) this.scheduleThumbs(300, true);
     if (changed.has("plan2d") || changed.has("hass") || !this.sceneLabel) {
       const label = translate(this.hass, this.plan2d ? "sr_plan" : "sr_scene");
       if (label !== this.sceneLabel) v.setDescription((this.sceneLabel = label));
@@ -6688,16 +6691,19 @@ export class Fp3dView3d extends LitElement {
   }
 
   /** Pictures of the floors, drawn a moment after the plan or the look changed (once, not per frame). */
-  private scheduleThumbs(delay = 600): void {
+  private scheduleThumbs(delay = 600, asked = false): void {
     clearTimeout(this.thumbTimer);
+    const turn = ++this.thumbTurn;
     const floors = this.building?.floors.filter((f) => f.rooms.length).length ?? 0;
-    if (!this.floorThumbs || floors < 2 || this.phoneLabels() || this.tabsMode() || (this.bar && this.thumbsSaved !== "0")) {
+    // folded to names: the last pictures stay for the next unfolding, which then shows them at once; none is drawn
+    if (this.bar && this.thumbsSaved !== "0") return;
+    if (!this.floorThumbs || floors < 2 || this.phoneLabels() || this.tabsMode()) {
       // already empty: no new array, no second update after every sync (#389)
       if (this._thumbs.length) this._thumbs = [];
       return;
     }
     // at most every few seconds, however often lamps change (the tablet level waits longer)
-    const wait = Math.max(delay, this.thumbsAt + (this._low ? 8000 : 4000) - Date.now());
+    const wait = asked ? delay : Math.max(delay, this.thumbsAt + (this._low ? 8000 : 4000) - Date.now());
     const draw = () => {
       // at night (kiosk) the pictures are drawn once and then rest
       if (!this.viewer || (this.dimmed && this._thumbs.length)) return;
@@ -6710,6 +6716,14 @@ export class Fp3dView3d extends LitElement {
       // a new look still compiling, a new home still coming in: the pictures follow right after (#131)
       if (this.viewer.busy()) {
         this.thumbTimer = setTimeout(draw, 300);
+        return;
+      }
+      // their shaders first, in the background: nothing holds still while they are made
+      const warm = this.viewer.warmThumbnails();
+      if (warm) {
+        void warm.then(() => {
+          if (turn === this.thumbTurn) draw();
+        });
         return;
       }
       this.thumbsAt = Date.now();
@@ -6746,33 +6760,36 @@ export class Fp3dView3d extends LitElement {
 
   private renderThumbs() {
     // the panel's list is there at once, its pictures follow (#821)
-    if (!this.building || !this.floorThumbs || (!this.bar && !this._thumbs.length)) return nothing;
+    // in the panel an open room has its own way back to the house, and needs the place
+    if (!this.building || !this.floorThumbs || (this.bar && this.roomId) || (!this.bar && !this._thumbs.length)) return nothing;
     // the highest floor on top
     const order = this.building.floors.filter((f) => f.rooms.length).sort((a, b) => b.elevation - a.elevation);
     if (order.length < 2) return nothing;
     const pics = new Map(this._thumbs.map((t) => [t.floorId, t.url]));
     // the panel's list starts with the names alone
     const names = this._thumbsCompact || (this.bar && this.thumbsSaved !== "0");
-    const compact = names || (this.bar && !pics.size);
     const fold = () => {
       this._thumbsCompact = !names;
       this.thumbsSaved = this._thumbsCompact ? "1" : "0";
+      // the panel's list starts folded without the property saying so: the first tap changes the saved choice alone
+      this.requestUpdate("_thumbsCompact", names);
       try {
         localStorage.setItem("home3d.thumbs_compact", this.thumbsSaved);
       } catch {
         // private mode: the choice lasts for this page only
       }
-      this.scheduleThumbs(0);
+      // the list opens in this frame, with the last pictures or their empty places; new ones come after it
+      this.scheduleThumbs(this._thumbs.length ? 600 : 50, true);
     };
-    return html`<nav data-goes class="fp3d-thumbs ${this.narrowThumbs ? "fp3d-thumbs-small" : ""} ${compact ? "fp3d-thumbs-compact" : ""}" aria-label=${translate(this.hass, "floors")}>
-      <button class="fp3d-thumbs-fold" title=${translate(this.hass, compact ? "thumbs_show" : "thumbs_fold")} aria-label=${translate(this.hass, compact ? "thumbs_show" : "thumbs_fold")} @click=${fold}>${compact ? "▸" : "◂"}</button>
+    return html`<nav data-goes class="fp3d-thumbs ${this.narrowThumbs ? "fp3d-thumbs-small" : ""} ${names ? "fp3d-thumbs-compact" : ""}" aria-label=${translate(this.hass, "floors")}>
+      <button class="fp3d-thumbs-fold" title=${translate(this.hass, names ? "thumbs_show" : "thumbs_fold")} aria-label=${translate(this.hass, names ? "thumbs_show" : "thumbs_fold")} @click=${fold}>${names ? "▸" : "◂"}</button>
       <button class="fp3d-thumb fp3d-thumb-house" aria-pressed=${this.floorId === null} @click=${() => this.fire("floor-tap", { floorId: null })}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 11l9-7 9 7M5 10v10h14V10" /></svg>
         <span>${translate(this.hass, "all_floors")}</span>
       </button>
       ${order.map(
         (f) => html`<button class="fp3d-thumb" aria-pressed=${this.floorId === f.id} @click=${() => this.fire("floor-tap", { floorId: f.id })}>
-          ${compact || !pics.has(f.id) ? nothing : html`<img src=${pics.get(f.id)!} alt="" />`}
+          ${names ? nothing : pics.has(f.id) ? html`<img src=${pics.get(f.id)!} alt="" />` : html`<i></i>`}
           <span>${f.name}</span>
         </button>`,
       )}
@@ -10424,7 +10441,7 @@ export class Fp3dView3d extends LitElement {
         border-color: var(--fp3d-accent);
         box-shadow: inset 0 0 0 1px var(--fp3d-accent);
       }
-      .fp3d-thumb img {
+      .fp3d-thumb :is(img, i) {
         display: block;
         width: 100%;
         aspect-ratio: 4 / 3;
@@ -10511,7 +10528,7 @@ export class Fp3dView3d extends LitElement {
       .fp3d-with-bar .fp3d-thumb[aria-pressed="true"] span {
         text-shadow: none;
       }
-      .fp3d-with-bar .fp3d-thumb:has(img) span {
+      .fp3d-with-bar .fp3d-thumb:has(img, i) span {
         inset-inline: 0;
         bottom: 0;
         padding: 5px 10px;

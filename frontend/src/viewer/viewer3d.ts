@@ -58,7 +58,9 @@ import {
   WebGLRenderer,
   WebGLRenderTarget,
   type BufferGeometry,
+  type Camera,
   type Material,
+  type Object3D,
 } from "three";
 import type { Building, Floor, Furniture, Room, StartView, Vec2 } from "../model.ts";
 import type { HeatField } from "../heat-field.ts";
@@ -87,7 +89,7 @@ import { itemNear } from "./item-near.ts";
 import { buildFloorGeometry, buildRackGear, floorGeometrySteps, keepFurnitureOf, primeStoredPieces, roomTopColor, SLAB, stairHoleParts, takeCollected, type FloorGeometry, type RackGearAt, type RoomTop } from "./build.ts";
 import { idleClock, nextTask, pageClock, runSliced, SLICE_MS, type SliceJob } from "./slices.ts";
 import { openStore, readFloor, writeFloor, type StoredFloor } from "./piece-store.ts";
-import { compileAhead, compileInSlices, type Dress } from "./warm.ts";
+import { compileAhead, compileInSlices, firstUsers, type Dress } from "./warm.ts";
 import { rackDetailWanted } from "./rack-lod.ts";
 import { BASE_FOV, ease as easeFlight, lookFov, OrbitControls, type OrbitView, type Push } from "./controls.ts";
 import { ALL_THERE, HANGS_ON, makeFoldable, NO_UPSTAIRS, type FoldMasks } from "./fold.ts";
@@ -1484,6 +1486,7 @@ export class FloorplanViewer {
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer = next;
+    this.pictured = new WeakSet();
     this.watchRenderer(next);
     // results drawn once into the old renderer's targets are gone with it (#163)
     this.redrawOnce();
@@ -7398,6 +7401,35 @@ export class FloorplanViewer {
    * seen from above at the usual angle, as PNG data URLs. Rendered once into an offscreen target of
    * the same renderer, so nothing is uploaded twice; the view is restored afterwards.
    */
+  /** Materials whose program for the floors' pictures is there: drawn into a target they need another than on the screen. */
+  private pictured = new WeakSet<Material>();
+
+  /**
+   * The shaders the floors' pictures need, compiled in the background: the first picture would else make them all at
+   * once and hold the page still. Null: they are there.
+   */
+  warmThumbnails(): Promise<void> | null {
+    const r = this.renderer;
+    const mats = (o: Object3D) => [(o as Mesh).material].flat();
+    const only = firstUsers(this.scene).filter((o) => mats(o).some((m) => !this.pictured.has(m)));
+    if (!only.length) return null;
+    for (const o of only) for (const m of mats(o)) this.pictured.add(m);
+    const target = new WebGLRenderTarget(4, 4);
+    target.texture.colorSpace = SRGBColorSpace;
+    const compiler = {
+      info: r.info,
+      compileAsync: (o: Object3D, camera: Object3D, scene?: Object3D | null) => {
+        r.setRenderTarget(target);
+        try {
+          return r.compileAsync(o, camera as Camera, scene as Scene);
+        } finally {
+          r.setRenderTarget(null);
+        }
+      },
+    };
+    return compileInSlices(compiler, this.scene, this.camera, { maxWait: COMPILE_WAIT_MS, only }).done.finally(() => target.dispose());
+  }
+
   floorThumbnails(width = 200, height = 150): { floorId: string; url: string }[] {
     const floors = this.floors.filter((fv) => fv.floor.rooms.some((r) => r.points.length >= 3));
     if (!floors.length) return [];
