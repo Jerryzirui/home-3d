@@ -7,10 +7,10 @@ import { CustomBlending, DoubleSide, MeshBasicMaterial, OneFactor, OneMinusDstCo
  * colour and an alpha as strong as the brightest channel, so where they lie on nothing (the homely styles hide the
  * ground) the canvas shows light in every browser, not a black wedge or, as in desktop Chrome with alpha 0, nothing
  * (#1114). On natural materials they brighten like a screen instead of adding, so a light floor or terrace is not
- * burnt out to white (#1115). Ported from NeonPlan 3D 3.4.1 (MIT, Mastershort).
+ * burnt out to white (#1115); in the dark styles too, where a chosen white stands among dark walls (#927). Ported from NeonPlan 3D 3.4.1 (MIT, Mastershort).
  */
-export function coneMaterial(natural: boolean): MeshBasicMaterial {
-  const m = new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: CustomBlending, blendSrc: natural ? OneMinusDstColorFactor : OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor, depthWrite: false, side: DoubleSide, forceSinglePass: true });
+export function coneMaterial(screen: boolean): MeshBasicMaterial {
+  const m = new MeshBasicMaterial({ vertexColors: true, transparent: true, blending: CustomBlending, blendSrc: screen ? OneMinusDstColorFactor : OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor, depthWrite: false, side: DoubleSide, forceSinglePass: true });
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor = vec4(gl_FragColor.rgb * gl_FragColor.a, max(max(gl_FragColor.r, gl_FragColor.g), gl_FragColor.b) * gl_FragColor.a);");
   };
@@ -18,7 +18,7 @@ export function coneMaterial(natural: boolean): MeshBasicMaterial {
   return m;
 }
 
-/** The cones' blending follows the style: added on neon and the drawn looks, "screen" on natural materials. */
-export function coneLook(m: MeshBasicMaterial, natural: boolean): void {
-  m.blendSrc = natural ? OneMinusDstColorFactor : OneFactor;
+/** The cones' blending follows the style: added on the drawn looks, "screen" on natural materials and in the dark styles. */
+export function coneLook(m: MeshBasicMaterial, screen: boolean): void {
+  m.blendSrc = screen ? OneMinusDstColorFactor : OneFactor;
 }

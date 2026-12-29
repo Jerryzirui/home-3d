@@ -17,6 +17,7 @@ import {
   DstColorFactor,
   NormalBlending,
   OneFactor,
+  OneMinusDstColorFactor,
   OneMinusSrcColorFactor,
   RingGeometry,
   FogExp2,
@@ -144,13 +145,14 @@ import { buildPools, disposePools, type PoolPiece } from "./pool-water.ts";
 import { accentOnUniform, accentUniform, applyStyleUniforms, floorLevelUniform, makeStyleUniforms, makeZoomUniforms, parseAccent, lineBlending, STYLE_LOOK, themed, themeIndex, ZOOM_ATTRIBUTE, zoomKey, zoomPattern, type Theme, type ThemeUniform } from "./theme.ts";
 import { applyZoomStyle, ensureZoomColors, pairColors, pairRoomColors, writeZoomLevel, writeZoomMask, zoomGlide, zoomTarget, zoomUsable, type ZoomScope } from "./zoom-style.ts";
 import { styleById, type StyleDef } from "../looks.ts";
+import { darkLook } from "../look-surface.ts";
 import { hasWallColours, paletteKey, setNaturalPalette, setTrueColours, setWallTints, WALL_TINT } from "./palette.ts";
 
 export type { Theme } from "./theme.ts";
 import { ALWAYS, DEG, GeoBuffer, HUNG_UP_SMALL, LineBuffer, pushPrism, pushRings, softHalo, triangulate } from "./geo.ts";
 import { floorsToSlice } from "./edit-slices.ts";
 import type { Carry, EditHook } from "./edit-hook.ts";
-import { buildLightSurface, lightSurfaceSteps, relight, roomIndexAt, type GlowCache, type LightKind, type LightSource, type LightSurface, zoneOf, UNSEEN } from "./lighting.ts";
+import { buildLightSurface, lightSurfaceSteps, coneShares, relight, roomIndexAt, type GlowCache, type LightKind, type LightSource, type LightSurface, zoneOf, UNSEEN } from "./lighting.ts";
 import { outlineOfHead, rectInside } from "../geometry/window-shape.ts";
 import { meanHeight } from "./shaped-window.ts";
 import { jointMaterial } from "./tile-joints.ts";
@@ -2853,11 +2855,13 @@ export class FloorplanViewer {
    */
   private styleFloors(): void {
     const natural = this.shownNatural();
-    const dim = natural ? ((this.zoomOn && this.zoomStyle ? this.zoomStyle : this.style).dim ?? 0) : 0;
+    const shown = this.zoomOn && this.zoomStyle ? this.zoomStyle : this.style;
+    const dim = natural ? (shown.dim ?? 0) : 0;
+    const dark = !natural && darkLook(shown);
     for (const fv of this.floors) {
-      lightOnSurfaces(fv.materials.glow as MeshBasicMaterial, natural);
+      lightOnSurfaces(fv.materials.glow as MeshBasicMaterial, natural, dark);
       glassLook(fv.materials.glass as MeshBasicMaterial, natural, dim);
-      coneLook(fv.materials.cones as MeshBasicMaterial, natural);
+      coneLook(fv.materials.cones as MeshBasicMaterial, natural || dark);
       screenLook(fv.materials.screens as MeshBasicMaterial, natural, dim);
       // the glass's opacity follows the floor's fade (applyFloor): put in place again
       fv.appliedO = -1;
@@ -4362,11 +4366,11 @@ export class FloorplanViewer {
         const a = (d.rotation ?? 0) * DEG;
         const sideways = !!d.upright || Math.abs(d.roll ?? 0) > 45;
         for (const t of [-1 / 3, 0, 1 / 3]) {
-          if (d.upright) out.push({ x: d.x, y: base + w * (0.5 + t), z: d.z, color, level: glow.level * 0.55, kind: "omni", room });
+          if (d.upright) out.push({ x: d.x, y: base + w * (0.5 + t), z: d.z, color, level: glow.level * 0.55, kind: "omni", room, lamp: d });
           else {
             // a rising strip: its sources climb with it
             const r = (d.rise ?? 0) * DEG;
-            out.push({ x: d.x + Math.cos(a) * w * t * Math.cos(r), y: y + Math.sin(r) * w * t, z: d.z + Math.sin(a) * w * t * Math.cos(r), color, level: glow.level * 0.55, kind: sideways || r ? "omni" : kind, room });
+            out.push({ x: d.x + Math.cos(a) * w * t * Math.cos(r), y: y + Math.sin(r) * w * t, z: d.z + Math.sin(a) * w * t * Math.cos(r), color, level: glow.level * 0.55, kind: sideways || r ? "omni" : kind, room, lamp: d });
           }
         }
       } else {
@@ -5870,7 +5874,7 @@ export class FloorplanViewer {
     const H = fv.floor.height;
     const hp: number[] = [];
     const hc: number[] = [];
-    const cones = new GeoBuffer();
+    const spots: { x: number; y: number; z: number; r0: number; color: [number, number, number]; level: number; room: number }[] = [];
     for (const d of this.devices) {
       // cameras draw no field of view: they turn red while they see motion (buildLamps)
       if (d.model) continue;
@@ -5922,23 +5926,25 @@ export class FloorplanViewer {
         } else push(d.x - Math.sin(ang) * (dd / 2 + 0.05), d.z + Math.cos(ang) * (dd / 2 + 0.05));
       }
       else push(d.x, d.z);
-      if (this.highQuality && (d.lamp === "downlight" || d.lamp === "spot")) {
-        // soft cone from the lamp to the floor, fading towards the floor
-        const top = new Color(...glow.color.map((c) => c * 0.09 * glow.level) as [number, number, number]);
-        const bottom = new Color(0, 0, 0);
-        const r0 = Math.max(0.03, w / 2);
-        const r1 = 0.45 + 0.35 * glow.level;
-        const n = 16;
-        for (let i = 0; i < n; i++) {
-          const a0 = (i / n) * Math.PI * 2;
-          const a1 = ((i + 1) / n) * Math.PI * 2;
-          const t0 = [d.x + Math.cos(a0) * r0, y, d.z + Math.sin(a0) * r0];
-          const t1 = [d.x + Math.cos(a1) * r0, y, d.z + Math.sin(a1) * r0];
-          const b0 = [d.x + Math.cos(a0) * r1, 0.02, d.z + Math.sin(a0) * r1];
-          const b1 = [d.x + Math.cos(a1) * r1, 0.02, d.z + Math.sin(a1) * r1];
-          cones.tri(t0, b0, b1, top, bottom, bottom);
-          cones.tri(t0, b1, t1, top, bottom, top);
-        }
+      if (this.highQuality && (d.lamp === "downlight" || d.lamp === "spot"))
+        spots.push({ x: d.x, y, z: d.z, r0: Math.max(0.03, w / 2), color: glow.color, level: glow.level, room: zoneOf(fv.lightZones, roomIndexAt(fv.floor, d.x, d.z)) });
+    }
+    // soft cones from the spots to the floor, fading towards the floor; many in one room share their strength (#925)
+    const cones = new GeoBuffer();
+    const bottom = new Color(0, 0, 0);
+    // (on natural materials cones brighten like a screen, cone-material.ts: they cannot burn out)
+    const shares = this.palette.natural ? null : coneShares(spots);
+    for (const [k, { x, y, z, r0, color, level }] of spots.entries()) {
+      // (the layers add up on the screen, in its curve: the share is of what one sees)
+      const top = new Color(...color.map((c) => c * 0.09 * level * (shares?.[k] ?? 1) ** 2.2) as [number, number, number]);
+      const r1 = 0.45 + 0.35 * level;
+      const n = 16;
+      const at = (i: number, r: number, h: number) => [x + Math.cos((i / n) * Math.PI * 2) * r, h, z + Math.sin((i / n) * Math.PI * 2) * r];
+      for (let i = 0; i < n; i++) {
+        const t0 = at(i, r0, y);
+        const b1 = at(i + 1, r1, 0.02);
+        cones.tri(t0, at(i, r1, 0.02), b1, top, bottom, bottom);
+        cones.tri(t0, b1, at(i + 1, r0, y), top, bottom, top);
       }
     }
     const g = new Geometry();
@@ -8621,17 +8627,19 @@ function screenLook(m: MeshBasicMaterial, natural: boolean, dim: number): void {
 }
 
 /**
- * How lamp light lies on floors and walls. Neon and the drawn looks add it (light glows on dark surfaces); real
+ * How lamp light lies on floors and walls. The drawn looks add it (light glows on dark surfaces); the dark styles too, but
+ * a surface takes the less of it the lighter it is ("screen"), so white tiles keep their joints (#927); real
  * materials are lit by it instead: the surface's own colour times (1 + light), so a coloured wall keeps its colour and
  * gets brighter, a wooden floor warmer, where added light washed them out to white.
  */
-function lightOnSurfaces(m: MeshBasicMaterial, natural: boolean): void {
-  const blending = natural ? CustomBlending : AdditiveBlending;
-  if (m.blending === blending) return;
+function lightOnSurfaces(m: MeshBasicMaterial, natural: boolean, dark: boolean): void {
+  const blending = natural || dark ? CustomBlending : AdditiveBlending;
+  const src = natural ? DstColorFactor : OneMinusDstColorFactor;
+  if (m.blending === blending && (blending === AdditiveBlending || m.blendSrc === src)) return;
   m.blending = blending;
+  m.blendSrc = src;
+  m.blendDst = OneFactor;
   if (natural) {
-    m.blendSrc = DstColorFactor;
-    m.blendDst = OneFactor;
     // a little less than the full light: multiplied, it already brightens the surface it falls on
     m.color.setScalar(0.85);
   } else m.color.setScalar(1);

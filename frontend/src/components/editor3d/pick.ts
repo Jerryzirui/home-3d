@@ -66,14 +66,18 @@ function standing(v: HouseViewer, fv: FloorDrawn, ray: Raycaster, meshes: Mesh[]
 
 const holds = (list: Tris[], tri: number) => list.find((r) => tri >= r.start && tri < r.end)?.id;
 
-export function hitAt(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number): Hit | null {
+/** The first part of a door or window under a point, whatever stands before it. */
+const openAt = (v: HouseViewer, fv: FloorDrawn, ray: Raycaster) => standing(v, fv, ray, [fv.framesMesh, fv.glassMesh, fv.blindsMesh], true);
+
+/** What the ray of one point meets first, and how far away it is (Infinity: not known, a device's lamp). */
+function pointHit(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number): (Hit & { d: number }) | null {
   const base = fv.group.position.y;
   const ray = v.rayAt(x, y);
   const first = v.itemAt(x, y);
   const item = first?.id != null ? first : null;
-  const open = standing(v, fv, ray, [fv.framesMesh, fv.glassMesh, fv.blindsMesh], true);
+  const open = openAt(v, fv, ray);
   const openId = open && holds(open.object === fv.framesMesh ? fv.frameTris : open.object === fv.glassMesh ? fv.glassTris : fv.blindTris, open.faceIndex!);
-  if (item && item.fv === fv && (!openId || item.d <= open!.distance)) return { kind: "furniture", id: item.id!, y: item.y - base };
+  if (item && item.fv === fv && (!openId || item.d <= open!.distance)) return { kind: "furniture", id: item.id!, y: item.y - base, d: item.d };
   // a solid wall before all of it: the press is the wall's, so the room's on this side of it, else the one behind it
   const wall = first?.fv === fv ? first.wall : undefined;
   const walled = !!wall && (!openId || first!.d < open!.distance);
@@ -81,12 +85,50 @@ export function hitAt(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y:
     const { x: dx, z: dz } = ray.ray.direction;
     const l = Math.hypot(dx, dz) || 1;
     const id = roomBefore(plan, wall.at, [-dx / l, -dz / l]) ?? wallFace(plan, wall.at, wall.out)?.roomId ?? roomBefore(plan, wall.at, [dx / l, dz / l]);
-    return id ? { kind: "room", id, y: 0 } : null;
+    return id ? { kind: "room", id, y: 0, d: first!.d } : null;
   }
-  if (openId && !walled && plan.openings.some((o) => o.id === openId)) return { kind: "opening", id: openId, y: open!.point.y - base };
+  if (openId && !walled && plan.openings.some((o) => o.id === openId)) return { kind: "opening", id: openId, y: open!.point.y - base, d: open!.distance };
+  const { origin, direction } = ray.ray;
+  const down = direction.y < -1e-4 ? (base - origin.y) / direction.y : Infinity;
   const other = v.pick(x, y);
-  if (other && "entity" in other) return plan.placements.some((p) => p.entity_id === other.entity) ? { kind: "device", id: other.entity, y: 0 } : null;
-  return other?.roomId ? { kind: "room", id: other.roomId, y: 0 } : null;
+  if (other && "entity" in other) return plan.placements.some((p) => p.entity_id === other.entity) ? { kind: "device", id: other.entity, y: 0, d: Infinity } : null;
+  return other?.roomId ? { kind: "room", id: other.roomId, y: 0, d: down } : null;
+}
+
+export function hitAt(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number): Hit | null {
+  return pointHit(v, fv, plan, x, y);
+}
+
+/** The pad of a finger (px), and how many of the eight points round it must lie on a door or window. */
+const PAD_PX = 12;
+const PAD_LEAST = 3;
+const PAD = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4) * PAD_PX, Math.sin((i * Math.PI) / 4) * PAD_PX] as const);
+
+/**
+ * The door or window a finger lies on, though its middle meets something behind it: `at` gives what a point meets. A thin
+ * frame or a door cut low is a small mark on a phone, and what one sees over or through its wall is large (#927). The
+ * nearest one counts, and only what is nearer than the middle's own hit. Pure.
+ */
+export function openingUnder(at: (dx: number, dy: number) => (Pick<Hit, "kind" | "id"> & { d: number }) | null): string | null {
+  const mid = at(0, 0);
+  // (nothing there is the lawn or the sky: a finger beside the house; a lamp's place in the depth is not known)
+  if (!mid || mid.kind === "opening" || mid.d === Infinity) return null;
+  const seen = new Map<string, { n: number; d: number }>();
+  for (const [dx, dy] of PAD) {
+    const h = at(dx, dy);
+    if (h?.kind !== "opening" || h.d >= mid.d) continue;
+    const s = seen.get(h.id);
+    seen.set(h.id, { n: (s?.n ?? 0) + 1, d: Math.min(s?.d ?? Infinity, h.d) });
+  }
+  return [...seen].filter(([, s]) => s.n >= PAD_LEAST).sort(([, p], [, q]) => p.d - q.d)[0]?.[0] ?? null;
+}
+
+/** What a finger's tap takes. A second tap on the same place takes what lies behind the chosen door or window. */
+export function fingerHit(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number, chosen: string | null): Hit | null {
+  const mid = pointHit(v, fv, plan, x, y);
+  // (round the middle only doors and windows count: a look at their own few meshes is enough where there is none)
+  const id = openingUnder((dx, dy) => (!dx && !dy ? mid : openAt(v, fv, v.rayAt(x + dx, y + dy)) ? pointHit(v, fv, plan, x + dx, y + dy) : null));
+  return id && id !== chosen ? { kind: "opening", id, y: 0 } : mid;
 }
 
 export function wallAt(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number): WallHit | null {

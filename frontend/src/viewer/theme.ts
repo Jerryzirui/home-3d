@@ -5,11 +5,11 @@
 
 import { AdditiveBlending, Color, NormalBlending, Vector2, Vector3, type Material } from "three";
 import { THEMES, type Theme } from "../themes.ts";
-import { BLUEPRINT_FILL, DAY, NEON_LIFT, NEON_OWN, OWN_LIFT, PALETTE_SPREAD, blueprintSurface, daySurface, neonSurface, realisticSurface, themedSurface } from "../look-surface.ts";
+import { BLUEPRINT_FILL, CHOSEN_SOFT, DARK_LIGHT, DAY, LIGHT_WEIGHT, NEON_LIFT, NEON_OWN, OWN_LIFT, PALETTE_SPREAD, blueprintSurface, daySurface, neonSurface, realisticSurface, themedSurface } from "../look-surface.ts";
 import type { StyleDef } from "../looks.ts";
 import { FLOOR_LOOK, FLOOR_REAL } from "./build.ts";
 import { outdoorLook } from "./outdoor.ts";
-import { FLOOR_MARK, LIT_MARK, SIGN_MARK, WALL_TINT } from "./palette.ts";
+import { CHOSEN_MARK, FLOOR_MARK, LIT_MARK, SIGN_MARK, WALL_TINT } from "./palette.ts";
 import { PATTERN_FLOORS } from "../surface-materials.ts";
 
 export type { Theme } from "../themes.ts";
@@ -369,7 +369,10 @@ vec3 fp3dStyled(vec3 c, bool line, float mx, float sat, float own) {
   vec3 g = mix(uStDark, uStLight, clamp(uStLift + sqrt(l) * uStContrast, 0.0, 1.0));
   vec3 pal = mix(g, g * (c / max(mx, 0.001)), uStHue) * k;
   // an own model in its file's colours (#652): as they are in a light palette, toned down in a dark one
-  if (tint) pal = c * k * clamp(dot(uStLight, vec3(0.45, 0.88, 0.17)), ${NEON_OWN.gain.toFixed(2)}, 1.0) + uStDark * 0.1;
+  float day = dot(uStLight, ${glslVec(LIGHT_WEIGHT)});
+  if (tint) pal = c * k * clamp(day, ${NEON_OWN.gain.toFixed(2)}, 1.0) + uStDark * 0.1;
+  // a colour someone chose, in a dark palette: as in Neon
+  if (own == ${CHOSEN_MARK.toFixed(1)} && day < ${DARK_LIGHT.toFixed(2)}) pal = fp3dSoft(c) * k;
   // lit lamps (their shade is a signal colour, lamp-colors.ts litShade), screens and open windows keep their colour,
   // unshaded and undimmed (upstream marks lit shades per vertex for this, #1071) – but not the green of plants
   bool signal = mx > 0.45 && sat > 0.45 && !(c.g > c.r * 1.25 && c.g > c.b * 1.25) && !tint && (uStNatural == 1 || uStSignal == 1);
@@ -377,6 +380,9 @@ vec3 fp3dStyled(vec3 c, bool line, float mx, float sat, float own) {
 }
 `;
 const STYLE_LINE = `vec3 fp3dStyled(vec3 c, bool line, float mx, float sat, float own) { return uStLine * clamp(mx * 1.4, 0.55, 1.0); }`;
+
+/** look-surface.ts softChosen. */
+const SOFT_GLSL = `vec3 fp3dSoft(vec3 c) { return c * mix(1.0, ${CHOSEN_SOFT.gain.toFixed(2)}, smoothstep(0.0, ${CHOSEN_SOFT.full.toFixed(2)}, dot(c, vec3(0.299, 0.587, 0.114)))); }`;
 
 const GLSL = `
 uniform int uTheme;
@@ -387,6 +393,7 @@ float fp3dGlow = 0.0;
 ${FLOOR_GLSL}
 ${DAY_FLOOR_GLSL}
 ${DAY_LAWN_GLSL}
+${SOFT_GLSL}
 __FP3D_LOOK__`;
 
 /** The style uniforms' declarations (the zoom style declares them a second time, renamed). */
@@ -417,6 +424,13 @@ const THEMED_FN = `vec3 fp3dThemed(vec3 c, bool line) {
   if (own == ${SIGN_MARK.toFixed(1)}) {
     if (uTheme == ${STYLE_LOOK}) return c;
     own = 0.0;
+  }
+  // a colour someone chose (palette.ts CHOSEN_MARK): High contrast shows it as it is, the dark styles a little softer
+  // (look-surface.ts softChosen), everywhere else it is an own colour
+  if (own == ${CHOSEN_MARK.toFixed(1)}) {
+    if (uTheme == 1) return c;
+    if (uTheme == 0) return fp3dSoft(c);
+    if (uTheme != ${STYLE_LOOK}) own = 1.0;
   }
   bool tint = own > 0.5;
   float mx = max(c.r, max(c.g, c.b));

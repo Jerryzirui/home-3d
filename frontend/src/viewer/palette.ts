@@ -64,7 +64,7 @@ export function inRealPalette<T>(make: () => T): T {
 
 /** What the models are built from now: a part of every cache key of modelled pieces. */
 export function paletteKey(): string {
-  return (natural ? `nat${cutTop ?? ""}` : "") + (tints ? `w${facade ?? ""}${frames === null ? "" : `f${frames}`}${doors === null ? "" : `d${doors}`}` : "");
+  return (natural ? `nat${cutTop ?? ""}` : "") + (tints ? `w${facade ?? ""}` : "") + (frames === null ? "" : `f${frames}`) + (doors === null ? "" : `d${doors}`);
 }
 
 /**
@@ -90,6 +90,13 @@ export const SIGN_MARK = 5;
 
 /** The mark of a lit lamp's shade in a colour of its own (#923): every look shows it as it is, undimmed; in Realistic it lights itself. */
 export const LIT_MARK = 6;
+
+/**
+ * The mark of a colour someone chose for a door, a frame, tiles, a lamp's shade or a stair (#927): every look shows it, also
+ * those that map all other colours to their own (High contrast fills, Neon). Where natural materials show it is an own
+ * colour like any other.
+ */
+export const CHOSEN_MARK = 7;
 
 /** A colour with the mark of a sign. */
 export const signColor = <C extends { r: number; g: number; b: number; setRGB(r: number, g: number, b: number): C }>(c: C): C => c.setRGB(c.r + SIGN_MARK * WALL_TINT, c.g + SIGN_MARK * WALL_TINT, c.b + SIGN_MARK * WALL_TINT);
@@ -117,12 +124,13 @@ export function hasWallColours(b: Tinted | null | undefined): boolean {
 /**
  * Wall colours on or off (#437): they are built into the walls only where they show (the Homely styles and Realistic;
  * Neon and the other looks keep their own wall colour), with the facade colour (null: the outer sides stay like the
- * walls). Whether anything changed.
+ * walls). The frames' and the doors' colours are given for every look. Whether anything changed.
  */
 export function setWallTints(on: boolean, facadeHex: string | null | undefined = null, frameHex: string | null | undefined = null, doorHex: string | null | undefined = null): boolean {
   const f = on ? hexColor(facadeHex) : null;
-  const w = on ? hexColor(frameHex) : null;
-  const d = on ? hexColor(doorHex) : null;
+  // the frames and the doors keep their colour in every look (#927)
+  const w = hexColor(frameHex);
+  const d = hexColor(doorHex);
   const changed = on !== tints || f !== facade || w !== frames || d !== doors;
   tints = on;
   facade = f;

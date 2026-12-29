@@ -1,6 +1,6 @@
 // Room lighting without real-time lights: floors and the inner faces of walls are covered by a fine
 // grid of quads (the "light surface"). Every vertex knows its room and the direction it faces; its
-// colour is the sum of the lamps of the same room (soft falloff, facing, lamp characteristic). Light
+// colour is the joined light of the lamps of the same room (soft falloff, facing, lamp characteristic; `cube`). Light
 // reaches a neighbouring room only through doors, and walls cast a shadow within a room (a free-standing
 // drywall, the inner corner of an L-shaped room, #300). The surface is built once per floor plan, colours are
 // recomputed when a light changes – a few thousand vertices times a few lamps, well below a millisecond.
@@ -29,6 +29,8 @@ export interface LightSource {
   kind: LightKind;
   /** Index of the room (floor.rooms) the lamp is in. */
   room: number;
+  /** The pieces of one lamp (the three of a strip) follow each other and share this: they add up as one lamp. */
+  lamp?: object;
 }
 
 export interface LightSurface {
@@ -330,6 +332,28 @@ function openingSpans(w: Wall, u: Vec2, len: number, openings: OpeningInfo[]): G
 
 // ------------------------------------------------------------------ light
 
+/**
+ * How several lamps join (#925): as a power sum, (a³ + b³ + …)^⅓. One lamp alone gives just its own light. Every
+ * further one makes it brighter, but less and less, as the eye takes it: eight alike at one spot give twice the light of
+ * one. Added up plainly, a small room with a few ceiling spots was burnt out to white. It is taken per vertex, so in a
+ * large room each lamp keeps its pool of light, and it changes smoothly while a lamp is dimmed.
+ */
+const cube = (v: number) => v * v * v;
+const joined = (sum: number) => (sum > 0 ? Math.cbrt(sum) : 0);
+
+/** How far (m) a lamp takes strength from another's light cone (half of it at this distance), and how much. */
+const CONE_NEAR = 2.5;
+const CONE_SHARE = 0.3;
+
+/**
+ * How strongly each lamp of a floor draws its light cone (#925), as a share of its strength alone: cones are see-through
+ * layers of light, so many in a small room added up to white. Every other lamp of the room takes some, a near and
+ * bright one more: two at one spot come to 1.5 cones, four to 2.1, and never more than about three. 1 for a lamp alone.
+ */
+export function coneShares(lamps: readonly { x: number; z: number; level: number; room: number }[]): number[] {
+  return lamps.map((l) => 1 / (1 + CONE_SHARE * lamps.reduce((sum, o) => sum + (o === l || o.room !== l.room ? 0 : o.level / (1 + ((o.x - l.x) ** 2 + (o.z - l.z) ** 2) / CONE_NEAR ** 2)), 0)));
+}
+
 /** Share of the light a lamp sends in a direction (dy = vertical part of the unit vector lamp -> point). */
 function characteristic(kind: LightKind, dy: number): number {
   const down = Math.max(0, -dy);
@@ -387,12 +411,26 @@ export function lightColors(surface: LightSurface, sources: LightSource[], stren
   return out;
 }
 
-/** A lamp as one light zone sees it: its colour on the curve, and the walls of that zone that can shadow it. */
+/** A lamp's piece as one light zone sees it: its colour on the curve, and the walls of that zone that can shadow it. */
 type ZoneSource = LightSource & { walls: Blocker[] };
+/** A lamp of a zone: its pieces (one, or a strip's three). */
+type ZoneLamp = ZoneSource[];
+
+/** The sources lamp by lamp: the pieces of one lie next to each other. */
+function byLamp<T extends LightSource>(sources: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (const s of sources) {
+    const last = out.at(-1);
+    if (last && s.lamp !== undefined && last[0].lamp === s.lamp && last[0].room === s.room) last.push(s);
+    else out.push([s]);
+  }
+  return out;
+}
 
 /** Per light zone, the lamps that light it: its own and the light that comes in through its open doors. */
-function zoneSources(surface: LightSurface, sources: LightSource[], doorOpen: number[]): Map<number, ZoneSource[]> {
+function zoneSources(surface: LightSurface, sources: LightSource[], doorOpen: number[]): Map<number, ZoneLamp[]> {
   const all = [...sources];
+  const lamps = byLamp(sources);
   surface.doors.forEach((door, i) => {
     const open = doorOpen[i] ?? 0.5;
     if (open <= 0.01) return;
@@ -401,59 +439,63 @@ function zoneSources(surface: LightSurface, sources: LightSource[], doorOpen: nu
       [door.b, door.a],
     ]) {
       const c: [number, number, number] = [0, 0, 0];
-      for (const s of sources) {
-        if (s.room !== from) continue;
-        // the doorway takes the light as if it faced the lamp
-        const tx = s.x - door.x;
-        const ty = s.y - door.y;
-        const tz = s.z - door.z;
-        const tl = Math.hypot(tx, ty, tz) || 1;
-        const k = contribution(s, door.x, door.y, door.z, tx / tl, ty / tl, tz / tl);
-        c[0] += s.color[0] * k;
-        c[1] += s.color[1] * k;
-        c[2] += s.color[2] * k;
+      for (const lamp of lamps) {
+        if (lamp[0].room !== from) continue;
+        let k = 0;
+        for (const s of lamp) {
+          // the doorway takes the light as if it faced the lamp
+          const tx = s.x - door.x;
+          const ty = s.y - door.y;
+          const tz = s.z - door.z;
+          const tl = Math.hypot(tx, ty, tz) || 1;
+          k += contribution(s, door.x, door.y, door.z, tx / tl, ty / tl, tz / tl);
+        }
+        for (let i = 0; i < 3; i++) c[i] += cube(lamp[0].color[i] * k);
       }
+      for (let i = 0; i < 3; i++) c[i] = joined(c[i]);
       const level = Math.max(c[0], c[1], c[2]);
       if (level < 0.01) continue;
       all.push({ x: door.x, y: door.y, z: door.z, color: [c[0] / level, c[1] / level, c[2] / level], level: Math.min(1, level * 0.9 * (0.35 + 0.65 * open)), kind: "wall", room: to });
     }
   });
-  const byRoom = new Map<number, ZoneSource[]>();
-  for (const s of all) {
+  const byRoom = new Map<number, ZoneLamp[]>();
+  for (const lamp of byLamp(all)) {
+    const room = lamp[0].room;
     // warm light stays warm on the blue floor (the same curve as before); only the walls of its own
     // room can stand between a lamp and what it lights
-    const walls = surface.blockers.filter((w) => w.ra === s.room || w.rb === s.room);
-    const t = { ...s, color: s.color.map((v) => Math.pow(v, 1.5)) as [number, number, number], walls };
-    byRoom.set(s.room, [...(byRoom.get(s.room) ?? []), t]);
+    const walls = surface.blockers.filter((w) => w.ra === room || w.rb === room);
+    const t = lamp.map((s) => ({ ...s, color: s.color.map((v) => Math.pow(v, 1.5)) as [number, number, number], walls }));
+    byRoom.set(room, [...(byRoom.get(room) ?? []), t]);
   }
   return byRoom;
 }
 
-/**
- * The colour of vertex `v` under the lamps of its zone, written into `out`. `shade(j)`, when given, says whether the
- * j-th lamp of the list is shadowed at this vertex (known from before), instead of testing the walls again.
- */
-function shade(surface: LightSurface, list: readonly ZoneSource[], v: number, strength: number, out: Float32Array, dark?: (j: number) => boolean): void {
+/** The colour of vertex `v` under the lamps of its zone, written into `out`. */
+function shade(surface: LightSurface, list: readonly ZoneLamp[], v: number, strength: number, out: Float32Array): void {
   const { pos, normal } = surface;
   const i = v * 3;
   let r = 0;
   let g = 0;
   let b = 0;
-  for (let j = 0; j < list.length; j++) {
-    const s = list[j];
-    if (dark?.(j)) continue;
-    // the light's share first (cheap), the walls only where some arrives (#571)
-    const k = contribution(s, pos[i], pos[i + 1], pos[i + 2], normal[i], normal[i + 1], normal[i + 2]);
-    if (k <= DARK) continue;
-    if (!dark && s.walls.length && shadowed(s, s.walls, pos[i], pos[i + 1], pos[i + 2])) continue;
-    r += s.color[0] * (k - DARK);
-    g += s.color[1] * (k - DARK);
-    b += s.color[2] * (k - DARK);
+  for (const lamp of list) {
+    let sum = 0;
+    for (const s of lamp) {
+      // the light's share first (cheap), the walls only where some arrives (#571)
+      const k = contribution(s, pos[i], pos[i + 1], pos[i + 2], normal[i], normal[i + 1], normal[i + 2]);
+      if (k <= DARK) continue;
+      if (s.walls.length && shadowed(s, s.walls, pos[i], pos[i + 1], pos[i + 2])) continue;
+      sum += k - DARK;
+    }
+    if (!sum) continue;
+    const { color } = lamp[0];
+    r += cube(color[0] * sum);
+    g += cube(color[1] * sum);
+    b += cube(color[2] * sum);
   }
-  // soft saturation: several lamps add up without clipping to flat white
-  out[i] = 1 - Math.exp(-r * strength * 1.6);
-  out[i + 1] = 1 - Math.exp(-g * strength * 1.6);
-  out[i + 2] = 1 - Math.exp(-b * strength * 1.6);
+  // soft saturation: the light never clips to flat white
+  out[i] = 1 - Math.exp(-joined(r) * strength * 1.6);
+  out[i + 1] = 1 - Math.exp(-joined(g) * strength * 1.6);
+  out[i + 2] = 1 - Math.exp(-joined(b) * strength * 1.6);
 }
 
 /**
@@ -468,11 +510,11 @@ export interface GlowCache {
   colors: Float32Array;
   sigs: Map<number, string>;
   /**
-   * The light each vertex got before the soft saturation (r, g, b), and each zone's lamps then (#393): light adds up,
-   * so a lamp switched or dimmed among many is taken out and put in again alone instead of shading the zone anew.
+   * The light each vertex got (r, g, b) as the sum of powers before its root (`cube`), and each zone's lamps then (#393): powers
+   * add up, so a lamp switched or dimmed among many is taken out and put in again alone instead of shading the zone anew.
    */
   raw: Float64Array;
-  lists: Map<number, ZoneSource[]>;
+  lists: Map<number, ZoneLamp[]>;
 }
 
 /**
@@ -522,9 +564,9 @@ function verticesOf(surface: LightSurface): Map<number, number[]> {
   return map;
 }
 
-function zoneSig(list: readonly ZoneSource[]): string {
-  return list.map((l) => `${l.x.toFixed(3)},${l.y.toFixed(3)},${l.z.toFixed(3)},${l.kind},${l.level.toFixed(4)},${l.color.map((c) => c.toFixed(4)).join("/")}`).join(";");
-}
+const lampSig = (lamp: ZoneLamp) =>
+  lamp.map((l) => `${l.x.toFixed(3)},${l.y.toFixed(3)},${l.z.toFixed(3)},${l.kind},${l.level.toFixed(4)},${l.color.map((c) => c.toFixed(4)).join("/")}`).join("+");
+const zoneSig = (list: readonly ZoneLamp[]) => list.map(lampSig).join(";");
 
 /**
  * lightColors that recolours only the light zones whose lamps changed since `cache` (#389). `scale` dims a zone's
@@ -532,25 +574,40 @@ function zoneSig(list: readonly ZoneSource[]): string {
  * surface's colours) and the zones it recoloured: null when it recoloured every vertex.
  */
 /**
- * One lamp's light on a zone's vertices added to (sign 1) or taken from (-1) the raw sums; `mask` its shadows, `hit`
+ * One lamp's light on a zone's vertices added to (sign 1) or taken from (-1) the raw sums, without its shadows; `hit`
  * marks the vertices it reached.
  */
-function addSource(surface: LightSurface, s: ZoneSource, vs: readonly number[], mask: Uint8Array | null, raw: Float64Array, sign: number, hit: Uint8Array): void {
+function addLamp(surface: LightSurface, zone: number, lamp: ZoneLamp, vs: readonly number[], raw: Float64Array, sign: number, hit: Uint8Array): void {
   const { pos, normal } = surface;
+  const masks = lamp.map((s) => shadowMask(surface, zone, s, vs));
+  // the colour to the power once: only the light's share differs from vertex to vertex
+  const [r, g, b] = lamp[0].color.map((c) => sign * cube(c));
   for (let n = 0; n < vs.length; n++) {
-    if (mask?.[n] === 1) continue;
+    if (repeats(n)) continue;
     const i = vs[n] * 3;
-    const k = contribution(s, pos[i], pos[i + 1], pos[i + 2], normal[i], normal[i + 1], normal[i + 2]);
-    if (k <= DARK) continue;
+    let sum = 0;
+    for (let j = 0; j < lamp.length; j++) {
+      if (masks[j]?.[n] === 1) continue;
+      const k = contribution(lamp[j], pos[i], pos[i + 1], pos[i + 2], normal[i], normal[i + 1], normal[i + 2]);
+      if (k > DARK) sum += k - DARK;
+    }
+    if (!sum) continue;
     hit[n] = 1;
-    raw[i] += sign * s.color[0] * (k - DARK);
-    raw[i + 1] += sign * s.color[1] * (k - DARK);
-    raw[i + 2] += sign * s.color[2] * (k - DARK);
+    const power = cube(sum);
+    raw[i] += r * power;
+    raw[i + 1] += g * power;
+    raw[i + 2] += b * power;
   }
 }
 
+/**
+ * How far back the same corner stands: a quad is two triangles (a b c, a c d), so its fourth and fifth vertex repeat the
+ * first and the third. Their light is copied instead of worked out twice. 0 for a corner's first mention.
+ */
+const repeats = (n: number) => (n % 6 === 3 ? 3 : n % 6 === 4 ? 2 : 0);
+
 /** A lamp's place and kind: the same lamp from one relight to the next (its brightness and colour may change). */
-const lampKey = (s: ZoneSource) => `${s.x},${s.y},${s.z},${s.kind}`;
+const lampKey = (lamp: ZoneLamp) => lamp.map((s) => `${s.x},${s.y},${s.z},${s.kind}`).join("+");
 
 export function relight(
   surface: LightSurface,
@@ -566,7 +623,7 @@ export function relight(
   const fullKey = `${strength}|${key}`;
   const verts = verticesOf(surface);
   // a zone's lamps into the raw sums: all of them anew, or (the same lamps as `was`) only those that changed
-  const paint = (zone: number, colors: Float32Array, raw: Float64Array, was?: readonly ZoneSource[]) => {
+  const paint = (zone: number, colors: Float32Array, raw: Float64Array, was?: readonly ZoneLamp[]) => {
     const list = byRoom.get(zone) ?? [];
     const vs = verts.get(zone) ?? [];
     const k = scale ? scale(zone) : 1;
@@ -574,32 +631,33 @@ export function relight(
     const hit = new Uint8Array(vs.length);
     if (was) {
       // the lamps that went out or changed are taken out, those that came or changed put in
-      const gone = new Map<string, ZoneSource[]>();
+      const gone = new Map<string, ZoneLamp[]>();
       for (const o of was) {
         const k = lampKey(o);
         const at = gone.get(k);
         if (at) at.push(o);
         else gone.set(k, [o]);
       }
-      const came: ZoneSource[] = [];
+      const came: ZoneLamp[] = [];
       for (const s of list) {
         const at = gone.get(lampKey(s));
-        const i = at ? at.findIndex((o) => o.level === s.level && o.color.every((c, j) => c === s.color[j])) : -1;
+        const i = at ? at.findIndex((o) => o.every((p, k) => p.level === s[k].level && p.color.every((c, j) => c === s[k].color[j]))) : -1;
         if (i >= 0) at!.splice(i, 1);
         else came.push(s);
       }
-      for (const at of gone.values()) for (const o of at) addSource(surface, o, vs, shadowMask(surface, zone, o, vs), raw, -1, hit);
-      for (const s of came) addSource(surface, s, vs, shadowMask(surface, zone, s, vs), raw, 1, hit);
+      for (const at of gone.values()) for (const o of at) addLamp(surface, zone, o, vs, raw, -1, hit);
+      for (const s of came) addLamp(surface, zone, s, vs, raw, 1, hit);
     } else {
       hit.fill(1);
       for (const v of vs) raw.fill(0, v * 3, v * 3 + 3);
-      for (const s of list) addSource(surface, s, vs, shadowMask(surface, zone, s, vs), raw, 1, hit);
+      for (const s of list) addLamp(surface, zone, s, vs, raw, 1, hit);
     }
-    // soft saturation: several lamps add up without clipping to flat white
+    // soft saturation: the light never clips to flat white
     const f = strength * 1.6;
     for (let n = 0; n < vs.length; n++) {
-      if (!hit[n]) continue;
-      for (let i = vs[n] * 3; i < vs[n] * 3 + 3; i++) colors[i] = list.length ? (1 - Math.exp(-Math.max(0, raw[i]) * f)) * k : 0;
+      const back = repeats(n);
+      if (!hit[n - back]) continue;
+      for (let i = vs[n] * 3; i < vs[n] * 3 + 3; i++) colors[i] = back ? colors[i - back * 3] : list.length ? (1 - Math.exp(-joined(raw[i]) * f)) * k : 0;
     }
   };
   const lists = new Map(byRoom);

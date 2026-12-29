@@ -1033,3 +1033,29 @@ test("the drain gully and the unvented cylinders have parts that take a colour (
     assert.ok(item.parts.some((p) => p.finish), f);
   }
 });
+
+test("a stair keeps its chosen colours in the looks that map every other colour, a stair of the kit too; a table does not (#927)", async () => {
+  const { CHOSEN_MARK, WALL_TINT } = await import("./palette.ts");
+  const parts = [{ shape: "box", x: 0, z: 0, w: 1, d: 1, y: 0, h: 1, finish: "wood", color: "wood" }];
+  const item = (id: string, kit?: object) => ({ id, name: { en: id }, size: [1, 1, 1], parts, ...(kit ? { kit } : {}) });
+  setPacks([{ id: "t.st", name: "S", publisher: "t", items: [item("kit", { id: "stairs", v: 1 }), item("box")] } as unknown as FurniturePack]);
+  const marks = (type: string, colors?: Furniture["colors"]) => {
+    const buf = new GeoBuffer();
+    pushFurniture(buf, new LineBuffer(), new GeoBuffer(), { id: "s", type, x: 0, z: 0, rotation: 0, w: 1, d: 2, h: 2.6, variant: null, entity: null, power: null, colors } as Furniture);
+    return new Set(buf.c.map((v) => Math.floor(v / WALL_TINT + 0.25)));
+  };
+  try {
+    // Neon, then the light looks (Day and High contrast)
+    for (const light of [false, true]) {
+      setLightLook(light);
+      for (const type of ["stairs", "stairs_u", "pack:t.st:kit"]) {
+        assert.ok(marks(type, { wood: "#4a2c18" }).has(CHOSEN_MARK), `${type} ${light}`);
+        assert.ok(!marks(type).has(CHOSEN_MARK), `${type} without a colour follows the look`);
+      }
+      assert.ok(!marks("pack:t.st:box", { wood: "#4a2c18" }).has(CHOSEN_MARK));
+    }
+  } finally {
+    setLightLook(false);
+    setPacks([]);
+  }
+});

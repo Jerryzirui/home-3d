@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { contrast } from "../scheme.ts";
 import { STAGE } from "../themes.ts";
 import { FLOOR_LOOK } from "./build.ts";
-import { MeshBasicMaterial } from "three";
+import { Color, MeshBasicMaterial, SRGBColorSpace } from "three";
 import { NEON_OWN, neonOwn } from "../look-surface.ts";
 import { DAY_LINE, dayFloor, daySurface, neonSurface, themed } from "./theme.ts";
 
@@ -59,6 +59,9 @@ test("an own model in its file's colours: toned down in Neon, as it is in Day, o
   // the mark is taken off first, then each look; only High contrast passes a vivid file colour on to its fills
   const order = ["c -= vec3(own * ", "if (uTheme == 0) {", `if (tint) return c * ${NEON_OWN.gain.toFixed(2)}`, "!(tint && uTheme == 1)) return c;", "if (tint) return c;"].map((s) => f.indexOf(s));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), order.join());
+  // a colour someone chose passes High contrast untouched and Neon softened, before either look maps anything (#927)
+  const chosen = f.search(/if \(own == 7\.0\) \{\s*if \(uTheme == 1\) return c;\s*if \(uTheme == 0\) return fp3dSoft\(c\);/);
+  assert.ok(chosen > order[0] && chosen < order[1], String(chosen));
 });
 
 // ---- the contrast standard of the looks (#194, A11Y-5) ----
@@ -126,4 +129,32 @@ test("High contrast still tells walls from items from floors (#216)", () => {
 
 test("signal colours keep their colour in High contrast (#216)", () => {
   assert.equal(rgbHex(blueprintSurface(unit(0xffd36b))), "#ffd36b");
+});
+
+test("a chosen colour in a dark style: softer the brighter it is, never lighter, its hue and the order of brightness stay (#927)", async () => {
+  const { softChosen, darkLook } = await import("../look-surface.ts");
+  const lin = (h: number): [number, number, number] => { const c = new Color(h); return [c.r, c.g, c.b]; };
+  const bright = (c: number[]) => new Color().setRGB(c[0], c[1], c[2]).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).l;
+  // whites: a soft light grey
+  for (const h of [0xffffff, 0xf2f1ec, 0xf0ece2]) assert.ok(bright(softChosen(lin(h))) > 0.7 && bright(softChosen(lin(h))) < 0.8, `${h.toString(16)} ${bright(softChosen(lin(h)))}`);
+  // dark ones stay nearly as they are
+  const brown = lin(0x4a2c18);
+  softChosen(brown).forEach((v, i) => assert.ok(v <= brown[i] && v > 0.93 * brown[i]));
+  for (const h of [0x829aa6, 0x1f6f5c, 0xa8322a, 0x101010, 0xffe000]) {
+    const c = lin(h);
+    const out = softChosen(c);
+    const k = out[0] / c[0];
+    out.forEach((v, i) => assert.ok(v <= c[i] && Math.abs(v - c[i] * k) < 1e-9, "one factor for all channels"));
+  }
+  let was = -1;
+  for (let v = 0; v <= 1.0001; v += 0.002) {
+    const at = softChosen([v, v, v])[0];
+    assert.ok(at > was, `order at ${v}`);
+    was = at;
+  }
+  // by a style's values, not its name
+  const palette = { dark: "#07090d", light: "#2c313a", hue: 0, lift: 0.05, contrast: 2.5 };
+  assert.ok(darkLook({ base: "neon" }) && darkLook({ base: "neon", palette }));
+  assert.ok(!darkLook({ base: "neon", palette: { ...palette, light: "#fbfaf7" } }) && !darkLook({ base: "neon", natural: true }));
+  for (const base of ["day", "blueprint", "realistic"] as const) assert.ok(!darkLook({ base }));
 });

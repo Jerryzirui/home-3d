@@ -6,6 +6,7 @@
 import { signedArea, type Floor, type Opening, type Room, type Vec2 } from "../model.ts";
 import { wallCargo, type WallLine } from "./wall-cargo.ts";
 import { insertCorner } from "./room-corners.ts";
+import { tilesAlong } from "./tile-part.ts";
 
 const EPS = 0.006;
 /** The least a wall beside the pulled one keeps (m). */
@@ -130,6 +131,7 @@ export function pullWall(source: Floor, roomId: string, edge: number, sizes = { 
     });
     const openings = new Map<string, Opening>();
     let splits = r.wall_splits;
+    let tiles = r.wall_tiles;
     for (let i = 0; i < m; i++) {
       const j = (i + 1) % m;
       if (!set.has(i) && !set.has(j)) continue;
@@ -150,8 +152,11 @@ export function pullWall(source: Floor, roomId: string, edge: number, sizes = { 
         openings.set(o.id, { ...o, offset });
       }
       if (splits?.[i]?.length) splits = splits.map((l, e) => (e === i && l ? l.map(place).filter((t) => t > EPS && t < length - EPS) : l));
+      // tiles on a part of a wall stay where they are; the rest of a longer wall gets none
+      const own = tiles?.[i];
+      if (own && (own.start || own.end != null)) tiles = tiles!.map((t, e) => (e === i ? tilesAlong(own, own.start ? place(own.start) : 0, own.end != null ? place(own.end) : length, length) : t));
     }
-    return { room: { ...r, points: pts, ...(splits ? { wall_splits: splits } : {}) }, openings };
+    return { room: { ...r, points: pts, ...(splits ? { wall_splits: splits } : {}), ...(tiles ? { wall_tiles: tiles } : {}) }, openings };
   };
 
   // the wall's faces: a wall between rooms stands half on each side of the line, an outer one outside it

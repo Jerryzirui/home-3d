@@ -3,7 +3,7 @@
 
 import { Color, type Material } from "three";
 import { ALL_THERE, type FoldMask } from "./fold.ts";
-import { LIT_MARK, WALL_TINT } from "./palette.ts";
+import { CHOSEN_MARK, LIT_MARK, WALL_TINT } from "./palette.ts";
 
 /** Pure green: no body colour has r = b = 0, so sentinel vertices are told apart by that. */
 export const SHADE_SENTINEL = 0x00ff00;
@@ -167,5 +167,5 @@ export function ownShade(hex: number, glow: { color: ArrayLike<number>; level: n
     c.add(light.multiplyScalar(0.025 * k));
   }
   if (flash > 0) c.lerp(new Color(1, 1, 1), 0.7 * flash);
-  return [[Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b)], (glow || flash > 0 ? LIT_MARK : 1) * WALL_TINT];
+  return [[Math.min(1, c.r), Math.min(1, c.g), Math.min(1, c.b)], (glow || flash > 0 ? LIT_MARK : CHOSEN_MARK) * WALL_TINT];
 }

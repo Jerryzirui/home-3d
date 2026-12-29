@@ -3,6 +3,7 @@
 // edits the corner list: one place, used by the mid-edge "+" handle and by deleting a corner.
 
 import type { Floor, Opening, Room, Vec2, WallHeight } from "../model.ts";
+import { tilePart } from "./tile-part.ts";
 import { generateWalls } from "./walls.ts";
 
 const EPS = 1e-3;
@@ -83,6 +84,13 @@ export function insertCorner(floor: Floor, roomId: string, i: number, p: Vec2): 
     while (list.length <= i) list.push(null);
     list.splice(i + 1, 0, structuredClone(list[i]));
   });
+  // tiles on a part of the wall stay where they are
+  if (room.wall_tiles?.[i]) {
+    const t = room.wall_tiles[i]!;
+    room.wall_tiles[i] = tilePart(t, 0, first);
+    room.wall_tiles[i + 1] = tilePart(t, first, whole);
+    if (!room.wall_tiles.some(Boolean)) delete room.wall_tiles;
+  }
   if (room.wall_slopes) {
     const sl = room.wall_slopes[i] ?? null;
     const hm = sl ? mm(sl[0] + ((sl[1] - sl[0]) * first) / whole) : 0;

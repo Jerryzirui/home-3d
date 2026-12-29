@@ -9,7 +9,7 @@ import { placeBox } from "./labels.ts";
 import { shift } from "./lifts.ts";
 import { Live } from "./live.ts";
 import { markTriangles } from "./marks.ts";
-import { wallFace } from "./pick.ts";
+import { openingUnder, wallFace } from "./pick.ts";
 import { TOOLS } from "./tools.ts";
 import type { Hit, HouseTool } from "./types.ts";
 
@@ -199,4 +199,18 @@ test("a room's name gives its press to what stands under it, and has it over a r
   assert.equal(press({ kind: "furniture", id: "table", y: 0.7 }), "furniture,tap furniture");
   assert.equal(press({ kind: "furniture", id: "rug", y: 0 }), "furniture,tap room");
   assert.equal(press({ kind: "room", id: "lounge", y: 0 }), "room,tap room");
+});
+
+test("a finger takes the door it lies on, not what is seen beside it through the wall (#927)", () => {
+  // the door's top edge runs `edge` px under the finger's middle; the car is behind it, a bin stands before it
+  type At = { kind: "opening" | "furniture"; id: string; d: number };
+  const car: At = { kind: "furniture", id: "car", d: 12 };
+  const door: At = { kind: "opening", id: "gate", d: 10 };
+  const over = (edge: number, mid: At | null = car) => openingUnder((_x, y) => (y >= edge ? door : mid));
+  assert.equal(over(5), "gate");
+  assert.equal(over(11), null, "only just touched");
+  assert.equal(over(30), null);
+  assert.equal(over(5, { ...car, d: 8 }), null, "what stands before the door stays");
+  assert.equal(over(5, null), null, "beside the house nothing is meant");
+  assert.equal(over(-20), null, "the middle has it already");
 });

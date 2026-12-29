@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Floor, Opening, Room } from "../model.ts";
 import { newFloor } from "../model.ts";
 import { buildFloorGeometry } from "./build.ts";
-import { buildLightSurface, lightColors, type LightSource, shadowed, zoneOf } from "./lighting.ts";
+import { buildLightSurface, coneShares, lightColors, type LightSource, shadowed, zoneOf } from "./lighting.ts";
 
 function rect(id: string, x0: number, z0: number, x1: number, z1: number): Room {
   return { id, name: id, area_id: null, points: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]], floor_material: "wood" };
@@ -255,4 +255,64 @@ test("a lamp's light runs out to nothing on the ground: no step where its last c
   const end = line.findIndex((v) => v === 0);
   assert.ok(end > 8, `the light ends at ${end}`);
   assert.ok(line[end - 1]! > 0 && line[end - 1]! < 0.0004, `the last step is ${line[end - 1]}`);
+});
+
+/** The light on a floor before the soft saturation (what `lightColors` shows is 1 - e^(-light)). */
+const light = (c: number) => -Math.log(1 - c);
+
+test("many lamps in one room get brighter lamp by lamp, but never burn the room out to white (#925)", () => {
+  for (const [w, d] of [[2, 2.5], [3.5, 3], [7, 5]]) {
+    const s = surfaceOf({ ...newFloor("f", "F", 0), rooms: [rect("a", 0, 0, w, d)] });
+    const spots = Array.from({ length: 8 }, (_, i) => lamp((w * ((i % 4) + 0.5)) / 4, (d * (Math.floor(i / 4) + 0.5)) / 2, [1, 0.85, 0.6], 0, { kind: "spot" }));
+    const runs = [1, 2, 4, 8].map((n) => lightColors(s, spots.slice(0, n), 0.42));
+    const one = Math.max(...spots.map((l) => Math.max(...lightColors(s, [l], 0.42))));
+    for (const [i, c] of runs.entries()) {
+      if (i) assert.ok(c.every((v, k) => v >= runs[i - 1][k] - 1e-6) && c.some((v, k) => v > runs[i - 1][k] + 0.02), `${w} x ${d} m: step ${i} is brighter, and nowhere darker`);
+      assert.ok(light(Math.max(...c)) <= 2 * light(one) + 1e-6, `${w} x ${d} m: step ${i} stays under twice one lamp`);
+    }
+  }
+});
+
+test("eight lamps on one spot give twice the light of one; dimming one of them is smooth (#925)", () => {
+  const s = surfaceOf({ ...newFloor("f", "F", 0), rooms: [rect("a", 0, 0, 3, 3)] });
+  const at = (sources: LightSource[]) => floorAt(s, lightColors(s, sources), 1.5, 1.5)[0];
+  const one = lamp(1.5, 1.5, [1, 1, 1]);
+  assert.ok(Math.abs(light(at(Array(8).fill(one))) / light(at([one])) - 2) < 1e-3);
+  let last = at([one]);
+  for (let level = 0.02; level <= 1; level += 0.02) {
+    const now = at([one, { ...one, level }]);
+    assert.ok(now >= last - 1e-7 && now - last < 0.02, `level ${level}: ${last} -> ${now}`);
+    last = now;
+  }
+});
+
+test("the three pieces of a strip add up as one lamp; two strips join as two lamps (#925)", () => {
+  const s = surfaceOf({ ...newFloor("f", "F", 0), rooms: [rect("a", 0, 0, 4, 3)] });
+  const strip = (z: number): LightSource[] => {
+    const own = {};
+    return [1, 2, 3].map((x) => lamp(x, z, [1, 1, 1], 0, { level: 0.55, lamp: own }));
+  };
+  const at = (sources: LightSource[]) => light(floorAt(s, lightColors(s, sources), 2, 1.5)[0]);
+  const pieces = strip(1.5).reduce((sum, p) => sum + at([p]), 0);
+  assert.ok(Math.abs(at(strip(1.5)) - pieces) < 1e-5);
+  assert.ok(Math.abs(at([...strip(1.5), ...strip(1.5)]) - pieces * Math.cbrt(2)) < 1e-5);
+});
+
+test("light cones: one alone is as strong as ever, many in one room share, other rooms and far lamps hardly count (#925)", () => {
+  const at = (x: number, room = 0, level = 1) => ({ x, z: 0, level, room });
+  assert.deepEqual(coneShares([]), []);
+  assert.deepEqual(coneShares([at(0)]), [1]);
+  assert.deepEqual(coneShares([at(0, 0, 0.2), at(0.5, 1)]), [1, 1]);
+  // together they are brighter with every lamp, up to about three cones
+  let last = 0;
+  for (let n = 1; n <= 40; n++) {
+    const all = coneShares(Array.from({ length: n }, () => at(0))).reduce((a, b) => a + b);
+    assert.ok(all > last && all < 3.4, `${n} lamps: ${all}`);
+    last = all;
+  }
+  const [near] = coneShares([at(0), at(0.5)]);
+  const [far] = coneShares([at(0), at(12)]);
+  assert.ok(near < 0.8 && far > 0.98, `near ${near}, far ${far}`);
+  // a lamp coming on takes nothing at once
+  assert.ok(coneShares([at(0), at(0.5, 0, 0.01)])[0] > 0.98);
 });

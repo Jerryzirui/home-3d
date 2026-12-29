@@ -2,6 +2,9 @@
 // "Colours" lays the same ones (editor3d/paint.ts).
 
 import { html, nothing } from "lit";
+import { edgeStartCorner } from "../../geometry/openings.ts";
+import { tilesAlong } from "../../geometry/tile-part.ts";
+import type { I18nKey } from "../../i18n.ts";
 import type { Room, WallTiles } from "../../model.ts";
 import { hasWallColours } from "../../viewer/palette.ts";
 import type { Fp3dEditor } from "../editor.ts";
@@ -27,7 +30,7 @@ export function sameTiles(room: Room): WallTiles | null {
 
 /** One step of undo; the first tiles of a home bring a look that shows them, and the panel says so. */
 export function setWallTiles(ed: Fp3dEditor, room: Room, edge: number | null, tiles: WallTiles | null): void {
-  if (tiles && !hasWallColours(ed._doc)) ed._notice = ed.t("wall_colors_shown");
+  if (tiles && !hasWallColours(ed._doc)) ed._notice = ed.t("own_colour_shown");
   ed.change((_, f) => {
     const r = f.rooms.find((x) => x.id === room.id);
     if (r) putTiles(r, edge, tiles);
@@ -47,6 +50,15 @@ export function tileFields(ed: Fp3dEditor, room: Room, edge: number | null) {
     if (next && !next.from) delete next.from;
     setWallTiles(ed, room, edge, next);
   };
+  // one wall: the part of it along the wall, from the corner a door's place counts from too
+  const [a, b] = edge === null ? [] : [room.points[edge], room.points[(edge + 1) % room.points.length]];
+  const long = a && b ? Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 1000) / 1000 : 0;
+  const [first, last] = [now?.start ?? 0, Math.min(long, now?.end ?? long)];
+  const along = (start: number, end: number) => {
+    const next = tilesAlong(now!, start, end, long);
+    if (next) setWallTiles(ed, room, edge, next);
+  };
+  const corner = edge === null ? "" : ed.t(`compass_${edgeStartCorner(room, edge, ed._doc.settings.north ?? 0)}` as I18nKey);
   const kind = !now ? "none" : now.height == null && !now.from ? "full" : "part";
   const from = now?.from ?? 0;
   const upTo = now?.height ?? ed.floor?.height ?? 2.5;
@@ -71,6 +83,10 @@ export function tileFields(ed: Fp3dEditor, room: Room, edge: number | null) {
           ${kind === "part"
             ? html`${ed.len(ed.t("wall_tiles_start"), from, (v) => set({ from: between(v, 0, upTo - 0.05) }), 0.05, 0)}
               ${ed.len(ed.t("wall_tiles_height"), upTo, (v) => set({ height: between(v, from + 0.05, 20) }), 0.05, 0.05)}`
+            : nothing}
+          ${edge !== null && long > 0.1
+            ? html`${ed.len(ed.t("wall_tiles_along_start", { corner }), first, (v) => along(between(v, 0, last - 0.05), last), 0.05, 0)}
+              ${ed.len(ed.t("wall_tiles_along_end", { corner }), last, (v) => along(first, between(v, first + 0.05, long)), 0.05, 0.05)}`
             : nothing}
           ${ed.len(ed.t("wall_tiles_w"), now.w, (v) => set({ w: between(v, 0.02, 3) }), 0.01, 0.02)} ${ed.len(ed.t("wall_tiles_h"), now.h, (v) => set({ h: between(v, 0.02, 3) }), 0.01, 0.02)}
           ${ed.wallColourRow(ed.t("wall_tiles_color"), own(now.color, PLAIN_TILES.color), (hex) => set({ color: hex ?? PLAIN_TILES.color }), PLAIN_TILES.color, "wall_tiles_hint")}

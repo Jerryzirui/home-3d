@@ -121,3 +121,16 @@ test("lamps switched off and on again (gone from the list and back) are taken ou
     assert.ok(worst < 1e-5, `round ${round}: off by ${worst}`);
   }
 });
+
+test("strips switched and dimmed among lamps: taken out and put in as whole lamps (#925)", () => {
+  const s = surfaceOf(floor);
+  const strips = [0.8, 2.2].map((z) => ({ z, own: {} }));
+  const all = (levels: number[]) => [...strips.flatMap(({ z, own }, i) => (levels[i] ? [1, 2, 3].map((x) => ({ ...lamp(x, z, [1, 0.8, 0.6], 0, levels[i] * 0.55), lamp: own })) : [])), ...(levels[2] ? [lamp(2, 1.5, [0.5, 0.7, 1], 0, levels[2])] : [])];
+  let cache = relight(s, all([1, 1, 1]), 0.42, [1], null).cache;
+  for (const levels of [[0.3, 1, 1], [0.3, 0, 1], [0, 0, 1], [1, 0.5, 0], [0, 0.5, 0], [1, 1, 1]]) {
+    cache = relight(s, all(levels), 0.42, [1], cache).cache;
+    const full = lightColors(s, all(levels), 0.42, [1]);
+    const worst = Math.max(...full.map((c, i) => Math.abs(c - cache.colors[i])));
+    assert.ok(worst < 1e-5, `${levels}: off by ${worst}`);
+  }
+});

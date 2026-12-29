@@ -2,6 +2,7 @@
 // wall_color / wall_colors; the 3D pane beside the plan shows a Homely style once a colour is set (where it shows).
 
 import assert from "node:assert/strict";
+import { nothing } from "lit";
 import { test } from "node:test";
 import type { Opening, Room } from "../model.ts";
 import { makeEditor, square } from "./editor-harness.ts";
@@ -121,7 +122,7 @@ test("tiles for all walls or one, each change one undo step; the wall counts the
   const ed = await makeEditor([square("r", 0, 0, 4, 3)]);
   ed._roomId = "r";
   setWallTiles(ed as never, roomOf(ed), null, PLAIN_TILES);
-  assert.equal(ed._notice, ed.t("wall_colors_shown"));
+  assert.equal(ed._notice, ed.t("own_colour_shown"));
   assert.deepEqual(roomOf(ed).wall_tiles, [PLAIN_TILES, PLAIN_TILES, PLAIN_TILES, PLAIN_TILES]);
   setWallTiles(ed as never, roomOf(ed), 1, { ...PLAIN_TILES, height: 1.2 });
   assert.equal(sameTiles(roomOf(ed)), null, "not all the same now");
@@ -147,10 +148,12 @@ test("a glass door's panes and solid part and a frame's colour are fields of the
   assert.ok(form.includes("Solid lower part"));
   ed.setOpeningColour("frame_color", "#223344");
   assert.equal(now().frame_color, "#223344");
-  assert.equal(ed._notice, ed.t("wall_colors_shown"));
+  assert.equal(ed._notice, ed.t("own_colour_shown"));
   ed.undo();
   assert.equal(now().frame_color ?? null, null);
-  assert.ok(!flat(ed.renderPaneFields({ ...now(), style: "interior" })).includes("Panes"), "a solid door has no panes");
+  assert.ok(!flat(ed.renderPaneFields({ ...now(), style: "interior" })).includes("Panes across"), "a solid door has no grid of panes");
+  assert.ok(flat(ed.renderPaneFields({ ...now(), style: "interior" })).includes(ed.t("door_top_panes")), "but small ones at its top (#927)");
+  assert.equal(ed.renderPaneFields({ ...now(), style: "passage" }), nothing);
   assert.ok(flat(ed.renderPaneFields({ ...now(), type: "window", style: "bars", sill: 0.9 })).includes("Panes across"));
 });
 
@@ -168,7 +171,7 @@ test("a door has a colour and one for its other side, a window has neither; the 
   for (const part of ["frame", "leaf"] as const) assert.ok(form().includes(`.base=${houseInLook(part, neon)}`), part);
   ed.setOpeningColour("leaf_color", "#8a5a34");
   assert.equal(now().leaf_color, "#8a5a34");
-  assert.equal(ed._notice, ed.t("wall_colors_shown"));
+  assert.equal(ed._notice, ed.t("own_colour_shown"));
   // now the picture beside the form shows Cozy, and the other side has the door's colour until it gets one
   assert.ok(form().includes(`.base=${houseInLook("frame", styleById("cozy")!)}`));
   assert.ok(form().includes(".base=#8a5a34"));
@@ -199,4 +202,30 @@ test("part of a wall is tiled from a height up to another; from the floor is not
   draw();
   lens[ed.t("wall_tiles_start")](0);
   assert.equal("from" in roomOf(ed).wall_tiles![0]!, false);
+});
+
+test("tiles begin and end along one wall, from the corner its label names; the whole wall is not saved (#927)", async () => {
+  const { tileFields } = await import("./editor/wall-tiles.ts");
+  const ed = await makeEditor([square("r", 0, 0, 4, 3)]);
+  ed._roomId = "r";
+  setWallTiles(ed as never, roomOf(ed), 0, PLAIN_TILES);
+  const lens: Record<string, { v: number; set: (v: number) => void }> = {};
+  const len = ed.len.bind(ed);
+  ed.len = (label: string, v: number, set: (v: number) => void, ...rest: number[]) => ((lens[label] = { v, set }), len(label, v, set, ...rest));
+  const corner = ed.t("compass_w");
+  const [start, end] = [ed.t("wall_tiles_along_start", { corner }), ed.t("wall_tiles_along_end", { corner })];
+  const tiles = () => (tileFields(ed as never, roomOf(ed), 0), roomOf(ed).wall_tiles![0]!);
+  tiles();
+  assert.deepEqual([lens[start].v, lens[end].v], [0, 4], "the whole wall");
+  lens[start].set(1);
+  assert.equal(tiles().start, 1);
+  lens[end].set(0.5);
+  assert.ok(Math.abs(tiles().end! - 1.05) < 1e-9, "never before its start");
+  ed.undo();
+  assert.equal("end" in tiles(), false, "one step each");
+  lens[start].set(0);
+  tiles();
+  lens[end].set(9);
+  assert.deepEqual(tiles(), PLAIN_TILES);
+  assert.ok(!flat(tileFields(ed as never, roomOf(ed), null)).includes("corner"), "not for all walls at once");
 });

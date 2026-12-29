@@ -134,6 +134,9 @@ WALL_TILES_SCHEMA = vol.Schema(
         vol.Optional("height"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.05, max=20))),
         # how high above the floor they begin (a splashback over a worktop; None = at the floor)
         vol.Optional("from"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=20))),
+        # where they begin and end along the wall, from its first corner (None = the whole wall, #927)
+        vol.Optional("start"): vol.Any(None, _LENGTH),
+        vol.Optional("end"): vol.Any(None, _LENGTH),
         vol.Required("w"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=3)),
         vol.Required("h"): vol.All(vol.Coerce(float), vol.Range(min=0.02, max=3)),
         vol.Required("color"): _HEX_COLOR,
@@ -303,6 +306,8 @@ OPENING_SCHEMA = vol.Schema(
             None, vol.All([vol.All(vol.Coerce(int), vol.Range(min=1, max=12))], vol.Length(min=2, max=2))
         ),
         vol.Optional("panel_height"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=3))),
+        # solid doors: so many small panes side by side at the top of each leaf (None = none, #927)
+        vol.Optional("top_panes"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=1, max=6))),
         # front doors with sidelights: one on the hinge side, and the widths (None = automatic)
         vol.Optional("sidelight_hinge", default=False): bool,
         vol.Optional("sidelight_width", default=None): vol.Any(

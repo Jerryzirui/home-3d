@@ -4,7 +4,7 @@
 // editor, the 3D bundle and later looks and materials (#39, #40) share this list.
 
 import { COLOUR_ROLES } from "./item-format.ts";
-import { isPackType, packItem } from "./packs.ts";
+import { isPackType, packItem, type PackItem, type PackPart } from "./packs.ts";
 
 /** The colour roles, in the order the item panel lists them (item-format.ts holds them, as the backend does). */
 export { COLOUR_ROLES };
@@ -171,6 +171,27 @@ const BUILTIN_ROLES: Record<string, string> = {
   wifi_ap: "white metal",
   water_heater: "white dark",
 };
+
+/** The part of a pack lamp that is its shade: the largest one that glows. */
+export function shadePart(item: PackItem): PackPart | null {
+  let best: PackPart | null = null;
+  let most = 0;
+  for (const p of item.parts) {
+    const size = p.glow ? p.w * item.size[0] * p.d * item.size[1] * p.h * item.size[2] : 0;
+    if (size > most) [best, most] = [p, size];
+  }
+  return best;
+}
+
+/** Lamps whose glowing part is a shade, not a spot, a panel or a strip that is all light. */
+const SHADED = new Set(["ceiling", "pendant", "floor", "table", "wall"]);
+
+/** The role a pack lamp's shade takes its colour from (#927), null for one without a shade or a role. */
+export function shadeRole(item: PackItem | undefined): ColourRole | null {
+  const part = item?.light && SHADED.has(item.light) ? shadePart(item) : null;
+  const role = part && (part.finish ?? part.color);
+  return role && !role.startsWith("#") ? (role as ColourRole) : null;
+}
 
 /** The roles an item is drawn in, in panel order: a pack item's from its parts, a built-in's from its model. */
 export function itemColourRoles(type: string): ColourRole[] {

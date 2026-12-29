@@ -191,3 +191,19 @@ test("a part offers 2-3 finishes that fit it, its usual one first, and keeps a s
   const kept = partFinishes("glass", "fabric");
   assert.equal(kept[kept.length - 1], "fabric", "a saved finish stays to be seen and changed");
 });
+
+test("stairs of every kind say steps, risers and handrail, and a pack lamp's shade is a shade (#927)", () => {
+  // as a recipe saved before names them: "Frame", "Top", "Panels" ...
+  const parts = ["wood", "white", "dark"].map((color, i) => ({ shape: "box", x: 0, z: 0, w: 1, d: 1, y: i / 3, h: 0.3, color }));
+  const stair = { id: "stair", name: { en: "Stairs" }, size: [1, 2, 2.6], parts, kit: { id: "stairs", v: 1 }, role_names: { wood: "top", white: "panels", dark: "handles" } };
+  const lamp = (id: string, light: string) => ({ id, name: { en: id }, size: [0.4, 0.4, 1.5], light, parts: [{ shape: "box", x: 0, z: 0, w: 0.1, d: 0.1, y: 0, h: 0.8, color: "metal" }, { shape: "cyl", x: 0, z: 0, w: 1, d: 1, y: 0.8, h: 0.2, color: "white", glow: true }] });
+  setPacks([{ id: "t.n", name: "N", publisher: "t", items: [stair, lamp("floor", "floor"), lamp("spot", "spot")] } as unknown as FurniturePack]);
+  try {
+    for (const type of ["stairs", "stairs_u", "pack:t.n:stair"]) assert.deepEqual((["wood", "white", "dark"] as const).map((r) => partName(type, r, ["wood", "white", "dark"])), ["steps", "risers", "handrail"], type);
+    assert.equal(partName("pack:t.n:floor", "white", ["metal", "white"]), "shade");
+    assert.notEqual(partName("pack:t.n:floor", "metal", ["metal", "white"]), "shade");
+    assert.notEqual(partName("pack:t.n:spot", "white", ["metal", "white"]), "shade");
+  } finally {
+    setPacks([]);
+  }
+});

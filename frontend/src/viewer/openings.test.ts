@@ -313,6 +313,22 @@ test("a glass door has as many panes as it says, and a solid lower part (#923)",
   assert.ok(lowest(door({ panel_height: 3 }).glass) < 2, "some glass is always left");
 });
 
+test("small panes at the top of a solid door: on both faces, in each leaf, in place of the style's own (#927)", () => {
+  const door = (extra: Partial<Opening>) => amount(info("d", 1, 0.9, 0, 2.1, { type: "door", style: "interior", ...extra }));
+  const plain = door({});
+  assert.equal(plain.glass.count, 0);
+  const pane = door({ top_panes: 1 }).glass.count;
+  assert.ok(pane > 0);
+  for (const n of [2, 3, 4]) assert.equal(door({ top_panes: n }).glass.count, n * pane, String(n));
+  assert.ok(lowest(door({ top_panes: 3 }).glass) > 1.5, "only the top");
+  const z = door({ top_panes: 2 }).glass;
+  assert.equal(new Set(Array.from({ length: z.count }, (_, i) => Math.round(z.getZ(i) * 1000))).size, 2, "both faces");
+  assert.equal(door({ top_panes: 3, leaves: 2 }).glass.count, 6 * pane);
+  assert.equal(door({ top_panes: 3, style: "front" }).glass.count, 3 * pane, "without the slit beside the handle");
+  assert.deepEqual(door({ top_panes: 3, style: "glass" }), door({ style: "glass" }), "a glass door has its own panes");
+  assert.deepEqual(door({ top_panes: 0 }), plain);
+});
+
 test("a window's glazing bars take the panes it says, two by two without (#923)", () => {
   const win = (extra: Partial<Opening>) => amount(info("w", 1, 1.2, 0.9, 2.2, { style: "bars", ...extra })).frames;
   assert.equal(win({ panes: [2, 2] }), win({}));
@@ -324,7 +340,7 @@ test("frames take the house's colour, an opening's own wins; other looks and pla
   const own = info("w", 1, 1.2, 0.9, 2.2, { frame_color: "#7a2f2f" });
   try {
     setWallTints(false, null, "#223344");
-    assert.equal(amount(own).own, 0, "Neon keeps its lines");
+    assert.ok(amount(own).own > 0, "a chosen colour is kept in Neon, Day and High contrast too (#927)");
     setWallTints(true);
     assert.equal(amount(win).own, 0);
     assert.ok(amount(own).own > 0);
@@ -378,7 +394,8 @@ test("a door takes its own colour, its other side another, and inside doors the 
     const glass = chosen(door({ style: "glass", panel_height: 0.8, frame_color: "#22aa22", leaf_color: "#aa2222" }));
     assert.ok(glass.green.n > glass.red.n && glass.red.n > 0);
     setWallTints(false, null, null, "#2222aa");
-    assert.deepEqual(chosen(door({ leaf_color: "#aa2222" })), {}, "Neon keeps its look");
+    assert.deepEqual(Object.keys(chosen(door({ leaf_color: "#aa2222" }))), ["red"], "in every look (#927)");
+    assert.deepEqual(Object.keys(chosen(door({}))), ["blue"]);
   } finally {
     setWallTints(false);
   }
@@ -398,4 +415,16 @@ test("garage doors of every kind take a colour, shut and half open, and keep the
   } finally {
     setWallTints(false);
   }
+});
+
+test("the panes at the top of a door are small, lie flat and stand evenly, for every count and width (#927)", async () => {
+  const { topPaneSize } = await import("./openings.ts");
+  for (const leaf of [0.35, 0.45, 0.7, 0.9, 1.25])
+    for (let n = 1; n <= 6; n++) {
+      const { pane, gap, high } = topPaneSize(leaf, 2, n);
+      assert.ok(pane > 0.03 && pane <= 0.22 && high <= 0.13 && high < pane, `${leaf} ${n}`);
+      assert.ok(gap > 0.015 && Math.abs(n * pane + (n + 1) * gap - leaf) < 1e-9, `${leaf} ${n}`);
+    }
+  const { pane, high } = topPaneSize(0.9, 2, 2);
+  assert.ok(Math.abs(pane - 0.22) < 1e-9 && Math.abs(high - 0.13) < 1e-9);
 });

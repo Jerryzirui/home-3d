@@ -314,14 +314,15 @@ In the editor, a room's **Walls** fold sets one colour for all its walls. Each w
 
 ### Tiles, frames, stairs and lamp shades
 
-- **Tiles:** in a room's **Walls** fold choose **Whole wall** or **Up to a height**, for all walls or for one. **Tiled from** starts the tiles above the floor, for a splashback over a worktop. Then set the size of a tile and the colours of the tiles and the joints. In the 3D editor press **Colours** and **Tiles**, choose one and tap a room; **One wall** and **Half height** are there too.
+- **Tiles:** in a room's **Walls** fold choose **Whole wall** or **Up to a height**, for all walls or for one. **Tiled from** starts the tiles above the floor, for a splashback over a worktop. One wall also has **Begins** and **Ends**, for tiles behind a hob or a basin only; the label names the corner they are measured from. Then set the size of a tile and the colours of the tiles and the joints. In the 3D editor press **Colours** and **Tiles**, choose one and tap a room; **One wall** and **Half height** are there too.
 - **Window and door frames:** **Window and door frames** in the Settings page colours them all. A window or door with its own **Frame colour** keeps that.
 - **Doors and garage doors:** **Inside doors** in the Settings page colours all doors inside the house. A door with its own **Door colour** keeps that, and a second one is for the other side or the outside. An open door stays orange.
 - **Glass doors:** a door of the type glass door has **Panes across**, **Panes down** and **Solid lower part**. A window with glazing bars has the panes too.
+- **Solid doors:** **Panes at the top** puts a row of up to six panes in the top of the door, on both sides.
 - **Stairs:** under **Appearance** the steps, the risers and the handrail each take a colour.
 - **Lamps:** under **Appearance** the shade takes a colour. The lamp glows in it when it is on.
 
-The colours of tiles, frames and doors show where wall colours show. The other styles draw the joints of the tiles only.
+The colours that you choose for tiles, frames, doors, stairs and lamp shades show in every style, Day and High contrast too. The dark styles, such as Neon, show light colours a little softer. A part without a colour of its own follows the style.
 
 ### Own styles
 

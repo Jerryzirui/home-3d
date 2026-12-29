@@ -6,7 +6,7 @@
 import { Color } from "three";
 import { pointInPolygon, type Room, type Vec2, type WallTiles } from "../model.ts";
 import { type GeoBuffer, shade, sideLight } from "./geo.ts";
-import { hexColor, WALL_TINT, wallTinting } from "./palette.ts";
+import { CHOSEN_MARK, hexColor, WALL_TINT } from "./palette.ts";
 
 /** The tiles on wall `edge` of a room, null for none (or for sizes nothing can be laid with). */
 export function tilesOf(room: Pick<Room, "wall_tiles">, edge: number): WallTiles | null {
@@ -19,20 +19,20 @@ interface Corner {
   c: number[];
 }
 
-const mix = (a: Corner, b: Corner, y: number): Corner => {
-  const t = (y - a.p[1]) / (b.p[1] - a.p[1]);
+/** A point `t` (0 … 1) of the way from one corner to the other. */
+const mix = (a: Corner, b: Corner, t: number): Corner => {
   const at = (u: number[], v: number[]) => u.map((x, i) => x + (v[i] - x) * t);
   return { p: at(a.p, b.p), c: at(a.c, b.c) };
 };
 
-/** The part of a flat polygon below (`k` 1) or above (-1) the height `y`. */
-function side(poly: Corner[], y: number, k: 1 | -1): Corner[] {
+/** The part of a flat polygon where `of` (its height, its place along the wall) is under (`k` 1) or over (-1) `limit`. */
+function side(poly: Corner[], of: (v: Corner) => number, limit: number, k: 1 | -1): Corner[] {
   const out: Corner[] = [];
   poly.forEach((a, i) => {
     const b = poly[(i + 1) % poly.length];
-    const [da, db] = [(y - a.p[1]) * k, (y - b.p[1]) * k];
+    const [da, db] = [(limit - of(a)) * k, (limit - of(b)) * k];
     if (da >= 0) out.push(a);
-    if (da * db < 0) out.push(mix(a, b, y));
+    if (da * db < 0) out.push(mix(a, b, da / (da - db)));
   });
   return out.length >= 3 ? out : [];
 }
@@ -60,12 +60,11 @@ function tiledEdge(rooms: readonly Room[], x: number, z: number, nx: number, nz:
 }
 
 /**
- * Lays the tiles on the sides of one wall: its triangles from `start` on, whose long sides run along `axis`. What is under
- * the tiles' height takes their colour (where wall colours are built in) and is copied into `joints` for the grid; what is
- * above stays as it is. A wall without tiles is left exactly as it was built.
+ * Lays the tiles on the sides of one wall: its triangles from `start` on, whose long sides run along `axis`. What lies
+ * within the tiles' height and their part of the wall takes their colour (in every look, palette.ts CHOSEN_MARK) and is copied into `joints` for the grid; what is
+ * beside or above stays as it is. A wall without tiles is left exactly as it was built.
  */
 export function layTiles(buf: GeoBuffer, start: number, axis: Vec2, rooms: readonly Room[], joints: GeoBuffer): void {
-  const own = wallTinting();
   const end = buf.p.length / 9;
   for (let t = start; t < end; t++) {
     const tri: Corner[] = [0, 1, 2].map((k) => ({ p: buf.p.slice((t * 3 + k) * 3, (t * 3 + k) * 3 + 3), c: buf.c.slice((t * 3 + k) * 3, (t * 3 + k) * 3 + 3) }));
@@ -80,21 +79,30 @@ export function layTiles(buf: GeoBuffer, start: number, axis: Vec2, rooms: reado
     const { tiles, from, along } = at;
     const top = tiles.height ?? Infinity;
     const bottom = tiles.from ?? 0;
-    const upTo = side(tri, top, 1);
-    // a splashback begins above the floor; without a start the tiles go down as far as the wall does
-    const low = bottom > 0 ? side(upTo, bottom, -1) : upTo;
+    const first = tiles.start ?? 0;
+    const last = tiles.end ?? Infinity;
+    const height = (v: Corner) => v.p[1];
+    const way = (v: Corner) => (v.p[0] - from[0]) * along[0] + (v.p[2] - from[1]) * along[1];
+    const rest: Corner[][] = [];
+    // cuts the wall's own part off what is left of the triangle. Without a limit nothing is cut: the tiles go as far as the wall does
+    const cut = (poly: Corner[], of: (v: Corner) => number, limit: number, k: 1 | -1): Corner[] => {
+      rest.push(side(poly, of, limit, k === 1 ? -1 : 1));
+      return side(poly, of, limit, k);
+    };
+    let low = top < Infinity ? cut(tri, height, top, 1) : tri;
+    if (bottom > 0) low = cut(low, height, bottom, -1);
+    if (first > 0) low = cut(low, way, first, -1);
+    if (last < Infinity) low = cut(low, way, last, 1);
     if (!low.length) continue;
-    const high = side(tri, top, -1);
-    const under = bottom > 0 ? side(upTo, bottom, 1) : [];
     const fold = buf.f[t * 3];
     const light = sideLight(nx, nz);
     // the walls' own shade towards the floor (geo.ts pushPrism)
-    const lit = (hex: string, y: number, mark: number) => {
+    const lit = (hex: string, y: number) => {
       const s = shade(hexColor(hex)!, (0.5 + 0.5 * Math.min(1, Math.max(0, y / 1.6))) * light);
-      return [s.r + mark, s.g + mark, s.b + mark];
+      return [s.r, s.g, s.b].map((v) => v + CHOSEN_MARK * WALL_TINT);
     };
-    const laid = own ? low.map((v) => ({ p: v.p, c: lit(tiles.color, v.p[1], WALL_TINT) })) : low;
-    const fans = [laid, high, under].flatMap((poly) => Array.from({ length: Math.max(0, poly.length - 2) }, (_, i) => [poly[0], poly[i + 1], poly[i + 2]]));
+    const laid = low.map((v) => ({ p: v.p, c: lit(tiles.color, v.p[1]) }));
+    const fans = [laid, ...rest].flatMap((poly) => Array.from({ length: Math.max(0, poly.length - 2) }, (_, i) => [poly[0], poly[i + 1], poly[i + 2]]));
     fans.forEach((f, i) => {
       if (i) return void buf.tri(f[0].p, f[1].p, f[2].p, colour(f[0].c), colour(f[1].c), colour(f[2].c), undefined, fold);
       // the first takes the triangle's own place: a wall's triangles stay together
@@ -105,12 +113,10 @@ export function layTiles(buf: GeoBuffer, start: number, axis: Vec2, rooms: reado
         }
       });
     });
-    const uv = (v: Corner) => [(v.p[0] - from[0]) * along[0] + (v.p[2] - from[1]) * along[1], v.p[1] - bottom];
-    // where no wall colours show, the joints are lines like the ones of a tiled floor
-    const grout = low.map((v) => colour(lit(own ? tiles.grout : PLAIN_JOINT, v.p[1], own ? WALL_TINT : 0)));
+    const uv = (v: Corner) => [way(v) - first, v.p[1] - bottom];
+    const grout = low.map((v) => colour(lit(tiles.grout, v.p[1])));
     for (let i = 1; i + 1 < low.length; i++) joints.tri(low[0].p, low[i].p, low[i + 1].p, grout[0], grout[i], grout[i + 1], [low[0], low[i], low[i + 1]].flatMap(uv), fold, [tiles.w, tiles.h]);
   }
 }
 
-const PLAIN_JOINT = "#2c6a88";
 const colour = (c: number[]): Color => new Color().setRGB(c[0], c[1], c[2]);

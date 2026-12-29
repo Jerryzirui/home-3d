@@ -138,6 +138,8 @@ export const PLAN_CONTRACT = {
             {
               "height": 1.2,
               "from": 0.9,
+              "start": 0.4,
+              "end": 2.2,
               "w": 0.2,
               "h": 0.1,
               "color": "#f2f2ee",
@@ -187,6 +189,7 @@ export const PLAN_CONTRACT = {
             4
           ],
           "panel_height": 0.6,
+          "top_panes": 3,
           "sidelight_hinge": true,
           "sidelight_width": 0.825,
           "sidelight_width2": 0.825,

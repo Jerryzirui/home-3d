@@ -3,9 +3,10 @@
 // that gives its swatch popover the preset colours and the 2-3 finishes that fit it. Pure data and helpers, no DOM;
 // only the editor imports it (its texts are in the editor's table, i18n-late.ts).
 
-import { COLOUR_PRESETS, PAINT_COLOURS, type ColourPreset, type ColourRole } from "./colour-roles.ts";
+import { COLOUR_PRESETS, PAINT_COLOURS, shadeRole, type ColourPreset, type ColourRole } from "./colour-roles.ts";
 import { PART_NAMES } from "./item-format.ts";
-import { packInfo, packRoleNames } from "./packs.ts";
+import { STAIR_TYPES } from "./model.ts";
+import { packInfo, packItem, packRoleNames } from "./packs.ts";
 import { usualMaterial, type Material } from "./role-materials.ts";
 
 export type PartName = (typeof PART_NAMES)[number];
@@ -54,10 +55,13 @@ const isPartName = (v: unknown): v is PartName => typeof v === "string" && (PART
  * the colour-word roles in the order the item lists them (`roles`), and "Details" for its accent.
  */
 export function partName(type: string, role: ColourRole, roles: readonly ColourRole[]): PartName | StairPart {
-  if (type === "stairs" || type === "stairs_u") return STAIR_PARTS[role as keyof typeof STAIR_PARTS] ?? "details";
+  // a stair of the kit too, whatever a recipe saved before says (#927)
+  const stair = STAIR_TYPES.has(type) || packInfo(type)?.kit?.id === "stairs" ? STAIR_PARTS[role as keyof typeof STAIR_PARTS] : undefined;
+  if (stair) return stair;
   if (type.startsWith("lamp_")) return "shade";
   const own = packRoleNames(type)?.[role];
   if (isPartName(own)) return own;
+  if (role === shadeRole(packItem(type))) return "shade";
   if (packInfo(type)?.vehicle) {
     const part = VEHICLE_PARTS[role];
     if (part) return part;

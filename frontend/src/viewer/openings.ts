@@ -5,7 +5,7 @@
 
 import { HOUSE_NATURAL, HOUSE_NEON } from "../look-surface.ts";
 import { Color, Float32BufferAttribute, type BufferGeometry } from "three";
-import { sidelightLayout, isFrontDoor, openingStyle, panesOf } from "../model.ts";
+import { sidelightLayout, isFrontDoor, openingStyle, panesOf, topPanesOf } from "../model.ts";
 import type { Opening } from "../model.ts";
 import type { OpeningInfo } from "./build.ts";
 import { ALWAYS, GeoBuffer, shade } from "./geo.ts";
@@ -88,9 +88,9 @@ interface FramePaint {
   sash: Color;
 }
 
-/** An opening's own frame colour, else the house's; null where wall colours do not show, or for neither. */
+/** An opening's own frame colour, else the house's; null for neither. */
 function framePaint(o: Opening): FramePaint | null {
-  const hex = wallTinting() ? (hexColor(o.frame_color) ?? frameColor()) : null;
+  const hex = hexColor(o.frame_color) ?? frameColor();
   if (hex === null) return null;
   return { frame: ownPaint(new Color(hex)), top: ownPaint(new Color(hex).lerp(new Color(0xffffff), 0.06)), sash: ownPaint(shade(hex, 0.93)) };
 }
@@ -107,20 +107,20 @@ interface FacePaint {
   top: Color;
 }
 
+const facePaint = (h: number): FacePaint => ({ side: ownPaint(new Color(h)), top: ownPaint(new Color(h).lerp(new Color(0xffffff), 0.06)) });
+
 /**
  * The colour someone chose for a leaf (#923): its own, else the house's for a door inside; its other side may have another.
- * Null for neither. Where wall colours do not show it is `plain`, in as many pieces (the zoom style pairs the two, #456).
+ * Null for neither. A side without one is `plain`, the style's own.
  */
-function leafPaint(o: Opening, exterior: boolean, plain: FacePaint, plainHex: number): LeafPaint | null {
+function leafPaint(o: Opening, exterior: boolean, plain: FacePaint): LeafPaint | null {
   const own = hexColor(o.leaf_color);
   const other = hexColor(o.leaf_color_out);
   const hex = own ?? (o.type === "door" && !exterior ? doorColor() : null);
   if (hex === null && other === null) return null;
   const two = other !== null;
-  if (!wallTinting()) return { room: plain, out: plain, two };
-  const face = (h: number): FacePaint => ({ side: ownPaint(new Color(h)), top: ownPaint(new Color(h).lerp(new Color(0xffffff), 0.06)) });
-  const room = face(hex ?? plainHex);
-  return { room, out: other === null ? room : face(other), two };
+  const room = hex === null ? plain : facePaint(hex);
+  return { room, out: other === null ? room : facePaint(other), two };
 }
 
 /** A board of a leaf; its side towards the room is at `n1`, or at `n0` when `flip`. */
@@ -431,6 +431,34 @@ function withHomes(g: BufferGeometry, tris: readonly { start: number; end: numbe
   return g;
 }
 
+/** The size of the panes at the top of a door (m): small ones lying flat, with the same way between them and to the edges. */
+export function topPaneSize(leaf: number, height: number, n: number): { pane: number; gap: number; high: number } {
+  const least = Math.min(0.05, leaf * 0.06);
+  const pane = Math.min(0.22, (leaf - (n + 1) * least) / n);
+  return { pane, gap: (leaf - n * pane) / (n + 1), high: Math.min(0.13, pane * 0.6, height * 0.08) };
+}
+
+/**
+ * Small panes side by side at the top of a solid leaf (#927): a slim raised rim round each, in the leaf's own colours, and
+ * its glass on both faces, for the leaf is solid.
+ */
+function topPanes(frames: GeoBuffer, glass: GeoBuffer, tf: Tf, lw: number, thick: number, S: number, T: number, n: number, leaf: LeafPaint, flip: boolean, cut: number, bucket: number): void {
+  const { pane, gap, high } = topPaneSize(lw, T - S, n);
+  const y1 = T - Math.min(0.15, (T - S) * 0.08);
+  const y0 = y1 - high;
+  const rim = 0.014;
+  const board = (a: number, b: number, from: number, to: number) => leafBoard(frames, tf, a, b, -thick - 0.008, 0.008, from, to, leaf, flip, cut, bucket);
+  for (let k = 0; k < n; k++) {
+    const a = gap + k * (pane + gap);
+    const b = a + pane;
+    board(a - rim, a, y0 - rim, y1 + rim);
+    board(b, b + rim, y0 - rim, y1 + rim);
+    board(a, b, y0 - rim, y0);
+    board(a, b, y1, y1 + rim);
+    for (const face of [0.001, -thick - 0.001]) panel(glass, tf, a, b, face, y0, y1, OP.GLASS, cut, bucket);
+  }
+}
+
 export function buildOpeningParts(infos: readonly OpeningInfo[], states: ReadonlyMap<string, OpeningState>, cut: number): OpeningParts {
   const frames = new GeoBuffer();
   const glass = new GeoBuffer();
@@ -460,8 +488,7 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
     const pen: WindowPen | null = info.head ? { frames, glass, blinds, tf, cut, bucket, frame: frameC, top: headC, glassColor: OP.GLASS } : null;
     // a passage (wall opening without a door) shows nothing but the gap in the wall
     const passage = info.opening.type === "door" && openingStyle(info.opening, info.exterior) === "passage";
-    const plainGarage: FacePaint = { side: new Color(OP.LEAF), top: new Color(OP.LEAF_TOP) };
-    const garage = info.opening.type === "garage" ? leafPaint(info.opening, info.exterior, plainGarage, HOUSE_NATURAL.garage) : null;
+    const garage = info.opening.type === "garage" ? leafPaint(info.opening, info.exterior, wallTinting() ? facePaint(HOUSE_NATURAL.garage) : { side: new Color(OP.LEAF), top: new Color(OP.LEAF_TOP) }) : null;
     if ((info.opening.type === "door" && !passage) || info.opening.type === "garage") {
       // door frame (Zarge) around the opening, covering the reveal on both faces; an open garage door glows warm
       const n0 = -info.faceOut - 0.012;
@@ -545,7 +572,7 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
         const leafTop = warm ? shade(OPEN_WARM, 0.9) : new Color(front ? OP.LEAF_FRONT_TOP : OP.LEAF_TOP);
         // the side towards the room is the face it lies flush with when it swings in
         const flip = s < 0;
-        const chosen = leafPaint(info.opening, info.exterior, { side: leafC, top: leafTop }, front ? OP.LEAF_FRONT : OP.LEAF);
+        const chosen = leafPaint(info.opening, info.exterior, { side: leafC, top: leafTop });
         const orange: FacePaint = { side: leafC, top: leafTop };
         const leaf: LeafPaint = chosen && !warm ? chosen : { room: orange, out: orange, two: !!chosen?.two };
         if (style === "glass") {
@@ -574,7 +601,9 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
           leafBoard(frames, leafTf, 0, lw, -thick, 0, S + 0.01, T - 0.01, leaf, flip, cut, bucket);
         }
         // the pane on both faces of the solid leaf: from outside the leaf hid it (#712)
-        for (const n of [0.001, -thick - 0.001]) {
+        const small = style === "glass" ? 0 : topPanesOf(info.opening);
+        if (small) topPanes(frames, glass, leafTf, lw, thick, S, T, small, leaf, flip, cut, bucket);
+        else for (const n of [0.001, -thick - 0.001]) {
           if (style === "front_glass") panel(glass, leafTf, 0.12, lw - 0.12, n, S + (T - S) * 0.55, T - 0.18, OP.GLASS, cut, bucket);
           else if (front) panel(glass, leafTf, 0.1, 0.18, n, S + 0.3, T - 0.3, OP.GLASS, cut, bucket);
         }

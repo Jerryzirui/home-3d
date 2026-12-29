@@ -120,13 +120,16 @@ function apply(h: House, at: Target | "all"): void {
   }
   if (at !== "all" && at.edge !== null && "tiles" in p) {
     const room = rooms.find((r) => r.id === at.roomId);
-    if (room && JSON.stringify(room.wall_tiles?.[at.edge] ?? null) !== JSON.stringify(p.tiles)) setWallTiles(ed, room, at.edge, p.tiles);
+    const was = room?.wall_tiles?.[at.edge] ?? null;
+    // other tiles go on the same part of the wall (#927)
+    const next = p.tiles && { ...p.tiles, ...(was?.start ? { start: was.start } : {}), ...(was?.end != null ? { end: was.end } : {}) };
+    if (room && JSON.stringify(was) !== JSON.stringify(next)) setWallTiles(ed, room, at.edge, next);
     return;
   }
   const meant = (r: Room) => at === "all" || r.id === at.roomId;
   if (!rooms.some((r) => meant(r) && paintRoom(structuredClone(r), p))) return;
   // the first colour of a home brings a look that shows colours, and the panel says so
-  if (!hasWallColours(ed._doc) && !("material" in p)) ed._notice = s.side !== "floor" ? ed.t("wall_colors_shown") : ed.t("floor_colour_shown");
+  if (!hasWallColours(ed._doc) && !("material" in p)) ed._notice = s.side === "tiles" ? ed.t("own_colour_shown") : s.side === "walls" ? ed.t("wall_colors_shown") : ed.t("floor_colour_shown");
   ed.change((_, f) => f.rooms.filter(meant).forEach((r) => paintRoom(r, p)));
 }
 

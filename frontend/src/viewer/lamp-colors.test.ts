@@ -161,14 +161,14 @@ test("a hanging lamp that is off is drawn dot by dot from above; without the mar
 
 test("a shade in a chosen colour is that colour when it is off, and keeps its hue when it is on (#923)", async () => {
   const { ownShade } = await import("./lamp-colors.ts");
-  const { LIT_MARK, WALL_TINT } = await import("./palette.ts");
+  const { CHOSEN_MARK, LIT_MARK, WALL_TINT } = await import("./palette.ts");
   const { Color } = await import("three");
   const hue = (c: readonly number[]) => new Color(c[0], c[1], c[2]).getHSL({ h: 0, s: 0, l: 0 });
   for (const hex of [0x2e3f66, 0xc0643f, 0x3f6b4f]) {
     const own = new Color(hex);
     const [off, mark] = ownShade(hex, null);
     assert.deepEqual(off, [own.r, own.g, own.b]);
-    assert.equal(mark, WALL_TINT);
+    assert.equal(mark, CHOSEN_MARK * WALL_TINT);
     const [on, lit] = ownShade(hex, { color: [1, 0.85, 0.6], level: 1 });
     assert.equal(lit, LIT_MARK * WALL_TINT);
     assert.ok(relLuminance(on) > 1.4 * relLuminance(off), "lit it is brighter");

@@ -7,16 +7,16 @@ import type { Vec2 } from "../model.ts";
 import { clipWhere, frameBars, inset, outlineOfHead, rectInside, spanAt, type Bar } from "../geometry/window-shape.ts";
 import type { OpeningInfo } from "./build.ts";
 import { ALWAYS, type GeoBuffer, shade } from "./geo.ts";
-import { WALL_TINT } from "./palette.ts";
+import { CHOSEN_MARK, WALL_TINT } from "./palette.ts";
 
 type Tf = (x: number, n: number, y: number) => number[];
 
-/** Frame colours someone chose (#923): what is drawn in one keeps it in every look that shows wall colours (palette.ts WALL_TINT). */
+/** Frame colours someone chose (#923): what is drawn in one keeps it in every look (palette.ts CHOSEN_MARK). */
 const OWN = new WeakSet<Color>();
 export const ownPaint = (c: Color): Color => (OWN.add(c), c);
 /** Marks what was drawn since `from` when its colour is one of those. */
 export function keepOwn(buf: GeoBuffer, from: number, side: Color): void {
-  if (OWN.has(side)) for (let i = from; i < buf.c.length; i++) buf.c[i] += WALL_TINT;
+  if (OWN.has(side)) for (let i = from; i < buf.c.length; i++) buf.c[i] += CHOSEN_MARK * WALL_TINT;
 }
 
 /** What openings.ts draws a window with: its buffers, the window's local frame and the colours of this look. */

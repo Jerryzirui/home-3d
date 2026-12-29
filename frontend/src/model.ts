@@ -133,6 +133,9 @@ export interface WallTiles {
   height?: number | null;
   /** How high above the floor they begin in m (null or missing = at the floor): a splashback over a worktop. */
   from?: number | null;
+  /** Where they begin and end along the wall, in m from the wall's first corner, `points[i]` (null or missing = the whole wall, #927). */
+  start?: number | null;
+  end?: number | null;
   /** One tile's width and height in m. */
   w: number;
   h: number;
@@ -189,6 +192,8 @@ export interface Opening {
   panes?: [number, number] | null;
   /** Glass doors: height of the solid part at the bottom of each leaf in m (null = the glass starts at its rail). */
   panel_height?: number | null;
+  /** Solid doors: so many small panes side by side at the top of each leaf, on both faces (1 to 6, null = none, #927). */
+  top_panes?: number | null;
   /** One sidelight: on the hinge side instead of opposite the hinge. */
   sidelight_hinge?: boolean;
   /** Width of the sidelight(s) in m (null = automatic); with two, `sidelight_width2` is the right one (seen from the room). */
@@ -2658,6 +2663,14 @@ export function openingStyles(type: OpeningType): readonly OpeningStyle[] {
 export function panesOf(o: Pick<Opening, "panes">, plain = 1): [number, number] {
   const n = (v: number | undefined) => Math.min(12, Math.max(1, Math.round(v ?? plain) || 1));
   return [n(o.panes?.[0]), n(o.panes?.[1])];
+}
+
+/** The most small panes side by side at the top of a door. */
+const TOP_PANES_MAX = 6;
+
+/** How many small panes the top of a solid door's leaf has (#927); 0 for none. */
+export function topPanesOf(o: Pick<Opening, "top_panes">): number {
+  return Math.min(TOP_PANES_MAX, Math.max(0, Math.round(o.top_panes ?? 0) || 0));
 }
 
 /** The style an opening is drawn with: its own, or the automatic one for its wall. */

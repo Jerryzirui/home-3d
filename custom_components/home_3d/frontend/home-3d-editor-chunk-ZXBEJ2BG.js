@@ -1,0 +1,1 @@
+var u=n=>Math.round(n*1e3)/1e3;function m(n,l,t,a){let{start:i,end:o,...s}=n,[e,r]=[u(Math.max(0,l)),u(Math.min(a,t))];return r-e<.01?null:{...s,...e>0?{start:e}:{},...r<u(a)?{end:r}:{}}}function b(n,l,t){return m(n,(n.start??0)-l,(n.end??t)-l,t-l)}export{m as a,b};

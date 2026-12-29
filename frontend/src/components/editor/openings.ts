@@ -11,7 +11,7 @@ import { sidelightLayout } from "../../model.ts";
 import { edgeReach, freeOpeningTurned, generateWalls, locateOpening, openingHost, pointOnRoomEdge, type Wall } from "../../geometry/walls.ts";
 import { edgeStartCorner, openingTap, reachBeside } from "../../geometry/openings.ts";
 import type { I18nKey } from "../../i18n.ts";
-import { signedArea, OPENING_PRESETS, openingPreset, type OpeningPreset, pointInPolygon, uid, type Floor, type Opening, type OpeningType, type Room, type Vec2, SILL_BOARDS, openingStyle, panesOf, isFrontDoor, type SillBoard } from "../../model.ts";
+import { signedArea, OPENING_PRESETS, openingPreset, type OpeningPreset, pointInPolygon, uid, type Floor, type Opening, type OpeningType, type Room, type Vec2, SILL_BOARDS, openingStyle, panesOf, topPanesOf, isFrontDoor, type SillBoard } from "../../model.ts";
 import { shapeLow, windowShape, type WindowShape } from "../../geometry/window-shape.ts";
 import { windowGetsWell } from "../../geometry/wells.ts";
 import { wallPeers, SNAP_PX, round, patchItem, numberish } from "./helpers.ts";
@@ -491,6 +491,9 @@ export class OpeningsPart {
   renderPaneFields(this: Fp3dEditor, o: Opening) {
     const style = openingStyle(o, this.openingIsExterior(o));
     const door = o.type === "door" && style === "glass";
+    // a solid leaf: a row of small panes at its top
+    if (o.type === "door" && !door && style !== "passage")
+      return this.num(this.t("door_top_panes"), topPanesOf(o), (v) => this.updateOpening({ top_panes: topPanesOf({ top_panes: v }) || null }), 1, 0);
     if (!door && !(o.type === "window" && style === "bars")) return nothing;
     const plain = door ? 1 : 2;
     const now = panesOf(o, plain);
@@ -508,7 +511,7 @@ export class OpeningsPart {
 
   /** A colour of the frame or the leaf (#923), null: the house's. Like a wall colour, the first one brings a look that shows it. */
   setOpeningColour(this: Fp3dEditor, key: "frame_color" | "leaf_color" | "leaf_color_out", hex: string | null): void {
-    if (hex && !hasWallColours(this._doc)) this._notice = this.t("wall_colors_shown");
+    if (hex && !hasWallColours(this._doc)) this._notice = this.t("own_colour_shown");
     this.updateOpening({ [key]: hex });
   }
 

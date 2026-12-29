@@ -2,6 +2,19 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.6.0 (28 December 2026)
+
+The plan format is still 10. Your plan opens as it is. If you gave tiles, stairs, doors, frames or lamp shades a colour, they now show in every style (see below).
+
+- **Rooms with many lamps keep their colours (#925):** at night a small room with several ceiling spots at full brightness was nearly white. Every further lamp still makes the room brighter, but walls, tiles and furniture keep their colour and shape. One lamp alone looks as it did.
+- **Your colours stay in every style (#927):** Day and High contrast changed the colours you had chosen for stairs, so a dark brown step became bright orange. Neon, Day and High contrast did not show those of tiles, doors and frames. Now every style shows the colour you chose; the dark styles, such as Neon, show it a little softer, so a white door does not shine among dark walls. Parts without a colour of their own still follow the style.
+- **Tiles on a part of a wall (#927):** say where the tiles begin and end along a wall, for example behind a hob or a basin. It works together with the height, and you find it in the wall's own settings.
+- **Small panes at the top of a door (#927):** a solid door, inside or outside, takes a row of one to six panes at the top. They are on both sides.
+- **White tiles at night (#927):** in the dark styles, lamp light no longer turns white tiles, doors and frames into plain white. The joints stay to be seen.
+- **Stairs name their parts (#927):** every kind of stairs now calls its colours **Steps**, **Risers** and **Handrail**. The shade of a lamp from a pack is called **Shade** and not "Main colour".
+- **A finger takes the door in front (#927):** in the 3D editor on a phone, a tap at the edge of a garage door, a door or a window chose what stands behind it. A finger covers more than one point, so the door or window in front wins now.
+- **Colour rows stay on one line (#927):** on a phone the finish of a part moved to a second line after you gave the part a colour.
+
 ## Home 3D 2.5.0 (28 December 2026)
 
 The plan format is still 10. Your plan opens as it is, and looks as it did until you choose something new. Two exceptions: a lamp from a pack whose shade you had already given a colour now shows that colour, and a screen that is off is near black (see below).

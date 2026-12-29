@@ -364,8 +364,8 @@ export const formStyles = css`
       .fp3d-found-row[data-missing] dd {
         color: var(--fp3d-muted);
       }
-      /* the colour rows (#410): one full-width row per part (name, hex field, finish chip); on a narrow panel the chip
-         goes under the field rather than being cut */
+      /* the colour rows (#410): one full-width row per part (name, hex field, finish chip), always one line: on a
+         narrow panel the name breaks first, then the chip's word is cut (#927) */
       .fp3d-parts {
         display: flex;
         flex-direction: column;
@@ -377,15 +377,15 @@ export const formStyles = css`
       }
       .fp3d-part-row {
         display: flex;
-        flex-wrap: wrap;
         align-items: center;
-        gap: 4px 8px;
+        gap: 8px;
         min-height: 40px;
       }
       .fp3d-part-name {
-        flex: 1 1 5.5em;
-        min-width: 5.5em;
+        flex: 1 1 4em;
+        min-width: 4em;
         font-weight: 600;
+        hyphens: auto;
         overflow-wrap: anywhere;
       }
       .fp3d-wall-tiles {
@@ -395,7 +395,11 @@ export const formStyles = css`
         flex: none;
       }
       .fp3d-part-finish {
-        flex: none;
+        flex: 0 1 auto;
+        min-width: 3.2em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         margin-left: auto;
         min-height: 30px;
         padding: 0 10px;

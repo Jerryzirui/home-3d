@@ -113,6 +113,31 @@ export function neonOwn(c: [number, number, number]): [number, number, number] {
   return c.map((v, k) => v * NEON_OWN.gain + NEON_OWN.base[k]) as [number, number, number];
 }
 
+/**
+ * A colour someone chose (palette.ts CHOSEN_MARK) in a dark style (`darkLook`), #927: the whole colour alike, so its hue
+ * stays, never lighter than chosen, and less of it the brighter it is: nothing shades it there, and a full white shone
+ * among navy walls. A brighter colour stays the brighter one. `softChosen` is the shader's mapping (linear), for tests.
+ */
+export const CHOSEN_SOFT = { gain: 0.59, full: 0.35 };
+
+export function softChosen(c: [number, number, number]): [number, number, number] {
+  const t = Math.min(1, lumaOf(c) / CHOSEN_SOFT.full);
+  const k = 1 + (CHOSEN_SOFT.gain - 1) * t * t * (3 - 2 * t);
+  return c.map((v) => v * k) as [number, number, number];
+}
+
+/** A palette whose light end is darker than this (linear) makes a dark style: own colours are toned down in it. */
+export const DARK_LIGHT = NEON_OWN.gain;
+/** How the light end of a palette is weighed for that. */
+export const LIGHT_WEIGHT = [0.45, 0.88, 0.17] as const;
+
+/** Whether a style is dark, by its own values: neon's colours as built, or a palette with a dark light end. */
+export function darkLook(s: DrawnStyle): boolean {
+  if (s.natural) return false;
+  if (!s.palette) return s.base === "neon";
+  return rgbOf(s.palette.light).reduce((sum, v, i) => sum + srgbToLinear(v) * LIGHT_WEIGHT[i], 0) < DARK_LIGHT;
+}
+
 /** Neon's contrast lift (#88): surfaces brighter than the floors (walls, then items) are lifted a notch, floors and
  * slabs stay as built, signal colours and lines are left alone. `neonSurface` is the shader's mapping, for tests. */
 export const NEON_LIFT = { from: 0.105, gain: 54, max: 0.4 };

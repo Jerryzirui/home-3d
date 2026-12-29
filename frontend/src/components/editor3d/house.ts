@@ -10,7 +10,7 @@ import { Lifts } from "./lifts.ts";
 import { Live } from "./live.ts";
 import { Marks } from "./marks.ts";
 import { clearTheta, SPOT_PHI } from "./look.ts";
-import { hitAt, wallAt } from "./pick.ts";
+import { fingerHit, hitAt, wallAt } from "./pick.ts";
 import { TOOLS } from "./tools.ts";
 import type { Drag, Hit, HouseTool, LiveStep, Point, WallHit } from "./types.ts";
 import type { FloorDrawn, HouseLib, HouseViewer } from "./viewer.ts";
@@ -35,6 +35,12 @@ const CSS = `.fp3d-house{position:absolute;inset:0;overflow:hidden;pointer-event
 .fp3d-house-label{position:absolute;left:0;top:0;width:max-content;pointer-events:none;will-change:transform}
 .fp3d-house-label[data-live]{pointer-events:auto}
 .fp3d-house-chip{padding:4px 10px;border-radius:999px;background:var(--fp3d-chrome-solid);color:var(--fp3d-text);border:1px solid var(--fp3d-accent);font-size:14px;font-weight:600;box-shadow:var(--fp3d-shadow)}`;
+
+/** The value of `get`, looked up at the first call only. */
+function once<T>(get: () => T): () => T {
+  let v: { is: T } | undefined;
+  return () => (v ??= { is: get() }).is;
+}
 
 export class House implements EditHook {
   readonly ed: Fp3dEditor;
@@ -242,6 +248,7 @@ export class House implements EditHook {
   grab(x: number, y: number, type: string, device: string | null): boolean | undefined {
     this.pressedAt = performance.now();
     this.pin = device;
+    this.finger = type === "touch";
     this.name = this.nextName;
     this.nextName = null;
     if (this.ed.houseTool) return undefined;
@@ -298,11 +305,15 @@ export class House implements EditHook {
     if (this.ed.houseTool) return false;
     const p = this.point(x, y, "", false);
     const [pin, name] = [this.pin, this.name];
+    const [fv, plan] = [this.floorDrawn, this.plan];
     if (pin) p.hit = () => ({ kind: "device", id: pin, y: 0 });
     else if (name) p.hit = () => ({ kind: "room", id: name, y: 0 });
+    else if (this.finger && fv && plan) p.hit = once(() => fingerHit(this.viewer, fv, plan, x, y, this.ed._openingId));
     this.tools.some((t) => t.tap?.(this, p));
     return true;
   }
+  /** The last press was a finger's: it covers more than one point (pick.ts fingerHit). */
+  private finger = false;
   /** The device whose pin the last press went down on. */
   private pin: string | null = null;
 

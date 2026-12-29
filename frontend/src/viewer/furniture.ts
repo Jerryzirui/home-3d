@@ -5,16 +5,16 @@
 
 import { Color } from "three";
 import type { Furniture, Vec2 } from "../model.ts";
-import { builtinBase, gangsOf, stairPlan, stairsULayout, STAIR_WINDERS, POOL_VALVE_Y } from "../model.ts";
+import { builtinBase, gangsOf, STAIR_TYPES, stairPlan, stairsULayout, STAIR_WINDERS, POOL_VALVE_Y } from "../model.ts";
 import { frameWindow, heatFront, isDockedRobot, isPackType, isPictureFrame, mountBase, packItem, packMotion, packMovingPart, packRobotCentre, packRobotPart, packScreen, type PackItem, type PackMotion, type PackPart } from "../packs.ts";
 import { fitParts } from "../pack-scale.ts";
 import { adventCandles } from "../advent.ts";
 import { isLivePart, liveKey, partBind, pathTrack, type PartBind, type PathTrack } from "../live-parts.ts";
 import { rackLayout, rackMarks, readRackFrame, type RackLayout } from "../rack-frame.ts";
 import { rackContents, rackLedSpot } from "../rack.ts";
-import { COLOUR_ROLES, drawnColours, roleColour, type ColourRole, type RoleColours } from "../colour-roles.ts";
+import { COLOUR_ROLES, drawnColours, roleColour, type ColourRole, type RoleColours, shadePart } from "../colour-roles.ts";
 import { isRealRole, REAL_ROLES, ROLE_NATURAL, ROLE_NEON, SCREEN_OFF } from "../look-surface.ts";
-import { hexColor, naturalPalette, palette, paletteKey, trueColouring, WALL_TINT } from "./palette.ts";
+import { CHOSEN_MARK, hexColor, naturalPalette, palette, paletteKey, trueColouring, WALL_TINT } from "./palette.ts";
 import { materialId, roleMaterial, type RoleMaterials } from "../role-materials.ts";
 import { itemKind } from "../item-kind.ts";
 import { binColors, binShape, householdCountry, mailboxShape, type BinShape, type MailboxShape } from "../household.ts";
@@ -39,6 +39,8 @@ let OWN: RoleColours | null = null;
  * what it draws all in them, so the shader shows them as they are (pack items are marked part by part in packModel).
  */
 let OWN_MARK: Set<number> | null = null;
+/** The item drawn now keeps the colours chosen for it in every look: a stair (#927). */
+let KEEPS = false;
 
 /**
  * The smallest width or depth a model is drawn at. It used to be 5 cm, so a socket (1.4 cm deep), a switch (1.2 cm)
@@ -577,7 +579,7 @@ export const realRoles = (): boolean => lightLook && trueColouring() && !natural
  * The theme's palette with an item's own role colours (#12): toned into the neon look like a waste bin (darker sides,
  * a lighter top), in full in the light looks. Roles without an override keep the theme's colour.
  */
-function paletteWith(colors: RoleColours | null | undefined): Palette {
+function paletteWith(colors: RoleColours | null | undefined, keeps = false): Palette {
   let out: Palette | null = null;
   // Realistic: wood and fabric in their natural colours (#875), under the item's own ones
   if (realRoles()) {
@@ -593,7 +595,7 @@ function paletteWith(colors: RoleColours | null | undefined): Palette {
     if (!hex) continue;
     out ??= { ...THEME };
     // Realistic and the natural styles show it as it is (#602: marked in packModel), the other light looks in full
-    const own = trueColouring() ? parseInt(hex.slice(1), 16) : null;
+    const own = trueColouring() || keeps ? parseInt(hex.slice(1), 16) : null;
     out[role] = own ?? (lightLook ? full(hex) : tone(hex, 0.55));
     const top = `${role}Top`;
     if (top in out) out[top as keyof Palette] = own ?? (lightLook ? full(hex) : tone(hex, 0.75));
@@ -646,15 +648,18 @@ function withColours<T>(buf: GeoBuffer, f: { type?: string; colors?: RoleColours
   const own = (item?.colors ? { ...(item.colors as RoleColours), ...f.colors } : drawnColours(f.type, f.colors)) ?? null;
   // only pack items have front parts: a built-in item has no "front" role to colour its white parts
   OWN = item || (f.type && isPackType(f.type)) ? frontsAndCarcass(own) : own;
-  C = paletteWith(OWN);
+  const prevKeeps = KEEPS;
+  KEEPS = isStair(f.type);
+  C = paletteWith(OWN, KEEPS);
   const prevMark = OWN_MARK;
-  OWN_MARK = !item && !(f.type && isPackType(f.type)) && lightLook && trueColouring() ? ownMark(OWN) : null;
+  OWN_MARK = !item && !(f.type && isPackType(f.type)) && (KEEPS || (lightLook && trueColouring())) ? ownMark(OWN) : null;
   const was = buf.useMaterials(materialsOf(C, f.materials));
   const c0 = buf.c.length;
   try {
     return draw();
   } finally {
     OWN_MARK = prevMark;
+    KEEPS = prevKeeps;
     // a pack item's parts are guarded one by one (packModel: a lit part keeps the light's colour)
     if (!item && lightLook && OWN && naturalPalette()) keepBlue(buf.c, c0);
     C = prev;
@@ -662,6 +667,9 @@ function withColours<T>(buf: GeoBuffer, f: { type?: string; colors?: RoleColours
     buf.useMaterials(was);
   }
 }
+
+/** A stair: a built-in one, or one built to measure in the stair kit. */
+const isStair = (type: string | undefined): boolean => !!type && (STAIR_TYPES.has(type) || packItem(type)?.kit?.id === "stairs");
 
 /** The face of a screen that shows nothing (#923): near black in the styles with real colours; the others keep their glass. */
 const screenOff = (): number | null => (trueColouring() ? hexColor(SCREEN_OFF) : null);
@@ -2542,7 +2550,9 @@ function ownPart(p: PackPart, follow: string | null): boolean {
  * only above its signal threshold: bright on top, cream towards the floor).
  */
 export function markOwn(c: number[], from: number): void {
-  for (let i = from; i < c.length; i++) c[i] += WALL_TINT;
+  // a stair's colours show in the looks that map every other one, too (#927)
+  const mark = KEEPS && !trueColouring() ? CHOSEN_MARK * WALL_TINT : WALL_TINT;
+  for (let i = from; i < c.length; i++) c[i] += mark;
 }
 
 /** Model of a pack item: its parts scaled to the item's size; glowing parts take `glow` (a lit lamp). */
@@ -2618,7 +2628,7 @@ function packModel(
     // follow the look and stay as they are)
     // (in Realistic and the natural styles a part all in colours of its own shows them as they are instead, #602)
     const ownLook = lightLook && !lit && !onlyGlow;
-    if (ownLook && trueColouring() && (off !== null || ownPart(p, follow))) markOwn(b.colors, c0);
+    if (((ownLook && trueColouring()) || (KEEPS && !lit && !onlyGlow)) && (off !== null || ownPart(p, follow))) markOwn(b.colors, c0);
     else if (ownLook && !follow && (p.color?.startsWith("#") || p.top?.startsWith("#"))) keepBright(b.colors, c0);
     // a blue colour of the placed item stays blue on the darker faces in the homely styles (#478)
     else if (ownLook && OWN && naturalPalette()) keepBlue(b.colors, c0);
@@ -2787,17 +2797,6 @@ export function chosenShade(item: PackItem | undefined, colors: RoleColours | nu
   const part = item && shadePart(item);
   const hex = item ? part && ((part.finish && roleColour(colors, part.finish)) || roleColour(colors, part.color as ColourRole)) : roleColour(colors, "fabric");
   return hex ? parseInt(hex.slice(1), 16) : null;
-}
-
-/** The part of a pack lamp that is its shade: the largest one that glows. */
-function shadePart(item: PackItem): PackPart | null {
-  let best: PackPart | null = null;
-  let most = 0;
-  for (const p of item.parts) {
-    const size = p.glow ? p.w * item.size[0] * p.d * item.size[1] * p.h * item.size[2] : 0;
-    if (size > most) [best, most] = [p, size];
-  }
-  return best;
 }
 
 export function pushPackLamp(buf: GeoBuffer, item: PackItem, f: Pick<Furniture, "x" | "z" | "rotation" | "w" | "d" | "h" | "mirror" | "colors" | "materials">, base: number, glow: number, still = false): void {
