@@ -95,7 +95,7 @@ export function renderDocked(ed: Fp3dEditor, kind: "wide" | "narrow", floor: Flo
   const shut = kind === "narrow" && (small ? !d.asked : d.shut) && ed._tool !== "furniture" && !swap;
   // (the panel would lie on what is being swapped)
   const open = detailsOpen(ed) && !swap;
-  const close = kind === "narrow" ? html`<button slot="end" class="fp3d-btn fp3d-icon-btn fp3d-dock-x" aria-label=${ed.t("close")} title=${ed.t("close")} @click=${() => setDockShut(ed, true)}>${uiIcon("x")}</button>` : nothing;
+  const close = html`<button slot="end" class="fp3d-btn fp3d-icon-btn fp3d-dock-x" aria-label=${ed.t("close")} title=${ed.t("close")} @click=${() => (kind === "narrow" ? setDockShut(ed, true) : swap ? (ed._itemPicker = false) : ed.setTool("select"))}>${uiIcon("x")}</button>`;
   return html`${small ? html`<i class="fp3d-both-small" hidden></i>` : nothing}${shut
       ? html`<button class="fp3d-dock-tab" aria-label=${ed.t("library_crumb")} title=${ed.t("library_crumb")} @click=${() => (setDockShut(ed, false), ed.requestUpdate())}>${uiIcon("sofa")}</button>`
       : html`<aside class="fp3d-dock fp3d-dock-${kind}" aria-label=${ed.t("library_crumb")}>${ed.renderLibrary(kind, close)}</aside>`}

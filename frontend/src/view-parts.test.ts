@@ -2,7 +2,7 @@
 // nothing of it changes the plan.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { faceClass } from "./components/tile-face.ts";
+import { faceClass, isCrowded } from "./components/tile-face.ts";
 import type { BarContext, BarInfo } from "./components/view-bar.ts";
 import { tileFacts, tileThere, tileView, type HomeTile } from "./home-tiles.ts";
 import type { Building, TileSpec } from "./model.ts";
@@ -133,4 +133,10 @@ test("the list of the tile page: by words, after the home's own things, and a pa
   assert.equal(viewIndex(parts, t).length, parts.length);
   assert.equal(refName(e.hass, e.building, "view:flows", [], t, parts), "Power flow");
   assert.equal(refName(e.hass, e.building, "view:gone", [], t, parts), "card_view_3d");
+});
+
+test("a tile knows when its name has no room beside its button on a phone (#879)", () => {
+  for (const [title, button] of [["5 luces encendidas", "Apagar"], ["1 lumière allumée", "Éteindre"], ["1 światło włączone", "Wyłącz"], ["5 světel svítí", "Vypnout"], ["Main bedroom", "Apagar"], ["Lamp by the garden door", "Off"]]) assert.ok(isCrowded(title!, button!), title);
+  // these fit: they keep their look
+  for (const [title, button] of [["28 lights on", "Off"], ["Airing cupboard", "Off"], ["Main bedroom", "Off"], ["5 Lichter an", "Aus"], ["Lamp", "On"]]) assert.ok(!isCrowded(title!, button!), title);
 });

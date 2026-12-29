@@ -8,7 +8,7 @@ import { hasScreen, kindOf } from "../../devices.ts";
 import { furnitureSymbol } from "../furniture2d.ts";
 import { snapToWall, wallSnap } from "../../geometry/snap.ts";
 import { carryRiders, hangsOnWall, ridersOf, takeAway } from "../../geometry/stands-on.ts";
-import { besideOnWall } from "../../geometry/wall-spot.ts";
+import { besideOnWall, hangInView } from "../../geometry/wall-spot.ts";
 import { snapPoint, snapTolerance, type Guide } from "../../geometry/snap-guides.ts";
 import { translate, type I18nKey } from "../../i18n.ts";
 import { retypePatch, typeOptionLabels } from "../../item-panel.ts";
@@ -267,11 +267,26 @@ export class FurniturePart {
       const at = this.middleShown(this.room ? centroid(this.room.points) : null);
       const target: PlaceTarget = { at: [round(at[0]), round(at[1])], rotation: 0, roomId: this.roomAt(at), wall: null };
       // to the nearest free place, as a copy; where there is none it stands in the middle and the warning says so
-      const by = this.floor && besideOf(this, [this.newFurniture(this.floor, type, mirror, target)]);
-      if (by) target.at = [round(at[0] + by[0]), round(at[1] + by[1])];
+      const item = this.floor && this.newFurniture(this.floor, type, mirror, target);
+      const wall = item && hangsOnWall(item) ? this.wallInView(item, at) : null;
+      const by = item && !wall && besideOf(this, [item]);
+      if (wall) Object.assign(target, { at: [wall.x, wall.z], rotation: wall.rotation, roomId: wall.roomId, wall });
+      else if (by) target.at = [round(at[0] + by[0]), round(at[1] + by[1])];
       this.placeFurniture(type, mirror, target);
       this.sayChange("note_added");
     });
+  }
+
+  /** A free place for a thing for a wall, on a wall that is seen; the plan is looked at from its lower edge. */
+  wallInView(this: Fp3dEditor, item: Furniture, at: Vec2) {
+    const [floor, house] = [this.floor!, this.house3d];
+    const foot = mountBase(floor, item) + item.h / 2;
+    const eye = house?.viewer.camera.position;
+    const seen = (x: number, z: number) => {
+      const [p, { w, h }] = [house!.screen([x, foot, z]), house!.viewer.size];
+      return !!p && p.x > 0 && p.x < w && p.y > 0 && p.y < h - (this._sheeted ? PEEK_PX : 0);
+    };
+    return hangInView(floor, item, this._doc.settings, (f) => mountBase(floor, f), at, this.roomAt(at), eye ? [eye.x, eye.z] : [at[0], at[1] + 99], house ? (p) => seen(p.x, p.z) : undefined);
   }
 
   /** `want` where it is in view, else the middle of what shows of the plan or of the house. */
@@ -282,7 +297,7 @@ export class FurniturePart {
     const p = house && want ? house.screen([want[0], 0, want[1]]) : null;
     const [x, y] = house ? (p ? [p.x, p.y] : [-1, -1]) : want ? this.toScreen(want) : [-1, -1];
     if (want && x > 0 && y > 0 && x < w && y < h) return want;
-    return house?.floorPoint(w / 2, h / 2) ?? this.toWorld(w / 2, h / 2);
+    return house?.middle(w / 2, h / 2) ?? this.toWorld(w / 2, h / 2);
   }
 
   /** The armed card placed at a target (or in the room's middle without one); Ctrl/Cmd-click keeps it armed. */

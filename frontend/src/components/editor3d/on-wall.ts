@@ -3,7 +3,7 @@
 
 import type { Floor, Furniture, Vec2 } from "../../model.ts";
 import { hangsOnWall } from "../../geometry/stands-on.ts";
-import { nearestSide, onFace, poseOn, sidesOf, wallOf, type Side, type WallPose } from "../../geometry/wall-spot.ts";
+import { nearestSide, onFace, OUTDOOR, poseOn, sidesOf, wallOf, type Side, type WallPose } from "../../geometry/wall-spot.ts";
 import { furnitureSize, packInfo } from "../../packs.ts";
 import type { PlaceTarget } from "../editor/helpers.ts";
 import { bodiesOf } from "../editor/place-rules.ts";
@@ -14,8 +14,6 @@ import { wallAt } from "./pick.ts";
 
 type At = { x: number; y: number };
 
-/** What belongs on the outside of a house: from there it goes on the outer face, everything else on the inner one. */
-const OUTDOOR = /outdoor|garden|doorbell|charger|hanging_basket|hose|floodlight|camera/;
 /** A sill is this deep (m) at least, and what goes on one of a bay is no wider than this. */
 const SILL = 0.15;
 const SMALL = 0.5;

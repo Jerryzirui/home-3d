@@ -1156,6 +1156,11 @@ export class Fp3dViewBar extends LitElement {
           line-height: 1.25;
           font-weight: 700;
         }
+        @media (max-width: 374px) {
+          .words b {
+            font-size: 1.0625rem;
+          }
+        }
         .words small {
           font-size: 0.875rem;
           color: var(--fp3d-muted);

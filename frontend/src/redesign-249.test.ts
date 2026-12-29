@@ -206,7 +206,7 @@ test("one toolbar row: Undo and Redo, the floor, Build, Outside, Furniture, then
   for (const w of ["Energy", "Wall view", "Select several"]) assert.ok(!bar.includes(w), `${w} is in More`);
   assert.doesNotMatch(bar, /fp3d-tool-done/, "no tool in hand: nothing to be done with");
   el._tool = "wall";
-  assert.match(flat(el.renderToolBar(el.floor)), /fp3d-tool-done/, "a tool in hand: Done puts it down");
+  assert.match(flat(el.renderToolBar(el.floor)), /fp3d-tool-done/, "a tool in hand: Select puts it down");
   el._tool = "select";
   assert.doesNotMatch(bar, /fp3d-fit-btn/, "the plan's own Fit sits beside the zoom buttons (#321)");
   assert.ok(!editorSource().includes("renderSettingsMenu"));

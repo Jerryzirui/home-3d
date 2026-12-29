@@ -3,7 +3,7 @@
 // from what is next to it, and where is the nearest free place. They only say so; nothing here ever stops anybody.
 // The measures of the plan check (import/plan-check.ts CHECK) and the walls and doors of the walk (viewer/walk.ts). Pure.
 //
-// What is normal gives no warning: what lies flat, hangs flat or at the ceiling, stands on or in something else (a lamp
+// What is normal gives no warning: what lies flat, hangs flat at the ceiling or on a wall of its own, stands on or in something else (a lamp
 // on a sideboard, cushions, books on a shelf), a chair with its seat under a table, a mattress in its bed, units and appliances built
 // into each other, the parts of a block. An item counts by its parts, not by its box: the open corner of a corner sofa
 // and the space under a table are free.
@@ -41,6 +41,10 @@ export const PLACE = {
   step: 0.1,
   /** Distances up to this are worth a number. */
   near: 2.5,
+  /** Two things on a wall hang before each other when their backs are not further apart than this (m). */
+  sameWall: 0.15,
+  /** What is smaller than this both ways (a switch, a sensor) may hang on or beside anything. */
+  small: 0.2,
   /** A larger block says nothing at rest. */
   many: 12,
   /** A device this far outside every room and area is in none. */
@@ -149,6 +153,8 @@ const FREE_NAMES = /stair|bed_tent|play_tent|bed_lever|chair_raisers|bath_(panel
 const DECK = /decking|pavement|paving|patio_slab|flagstone|grass_tile/;
 /** What is made to go through a wall or over an opening. */
 const AT_OPENING = /curtain|blind|flap|door|lock|window|contact_sensor|entity_marker|extractor|skirting|balcony|string_light|oven|fire|hood/;
+/** What hangs on, behind or round another thing on a wall by its nature: a bracket, a wall panel, a shelf and what is on it. */
+const ON_WALLS = /bracket|mount|wall_panel|panell?ing|slat|tile|pegboard|shelf|shelves|rack|hook|holder|balcony|(grab|curtain).*rail|hand_towel|towel_(leaf|ring|holder)|plant|basket|wreath|garland|sensor|valve|(?<!ambi)light|led_|projector|neon|plug|switch|socket|solar|cover|marker/;
 /** What stands with its back to a wall, not in the middle of a room. */
 const BACKED = /wardrobe|dresser|chest|sideboard|bookcase|shelf|shelving|cabinet|console|tv_board|tv_bench|hall_tree|coat_rack|headboard|radiator|toilet|basin|^wc$/;
 const nameOf = (type: string) => packInfo(type)?.family ?? type.split(":").pop()!;
@@ -253,11 +259,53 @@ const met = (s: Solid) => {
   return s.bodies.filter((b) => b.y1 >= top ? !slim(b) || b.y0 > top - 0.2 : !slim(b));
 };
 
+/** It hangs on a wall and is worth a look there: nothing small, nothing made to share its place. */
+const onWall = ({ f, hung, sunk }: Solid) => hung && sunk < Infinity && !isLamp(f.type) && !ON_WALLS.test(nameOf(f.type)) && Math.max(f.w, f.h) > PLACE.small;
+
+/** Two things on the same wall, one before the other: a picture behind a television (their depth says nothing: both are flat). */
+function covers(p: Solid, q: Solid, inside: number): boolean {
+  if (!onWall(p) || !onWall(q) || Math.abs(((p.f.rotation - q.f.rotation + 540) % 360) - 180) > 3) return false;
+  const a = (p.f.rotation * Math.PI) / 180;
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  // (of the bodies: they are what is moved on the way to a free place)
+  const back = (o: Solid) => Math.min(...o.bodies.flatMap((b) => b.poly.map(([x, z]) => z * c - x * s)));
+  if (Math.abs(back(p) - back(q)) > PLACE.sameWall) return false;
+  const span = (...b: Body[]) => {
+    const at = b.flatMap(({ poly }) => poly.map(([x, z]) => x * c + z * s));
+    return [Math.min(...at), Math.max(...at)];
+  };
+  // as a whole first: two frames may touch
+  const least = inside + 0.02;
+  const [p0, p1, q0, q1] = [...span(...p.bodies), ...span(...q.bodies)];
+  const [low, top] = [p, q].reduce(([l, t], { bodies }) => [Math.max(l, Math.min(...bodies.map((b) => b.y0))), Math.min(t, Math.max(...bodies.map((b) => b.y1)))], [-Infinity, Infinity]);
+  if (Math.min(p1, q1) - Math.max(p0, q0) <= least || top - low <= least) return false;
+  return p.bodies.some((v) => {
+    const [v0, v1] = span(v);
+    return q.bodies.some((w) => {
+      const [w0, w1] = span(w);
+      // (a frame's edge is narrow)
+      const by = (l: number, m: number) => Math.min(inside, l / 2, m / 2);
+      return Math.min(v1, w1) - Math.max(v0, w0) > by(v1 - v0, w1 - w0) && Math.min(v.y1, w.y1) - Math.max(v.y0, w.y0) > by(v.y1 - v.y0, w.y1 - w.y0);
+    });
+  });
+}
+
+/**
+ * A chest or a cupboard over what hangs flat on the wall behind it. Where it stands only a radiator is said; a free place
+ * (`strict`) is not before a picture or a mirror either.
+ */
+function hides(p: Solid, q: Solid, strict: boolean): boolean {
+  if (p.hung) return !q.hung && hides(q, p, false);
+  if (!q.hung || !p.firm || !p.stands || Math.min(q.f.w, q.f.d) > PLACE.thin || !onWall(q) || !(strict || (/radiator|heater/.test(nameOf(q.f.type)) && BACKED.test(nameOf(p.f.type)))) || together(p.f, q.f)) return false;
+  return p.bodies.some((v) => q.bodies.some((w) => level(v, w) && !apart(v.box, w.box, 0.02) && depth(v.poly, w.poly) > 0.02));
+}
+
 /** They are at the same height; two thin tops too, when they lie in each other. */
 const level = (v: Body, w: Body) => Math.min(v.y1, w.y1) - Math.max(v.y0, w.y0) > Math.min(PLACE.flat, (v.y1 - v.y0) / 2, (w.y1 - w.y0) / 2);
 
 /** `inside`: so deep (m) one may reach into the other. */
 function clash(p: Solid, q: Solid, inside: number): boolean {
+  if (p.hung && q.hung && !together(p.f, q.f) && covers(p, q, inside)) return true;
   if (!p.firm || !q.firm || apart(p.box, q.box, inside) || together(p.f, q.f) || carried(p, q)) return false;
   const a = isChair(q.f.type) && isTable(p.f.type) ? met(p) : p.bodies;
   const b = isChair(p.f.type) && isTable(q.f.type) ? met(q) : q.bodies;
@@ -360,7 +408,7 @@ export class Places {
       if (first) return out;
     }
     for (const o of this.solids) {
-      if (o.f.id === s.f.id || own?.has(o.f.id) || !clash(s, o, inside)) continue;
+      if (o.f.id === s.f.id || own?.has(o.f.id) || !(clash(s, o, inside) || hides(s, o, first))) continue;
       out.push({ kind: "item", id: o.f.id });
       if (first) return out;
     }

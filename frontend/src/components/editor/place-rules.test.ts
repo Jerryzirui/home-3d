@@ -130,7 +130,7 @@ test("what hangs is looked at too: in the wall, through it, over a window (#917)
   assert.deepEqual(troubles({ ...picture, x: 4.3, z: -0.1 }), ["wall"], "inside the wall");
   assert.deepEqual(troubles({ ...picture, x: 4.3, z: 0.015, rotation: 90 }), ["wall"], "through it");
   assert.deepEqual(troubles({ type: "lamp_wall", x: 4.3, z: -0.1, w: 0.22, d: 0.12, h: 0.2 }), ["wall"], "a wall lamp");
-  assert.deepEqual(troubles({ ...picture, x: 6.6, z: 0.015 }), ["opening"], "over the window");
+  assert.deepEqual(troubles({ ...picture, x: 6.8, z: 0.015 }), ["opening"], "over the window");
   assert.deepEqual(troubles({ type: "pack:amluto.household:curtains_pole_160", x: 6.6, z: 0.05, w: 1.6, d: 0.1, h: 1.3, mount_y: 1.1 }), [], "a curtain belongs there");
 });
 
@@ -179,4 +179,36 @@ test("a tablecloth that hangs down lies over its table without a warning, and wh
   } finally {
     setPacks([]);
   }
+});
+
+test("a picture behind a wall television is said, mildly; what belongs there is not", () => {
+  const kinds = (...items: Partial<Furniture>[]) => { const f = add(...items); return new Places(demo.settings, f).troubles(it(f, "new_0")).map((t) => `${t.kind}:${t.id}`); };
+  // the wall television of the lounge: x 9.4 to 11, z 0.04, 0.85 to 1.75 high
+  const tv = ground.furniture.find((f) => f.type === "tv_wall")!;
+  const picture = { type: "pack:amluto.decor:canvas_120x80", w: 0.6, d: 0.04, h: 0.8, x: tv.x + 0.6, z: 0.02, mount_y: 1.2 };
+  assert.deepEqual(kinds(picture), [`item:${tv.id}`]);
+  assert.deepEqual(say(add(picture)), [`item:new_0:${tv.id}`], "once, about the picture");
+  assert.deepEqual(kinds({ ...picture, h: 0.5, mount_y: 1.8 }), [], "over it");
+  assert.deepEqual(kinds({ ...picture, x: tv.x + 1.15 }), [], "beside it");
+  assert.deepEqual(kinds({ ...picture, z: -0.22, rotation: 180 }).filter((k) => k.startsWith("item")), [], "on the other side of the wall");
+  assert.deepEqual(kinds({ type: "pack:x:tv_wall_bracket", w: 0.6, d: 0.03, h: 0.4, x: tv.x, z: 0.015, mount_y: 1.1 }), [], "its bracket");
+  assert.deepEqual(kinds({ ...picture, group: "g" }, { ...picture, group: "g", x: picture.x + 0.2 }).filter((k) => k.includes("new_1")), [], "one set");
+  // its free place is on a wall, clear of the television
+  const floor = add(picture);
+  const p = new Places(demo.settings, floor);
+  const [dx, dz, turn = 0] = p.nearest([it(floor, "new_0")])!;
+  assert.deepEqual(p.troubles({ ...it(floor, "new_0"), x: picture.x + dx, z: picture.z + dz, rotation: turn }), []);
+});
+
+test("a chest is not sent before a flat radiator, and one that stands in it is said", () => {
+  // the radiator of the lounge hangs on the wall at x 8.05, z 2.94 to 3.66
+  const chest = { type: "dresser", x: 8.6, z: 3.3, w: 1, d: 0.45, h: 0.8, rotation: 270 };
+  const floor = add({ ...chest, x: 8.285 });
+  const radiator = floor.furniture.find((f) => /radiator/.test(f.type) && f.x === 8.11)!;
+  const p = new Places(demo.settings, floor);
+  assert.deepEqual(p.troubles(it(floor, "new_0")).map((t) => t.id), [radiator.id]);
+  assert.equal(say(floor).length, 1);
+  const [dx, dz, turn = 0] = p.nearest([it(floor, "new_0")])!;
+  const to = furnitureFootprint({ ...it(floor, "new_0"), x: 8.285 + dx, z: 3.3 + dz, rotation: 270 + turn });
+  for (const r of floor.furniture.filter((f) => /radiator/.test(f.type))) assert.ok(depth(to, furnitureFootprint(r)) <= 0.02, r.id);
 });

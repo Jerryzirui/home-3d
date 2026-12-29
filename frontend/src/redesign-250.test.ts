@@ -128,8 +128,8 @@ test("every control of the desktop toolbar and its menus is reachable on a phone
   for (const k of ["tools", "fit_hint", "wall_view_open"]) keys.delete(k);
   // a window for a second screen (#643) is not offered on a phone, which has none
   for (const k of ["mirror_3d"]) keys.delete(k);
-  // "Done" puts a tool down; on a phone the bar's Select does
-  keys.delete("done");
+  // a mode is ended by the cross beside its name; on a phone by the note over the plan
+  keys.delete("close");
   assert.ok(keys.size >= 13, `${keys.size} toolbar labels`);
   for (const k of keys) assert.ok(phone.includes(en[k]!), `${k} ("${en[k]}") is reachable on a phone`);
   // the floor menu: every floor, Add floor (from Home Assistant or empty), Floor settings

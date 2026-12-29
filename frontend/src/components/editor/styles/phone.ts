@@ -176,6 +176,14 @@ export const phoneStyles = css`
       .fp3d-phone .fp3d-editor-3d .fp3d-hint.fp3d-say {
         max-width: calc(100% - 146px);
       }
+      /* at the bottom right, clear of the star and the search, over the resting sheet (editor/touch.ts noteLow) */
+      .fp3d-phone.fp3d-phone :is(.fp3d-canvas-wrap, .fp3d-editor-3d) .fp3d-hint.fp3d-say.fp3d-say-low {
+        inset: auto 12px 10px auto;
+        max-width: calc(100% - 82px);
+      }
+      .fp3d-over-peek .fp3d-canvas-wrap .fp3d-hint.fp3d-say.fp3d-say-low.fp3d-say-low {
+        bottom: calc(var(--fp3d-peek) + 10px);
+      }
       .fp3d-phone .fp3d-hint {
         left: 16px;
         right: 16px;

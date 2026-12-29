@@ -1,7 +1,7 @@
 // The editor's hands in the 3D house (#907): what every tool works with. See types.ts for the map of this folder.
 
 import type { Object3D } from "three";
-import { furnitureFootprint, type Building, type Floor, type Vec2 } from "../../model.ts";
+import { furnitureFootprint, type Building, type Floor, type Furniture, type Vec2 } from "../../model.ts";
 import { FLAT } from "../../geometry/stands-on.ts";
 import type { EditHook } from "../../viewer/edit-hook.ts";
 import type { Fp3dEditor } from "../editor.ts";
@@ -119,6 +119,38 @@ export class House implements EditHook {
     return v.z > 1 ? null : { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h };
   }
 
+  /** What a thing takes of the picture (px); null: some of it is behind the camera. */
+  boxOf(floor: Floor, f: Furniture): { x0: number; y0: number; x1: number; y1: number } | null {
+    const y = mountBase(floor, f);
+    const pts = furnitureFootprint(f).flatMap(([x, z]) => [y, y + f.h].map((v) => this.screen([x, v, z])));
+    if (pts.some((q) => !q)) return null;
+    const [xs, ys] = [pts.map((q) => q!.x), pts.map((q) => q!.y)];
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  }
+
+  /**
+   * The plan point the middle of the picture shows. Its floor may lie far behind a wall: it is in the first room the look
+   * goes into, as far as that room goes.
+   */
+  middle(x: number, y: number): Vec2 | null {
+    const [end, plan] = [this.floorPoint(x, y), this.plan];
+    if (!end || !plan) return end;
+    const { origin: o } = this.viewer.rayAt(x, y).ray;
+    const foot = this.floorDrawn!.group.position.y;
+    const top = this.ed._wall3d === "cut" ? plan.cut_height : plan.height;
+    const from = Math.max(0, 1 - top / Math.max(top, o.y - foot));
+    const steps = Math.ceil((Math.hypot(end[0] - o.x, end[1] - o.z) * (1 - from)) / 0.1);
+    let [room, last]: [string | null, Vec2] = [null, end];
+    for (let i = 0; i <= steps; i++) {
+      const t = from + ((1 - from) * i) / (steps || 1);
+      const p: Vec2 = [o.x + (end[0] - o.x) * t, o.z + (end[1] - o.z) * t];
+      const id = this.ed.roomAt(p);
+      if (room && id !== room) return last;
+      if (id) [room, last] = [id, p];
+    }
+    return last;
+  }
+
   /** The plan point under a point of the picture, on the floor or on a level `y` metres above it. */
   floorPoint(x: number, y: number, up = 0): Vec2 | null {
     const fv = this.floorDrawn;
@@ -206,11 +238,8 @@ export class House implements EditHook {
     if (!open && !held) return hit;
     const things = floor.furniture.filter((f) => f.h > FLAT && !f.look_of && (open || mine.includes(f.id)));
     const seen = things.flatMap((f) => {
-      const y = mountBase(floor, f);
-      const pts = furnitureFootprint(f).flatMap(([x, z]) => [y, y + f.h].map((v) => this.screen([x, v, z])));
-      if (pts.some((q) => !q)) return [];
-      const [xs, ys] = [pts.map((q) => q!.x), pts.map((q) => q!.y)];
-      return [{ id: f.id, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }];
+      const box = this.boxOf(floor, f);
+      return box ? [{ id: f.id, ...box }] : [];
     });
     const pad = finger ? CATCH.touch : CATCH.mouse;
     const near = missed(seen, p.x, p.y, pad);
@@ -257,7 +286,7 @@ export class House implements EditHook {
     this.labels.look();
     // another plan came in under a drag (a reload, someone else's save, #382): the drag ends without a word
     if (this.press && this.live.on && ed._doc !== this.press.doc && ed._doc !== this.live.step?.next) this.cancel();
-    const now = [ed._floorId, ed._tool, ed.sheetSelection(), ed.selection().join(), ed.isEditor, ed._wall3d, ed._names3d, !!ed._placing, this.live.on].join("|");
+    const now = [ed._floorId, ed._tool, ed.sheetSelection(), ed._sheet, ed.selection().join(), ed.isEditor, ed._wall3d, ed._names3d, !!ed._placing, this.live.on].join("|");
     if (now === this.seen && ed._doc === this.synced) return;
     if (ed._doc !== this.synced && !this.live.on) this.lifts.follow(this.plan);
     this.seen = now;

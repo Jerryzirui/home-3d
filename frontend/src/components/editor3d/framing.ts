@@ -28,6 +28,14 @@ export function freeBox(taken: readonly Box[], pic: { w: number; h: number }, ra
   return best;
 }
 
+/** The point to look at so that `p` stands at `spot` of the picture, seen from `angle` at `radius`. */
+export function lookPast(p: P3, spot: { x: number; y: number }, angle: Angle & { radius: number }, fov: number, pic: { w: number; h: number }): P3 {
+  const [st, ct, sp, cp] = [Math.sin(angle.theta), Math.cos(angle.theta), Math.sin(angle.phi), Math.cos(angle.phi)];
+  const px = (angle.radius * 2 * Math.tan((fov * Math.PI) / 360)) / pic.h;
+  const [dx, dy] = [(spot.x - pic.w / 2) * px, (spot.y - pic.h / 2) * px];
+  return [p[0] - ct * dx - st * cp * dy, p[1] + sp * dy, p[2] + st * dx - ct * cp * dy];
+}
+
 /** Distance and point to look at so that `points` fill what is free of the picture, seen from `angle`. */
 export function frameIn(points: readonly P3[], angle: Angle, fov: number, pic: { w: number; h: number }, taken: readonly Box[]): { radius: number; target: P3 } {
   const [st, ct, sp, cp] = [Math.sin(angle.theta), Math.cos(angle.theta), Math.sin(angle.phi), Math.cos(angle.phi)];

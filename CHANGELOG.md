@@ -2,6 +2,28 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.7.1 (29 December 2026)
+
+The plan format is still 10. Your plan opens as it is.
+
+**The 3D editor**
+
+- **One "Done" (#935):** it leaves the editor. The furniture library closes with its cross or with **Furniture**.
+- **Things on one wall (#935):** a picture that hangs behind a wall TV, or over another thing on the same wall, now says so.
+- **Nearest free place (#935):** no longer puts furniture in front of a radiator, a picture or a mirror. A chest that stands in a radiator says so.
+- **Names and icons (#935):** beside the plan, room names stay whole at the edge and always stand at their room, and no icon lies under a button.
+- **On a phone (#935):** the item you choose comes out from under the sheet, and the "Added / Undo" message no longer lies over the item you just placed. Fields beside each other have the same height.
+- **Pictures of items (#935):** in the packs list, the item editor and the wall view they have the same colours as in the house.
+- **A tapped item goes where you look (#935):** a picture or another wall item that you tap in the library hangs on a free wall that you can see, no longer outside behind the room.
+- **The library on a phone on its side (#935):** the star no longer covers the item's picture.
+
+**How things look**
+
+- **Realistic at night (#887):** floors, rugs and walls keep their own colours when the lamps are on.
+- **The floor below at night (#887):** when you choose a floor, the lamps under it no longer shine through as a bright yellow block.
+- **Tiles on a phone (#879):** the whole text shows, in every language.
+- **Languages (#879):** 14 languages have their own words for the days between Christmas and New Year.
+
 ## Home 3D 2.7.0 (29 December 2026)
 
 The plan format is still 10. Your plan opens as it is.

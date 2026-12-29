@@ -407,7 +407,7 @@ export class WallViewPart {
     try {
       const [mod] = await Promise.all([load3d(), this.hass ? ensureRecipes(this.hass, missing.map((f) => f.type)) : undefined]);
       for (const f of missing) {
-        const pic = mod.furnitureFront({ type: f.type, w: f.w, d: f.d, h: f.h, variant: f.variant, lamp: LAMP_MODEL[f.type] ?? null }, this.wallTurn(frame, f), 180, this.packs ?? [], 3.2);
+        const pic = mod.furnitureFront({ type: f.type, w: f.w, d: f.d, h: f.h, variant: f.variant, lamp: LAMP_MODEL[f.type] ?? null }, this.wallTurn(frame, f), 180, this.packs ?? []);
         this.wallPics.set(this.wallPicKey(frame, f), pic);
       }
     } catch {

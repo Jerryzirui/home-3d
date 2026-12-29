@@ -47,7 +47,7 @@ import { extIcon, type EXT_ICON } from "./ext-icons.ts";
 const OPEN_KEY = "home3d.ext.open";
 const FACE_PX = 96;
 /** The kept picture of a pack; a new release gets a new one. */
-const faceKey = (p: FurniturePack): string => `packface|${p.id}|${p.release ?? 1}`;
+const faceKey = (p: FurniturePack): string => `packface2|${p.id}|${p.release ?? 1}`;
 
 /** A row that opens in place. */
 interface Fold {

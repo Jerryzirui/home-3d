@@ -14,7 +14,7 @@ import { kitchenKit } from "../kits/kitchen/index.ts";
 import { wardrobeKit } from "../kits/wardrobe/index.ts";
 import type { RoleColours } from "../colour-roles.ts";
 import { pushFurniture, setLightLook } from "./furniture.ts";
-import { setNaturalPalette, setTrueColours, trueColouring, WALL_TINT } from "./palette.ts";
+import { ownColouring, setNaturalPalette, setTrueColours, trueColouring, WALL_TINT } from "./palette.ts";
 import { buildModel } from "./preview.ts";
 import { GeoBuffer, LineBuffer } from "./geo.ts";
 
@@ -204,6 +204,23 @@ test("a picture of an item has no marks in its colours, also beside a house in R
     assert.ok(Math.max(...buf.c) <= WALL_TINT - 0.5, String(Math.max(...buf.c)));
     assert.equal(trueColouring(), true, "the house goes on as before");
   });
+});
+
+test("the item editor's light picture has the colours Day has in the 3D view, beside a house in any style (#877)", () => {
+  const item = { id: "k", name: "K", size: [1, 1, 1], tags: [], colors: { fabric: "#e8d8b8" }, parts: [{ shape: "box", color: "fabric", pos: [0, 0, 0], size: [1, 1, 1] }] } as never;
+  const drawn = (look: "neon" | "day" | "house") => {
+    setPacks([customPack([item])]);
+    return buildModel({ type: packType(CUSTOM_PACK_ID, "k"), w: 1, d: 1, h: 1 }, 0, look).buf.c;
+  };
+  let house: number[] = [];
+  inLook("day", () => (house = drawn("house")));
+  for (const look of ["contrast", "natural", "realistic"] as const)
+    inLook(look, () => {
+      const was = [trueColouring(), ownColouring()];
+      assert.deepEqual([...drawn("day")], [...house], look);
+      assert.notDeepEqual([...drawn("neon")], [...house]);
+      assert.deepEqual([trueColouring(), ownColouring()], was, "the house goes on as before");
+    });
 });
 
 /** A built-in item drawn: its vertex colours. */

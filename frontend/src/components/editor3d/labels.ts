@@ -23,6 +23,8 @@ export interface Label {
 
 /** A room's name this near (px) to what is in hand fades. */
 const NAME = { x: 44, y: 24 };
+/** A name keeps so far from the picture's edge (px). */
+const EDGE = 4;
 /** The fixed buttons are looked for again this often at most (ms). */
 const LOOK_MS = 250;
 
@@ -54,7 +56,9 @@ export class Labels {
   /** The icons of devices over the picture, those that show their icon alone, and the names that stand aside. */
   private pins: HTMLElement[] = [];
   private bare = new Set<HTMLElement>();
-  private aside = new Map<HTMLElement, number>();
+  private aside = new Map<HTMLElement, string>();
+  /** Icons that lie under a fixed button: gone until they come out. */
+  private under = new Set<HTMLElement>();
   private nameSizes = new WeakMap<HTMLElement, { text: string; w: number; h: number }>();
 
   constructor(h: House) {
@@ -189,14 +193,16 @@ export class Labels {
   /** The names of rooms near what is in hand step back, and let a press through; one under a fixed button goes. */
   private fade(near: readonly Box[]): void {
     const now = new Map<HTMLElement, string>();
-    const names: { pin: HTMLElement; own: Box }[] = [];
+    const names: { pin: HTMLElement; own: Box; dx: number }[] = [];
+    const { w: wide, h: high } = this.h.viewer.size;
     for (const { pin, cx, cz } of this.h.floorDrawn?.roomPins ?? []) {
       const p = pin.hidden ? null : this.h.screen([cx, 0.05, cz]);
       if (!p) continue;
       const { w, h } = this.nameSize(pin);
-      const own = { x: p.x - w / 2, y: p.y - h / 2, w, h };
-      names.push({ pin, own });
-      if (this.taken.some((b) => meet(own, b))) now.set(pin, "0");
+      const { x, dx } = whole(p.x, w, wide);
+      const own = { x, y: p.y - h / 2, w, h };
+      names.push({ pin, own, dx });
+      if (p.x < 0 || p.y < 0 || p.x > wide || p.y > high || this.taken.some((b) => meet(own, b))) now.set(pin, "0");
       else if (near.some((b) => p.x > b.x - NAME.x && p.x < b.x + b.w + NAME.x && p.y > b.y - NAME.y && p.y < b.y + b.h + NAME.y)) now.set(pin, "0.15");
     }
     for (const el of this.faded.keys()) if (!now.has(el)) el.style.opacity = el.style.pointerEvents = "";
@@ -205,8 +211,8 @@ export class Labels {
     this.part(names, now);
   }
 
-  /** Nothing lies on a device (#917): one whose words lie on another, or over the edge, shows its icon alone; a name goes a little up or down. */
-  private part(names: readonly { pin: HTMLElement; own: Box }[], faded: ReadonlyMap<HTMLElement, string>): void {
+  /** Nothing lies on a device (#917): one whose words lie on another, or over the edge, shows its icon alone, one under a fixed button goes; a name goes a little up or down, and stays whole at the edge. */
+  private part(names: readonly { pin: HTMLElement; own: Box; dx: number }[], faded: ReadonlyMap<HTMLElement, string>): void {
     const width = this.h.viewer.size.w;
     const all = this.pins.flatMap((el) => {
       const at = el.hidden ? null : /^translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(el.style.transform);
@@ -220,17 +226,22 @@ export class Labels {
       if (bare !== this.bare.has(el)) this.strip(el, bare);
       return bare ? { ...box, x: box.x + (box.w - box.h) / 2, w: box.h } : box;
     });
+    const under = new Set(all.filter((_, i) => this.taken.some((b) => meet(marks[i], b))).map((d) => d.el));
+    for (const el of this.under) if (!under.has(el)) el.style.visibility = "";
+    for (const el of under) if (!this.under.has(el)) el.style.visibility = "hidden";
+    this.under = under;
     const boxes = names.map((n) => n.own);
-    const now = new Map<HTMLElement, number>();
-    names.forEach(({ pin, own }, i) => {
+    const seen = marks.filter((_, i) => !under.has(all[i].el));
+    const now = new Map<HTMLElement, string>();
+    names.forEach(({ pin, own, dx }, i) => {
       if (faded.get(pin) === "0") return;
-      const dy = offMarks(own, [...marks, ...boxes.filter((_, k) => k !== i)], this.aside.get(pin));
-      if (!dy) return;
-      now.set(pin, dy);
+      const dy = offMarks(own, [...seen, ...boxes.filter((_, k) => k !== i)], Number(this.aside.get(pin)?.split("px ")[1]?.slice(0, -2) ?? 0));
+      if (!dy && !dx) return;
+      now.set(pin, `${Math.round(dx)}px ${Math.round(dy)}px`);
       boxes[i] = { ...own, y: own.y + dy };
     });
     for (const el of this.aside.keys()) if (!now.has(el)) el.style.translate = "";
-    for (const [el, dy] of now) if (this.aside.get(el) !== dy) el.style.translate = `0 ${Math.round(dy)}px`;
+    for (const [el, to] of now) if (this.aside.get(el) !== to) el.style.translate = to;
     this.aside = now;
   }
 
@@ -250,6 +261,12 @@ export class Labels {
     }
     return s;
   }
+}
+
+/** Where a name `w` wide over the point `at` starts to stand whole in a picture `wide` px wide, and how far that moves it. Pure. */
+export function whole(at: number, w: number, wide: number): { x: number; dx: number } {
+  const x = Math.max(EDGE, Math.min(at - w / 2, wide - w - EDGE));
+  return { x, dx: x - (at - w / 2) };
 }
 
 /** The box round points of the picture; null when one lies behind the camera. */

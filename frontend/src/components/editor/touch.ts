@@ -19,6 +19,8 @@ const DRAW_MS = 120;
 export const wallReach = (pointerType: string): number => (pointerType === "touch" ? 22 : 8);
 /** How long (ms) a line about a change stands on the plan. */
 const NOTE_MS = 5000;
+/** As far as the line at the top left goes over the 3D house (px from its corner; styles/phone.ts). */
+const NOTE_BOX = [190, 190] as const;
 
 /** What a finger did when it pressed: a tap, a pull at the chosen thing, or a rest that lifts a thing. */
 export type TouchHow = "tap" | "pull" | "lift";
@@ -211,6 +213,19 @@ export class TouchPart {
     this.requestUpdate();
   }
 
+  /** On a phone the line stands low while what is chosen lies in the upper half, or under the line's place at the top left: the next tap there is meant for the item (its sheet up: there is no room below). */
+  noteLow(this: Fp3dEditor): boolean {
+    if (!this._phone || (this._sheet !== "peek" && this._sheet !== "closed")) return false;
+    const id = this.sheetSelection();
+    const at = this.floor?.furniture.find((f) => f.id === id) ?? this.floor?.placements.find((p) => p.entity_id === id);
+    if (!at) return false;
+    const house = this.planHidden() ? this.house3d : null;
+    const y = house ? house.screen([at.x, ("mount_y" in at && at.mount_y) || 0, at.z])?.y : this.toScreen([at.x, at.z])[1];
+    if (y !== undefined && y < (house ? house.viewer.size.h : this._size.h) / 2) return true;
+    const box = house && "w" in at ? house.boxOf(this.floor!, at) : null;
+    return !!box && box.x0 < NOTE_BOX[0] && box.y0 < NOTE_BOX[1];
+  }
+
   /** The line on the plan now: what is locked, what waits for a tap, how many are chosen, or the last change; null: none. */
   planNote(this: Fp3dEditor): PlanNote | null {
     if (!this.isEditor) return null;
@@ -225,10 +240,10 @@ export class TouchPart {
     }
     if (this._placing && (this._phone || touchOnly()))
       return { text: touchWording(true, this.shownView() !== "plan" ? "hint_place_house" : "hint_place", (k, p) => this.t(k, p), { name: furnitureName(this.hass, this._placing.type) }), acts: [[this.t("cancel"), () => this.cancelPlacing()]] };
-    // on a phone the toolbar with its "Select several: Done" is not there
+    // on a phone the toolbar with its "Select several" and its cross is not there
     if (this._multiMode && this._phone) {
       const n = this._furnitureId || this._multiOut.length ? this.selection().length + this._multiOut.length : 0;
-      return { text: n ? this.t("multi_title", { n }) : this.t("tool_multi"), acts: [[this.t("done"), () => this.toggleMultiMode()]] };
+      return { text: n ? this.t("multi_title", { n }) : this.t("tool_multi"), acts: [[this.t("close"), () => this.toggleMultiMode()]] };
     }
     const note = this.live.note;
     if (note?.doc === this._doc) return note;

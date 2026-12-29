@@ -58,11 +58,11 @@ export function trueColouring(): boolean {
   return trueColours;
 }
 
-/** Runs `make` in the palette of Realistic, whatever the house is built in now, and puts that back (#912). */
-export function inRealPalette<T>(make: () => T): T {
+/** Runs `make` in the palette of Neon, Day or Realistic, whatever the house is built in now, and puts that back (#912). */
+export function inPaletteOf<T>(look: "neon" | "day" | "real", make: () => T): T {
   const was = [natural, cutTop, trueColours, ownColours] as const;
   setNaturalPalette(false, null);
-  setTrueColours(true);
+  setTrueColours(look === "real", look !== "neon");
   try {
     return make();
   } finally {

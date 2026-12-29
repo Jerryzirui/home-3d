@@ -10,14 +10,12 @@ import { rackDrawOf, type RackDraw } from "../rack-elevation.ts";
 import { RACK_STATUS_COLOURS, slotEntities, type RackStatus } from "../rack-links.ts";
 import { rackContents, rackTapSlot, type RackSlot } from "../rack.ts";
 import { rackLayout, readRackFrame } from "../rack-frame.ts";
-import { coneLook, coneMaterial } from "./cone-material.ts";
+import { coneLook, coneMaterial, fadeLight, lightOnSurfaces } from "./cone-material.ts";
 import {
   AdditiveBlending,
   CustomBlending,
-  DstColorFactor,
   NormalBlending,
   OneFactor,
-  OneMinusDstColorFactor,
   OneMinusSrcColorFactor,
   RingGeometry,
   FogExp2,
@@ -2859,13 +2857,14 @@ export class FloorplanViewer {
    */
   private styleFloors(): void {
     const natural = this.shownNatural();
+    const lit = natural ? DAY_LAMPS : this.nightLamps();
     const shown = this.zoomOn && this.zoomStyle ? this.zoomStyle : this.style;
     const dim = natural ? (shown.dim ?? 0) : 0;
     const dark = !natural && darkLook(shown);
     for (const fv of this.floors) {
-      lightOnSurfaces(fv.materials.glow as MeshBasicMaterial, natural, dark);
+      lightOnSurfaces(fv.materials.glow as MeshBasicMaterial, lit, dark);
       glassLook(fv.materials.glass as MeshBasicMaterial, natural, dim);
-      coneLook(fv.materials.cones as MeshBasicMaterial, natural || dark);
+      coneLook(fv.materials.cones as MeshBasicMaterial, !!lit || dark);
       screenLook(fv.materials.screens as MeshBasicMaterial, natural, dim);
       // the glass's opacity follows the floor's fade (applyFloor): put in place again
       fv.appliedO = -1;
@@ -2968,11 +2967,27 @@ export class FloorplanViewer {
       this.spillNight = night;
       for (const fv of this.floors) this.buildSpill(fv, this.lightSources(fv));
     }
+    // dusk and dawn change how lamp light falls in Realistic
+    const lit = this.nightLamps();
+    if (lit !== this.litNow) {
+      this.litNow = lit;
+      this.styleFloors();
+    }
     this.placeSky();
     this.placeRealSky();
     this.buildSunFx();
     this.updateRealism();
     this.invalidate();
+  }
+  private litNow = 0;
+
+  /**
+   * Realistic after sunset: how strongly lamps light the surfaces they fall on, rising while it gets dark; 0 by day (and
+   * without a sun), when their light is added as before. Added in the dark it hid the wood and the rugs under one pale yellow.
+   */
+  private nightLamps(): number {
+    const night = this.shownBase() === "realistic" && !this.shownNatural() ? this.nightFactor() : 0;
+    return night && DAY_LAMPS + (NIGHT_LAMPS - DAY_LAMPS) * night;
   }
 
   /** The sun's way across the sky today (null: no place known): drawn as an arc over the house. */
@@ -5449,7 +5464,7 @@ export class FloorplanViewer {
       mat.opacity = fv.o;
     }
     m.pattern.opacity = fv.o;
-    m.glow.opacity = fv.o;
+    fadeLight(m.glow as MeshBasicMaterial, fv.o);
     m.lines.opacity = fv.o;
     // natural materials: the glass is a light tint over what lies behind (styleFloors, #436)
     m.glass.opacity = fv.o * (this.palette.natural ? 0.28 : 1);
@@ -8151,15 +8166,16 @@ export class FloorplanViewer {
 
   /** True when the camera view differs from the last frame's. */
   private viewChanged(): boolean {
-    const v = this.controls.view;
+    // the camera as it was drawn: the editor may have turned the view since, for the next frame (its names stood wrong then)
+    const { position: p, quaternion: q } = this.camera;
     const k = this.viewKey;
-    if (k[0] === v.target.x && k[1] === v.target.y && k[2] === v.target.z && k[3] === v.radius && k[4] === v.theta && k[5] === v.phi) return false;
-    k[0] = v.target.x;
-    k[1] = v.target.y;
-    k[2] = v.target.z;
-    k[3] = v.radius;
-    k[4] = v.theta;
-    k[5] = v.phi;
+    if (k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === q.x && k[4] === q.y && k[5] === q.z) return false;
+    k[0] = p.x;
+    k[1] = p.y;
+    k[2] = p.z;
+    k[3] = q.x;
+    k[4] = q.y;
+    k[5] = q.z;
     return true;
   }
 
@@ -8636,25 +8652,10 @@ function screenLook(m: MeshBasicMaterial, natural: boolean, dim: number): void {
   m.color.setScalar(natural ? 0.8 * (1 - 0.35 * dim) : 1);
 }
 
-/**
- * How lamp light lies on floors and walls. The drawn looks add it (light glows on dark surfaces); the dark styles too, but
- * a surface takes the less of it the lighter it is ("screen"), so white tiles keep their joints (#927); real
- * materials are lit by it instead: the surface's own colour times (1 + light), so a coloured wall keeps its colour and
- * gets brighter, a wooden floor warmer, where added light washed them out to white.
- */
-function lightOnSurfaces(m: MeshBasicMaterial, natural: boolean, dark: boolean): void {
-  const blending = natural || dark ? CustomBlending : AdditiveBlending;
-  const src = natural ? DstColorFactor : OneMinusDstColorFactor;
-  if (m.blending === blending && (blending === AdditiveBlending || m.blendSrc === src)) return;
-  m.blending = blending;
-  m.blendSrc = src;
-  m.blendDst = OneFactor;
-  if (natural) {
-    // a little less than the full light: multiplied, it already brightens the surface it falls on
-    m.color.setScalar(0.85);
-  } else m.color.setScalar(1);
-  m.needsUpdate = true;
-}
+/** On surfaces lit by day a little less than the full light: multiplied, it already brightens them. */
+const DAY_LAMPS = 0.85;
+/** On surfaces that lie in the dark: enough to see a lit room's colours as by day. */
+const NIGHT_LAMPS = 3;
 
 /** Additive floor pattern: picks the atlas tile per vertex and repeats it every metre. */
 function patternMaterial(texture: CanvasTexture, theme: ThemeUniform): MeshBasicMaterial {

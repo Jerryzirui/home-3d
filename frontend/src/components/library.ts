@@ -1155,6 +1155,14 @@ export class FurnitureLibrary extends LitElement {
         :host([layout="narrow"]) .fp3d-lc-label {
           -webkit-line-clamp: 1;
         }
+        :host([layout="narrow"]) .fp3d-lc-fav {
+          top: 2px;
+          right: 2px;
+          width: 26px;
+          height: 26px;
+          font-size: 15px;
+          line-height: 26px;
+        }
       }
       /* a phone's half sheet: one row, a card is pulled up out of it */
       :host([layout="row"]) .fp3d-lib-grid {

@@ -89,49 +89,78 @@ export function wallOf(sides: readonly Side[], f: Pick<Furniture, "x" | "z" | "w
 /** Between a copy and its original (m). */
 const BESIDE = 0.05;
 
+type Walls = { wall_interior: number; wall_exterior: number };
+
 /**
- * A copy of what hangs on a wall hangs beside it on the same wall, on the side where there is room, over no window and no
- * other thing at its height; on another wall of the room when this one is full. Null: it hangs on none, or there is no
- * room at all. `y`: where a thing's foot is.
+ * The nearest free place on a face to `near`, at least `by` metres from it: over no window and no other thing at the
+ * height it hangs at. `y`: where a thing's foot is.
  */
-export function besideOnWall(floor: Floor, f: Furniture, walls: { wall_interior: number; wall_exterior: number }, y: (f: Furniture) => number): WallPose | null {
+function freeOn(floor: Floor, f: Furniture, side: Side, near: number, walls: Walls, y: (f: Furniture) => number, by = 0): WallPose | null {
+  const [y0, y1] = [y(f), y(f) + f.h];
+  const level = (a: number, b: number) => a < y1 - 0.02 && b > y0 + 0.02;
+  const along = (x: number, z: number) => (x - side.a[0]) * side.u[0] + (z - side.a[1]) * side.u[1];
+  const off = (x: number, z: number) => (x - side.a[0]) * side.n[0] + (z - side.a[1]) * side.n[1];
+  // all that stands or hangs at this wall at its height, whichever way it is turned
+  const taken = floor.furniture.flatMap((m): [number, number][] => {
+    if (m.id !== f.id && !level(y(m), y(m) + m.h)) return [];
+    const foot = furnitureFootprint(m);
+    if (!foot.some(([x, z]) => off(x, z) < side.face + f.d) || !foot.some(([x, z]) => off(x, z) > side.face)) return [];
+    const s = foot.map(([x, z]) => along(x, z));
+    return [[Math.min(...s), Math.max(...s)]];
+  });
+  for (const o of floor.openings) {
+    const room = floor.rooms.find((r) => r.id === o.room_id);
+    if (!room || !level(o.sill, o.sill + o.height)) continue;
+    const [x, z] = pointOnRoomEdge(room, o.edge, o.offset);
+    if (Math.abs(off(x, z)) < (side.out ? 0.6 : 0.05)) taken.push([along(x, z) - o.width / 2, along(x, z) + o.width / 2]);
+  }
+  // a wall between rooms stands half in this one at its ends
+  const end = walls.wall_interior / 2 + 0.01;
+  for (; by <= side.len; by += 0.05)
+    for (const s of [near + by, near - by]) {
+      const [l, r] = [s - f.w / 2, s + f.w / 2];
+      if (l >= end && r <= side.len - end && !taken.some(([a, b]) => l < b + BESIDE - 1e-6 && r > a - BESIDE + 1e-6)) return poseOn(side, f, s);
+    }
+  return null;
+}
+
+/**
+ * A copy of what hangs on a wall hangs beside it on the same wall, on the side where there is room; on another wall of the
+ * room when this one is full. Null: it hangs on none, or there is no room at all.
+ */
+export function besideOnWall(floor: Floor, f: Furniture, walls: Walls, y: (f: Furniture) => number): WallPose | null {
   const sides = sidesOf(floor, walls.wall_interior, walls.wall_exterior);
   const on = wallOf(sides, f);
   if (!on) return null;
-  const [y0, y1] = [y(f), y(f) + f.h];
-  const level = (a: number, b: number) => a < y1 - 0.02 && b > y0 + 0.02;
-  /** The nearest free place on a face to `near`. */
-  const freeOn = (side: Side, near: number): WallPose | null => {
-    const along = (x: number, z: number) => (x - side.a[0]) * side.u[0] + (z - side.a[1]) * side.u[1];
-    const off = (x: number, z: number) => (x - side.a[0]) * side.n[0] + (z - side.a[1]) * side.n[1];
-    // all that stands or hangs at this wall at its height, whichever way it is turned
-    const taken = floor.furniture.flatMap((m): [number, number][] => {
-      if (m.id !== f.id && !level(y(m), y(m) + m.h)) return [];
-      const foot = furnitureFootprint(m);
-      if (!foot.some(([x, z]) => off(x, z) < side.face + f.d) || !foot.some(([x, z]) => off(x, z) > side.face)) return [];
-      const s = foot.map(([x, z]) => along(x, z));
-      return [[Math.min(...s), Math.max(...s)]];
-    });
-    for (const o of floor.openings) {
-      const room = floor.rooms.find((r) => r.id === o.room_id);
-      if (!room || !level(o.sill, o.sill + o.height)) continue;
-      const [x, z] = pointOnRoomEdge(room, o.edge, o.offset);
-      if (Math.abs(off(x, z)) < (side.out ? 0.6 : 0.05)) taken.push([along(x, z) - o.width / 2, along(x, z) + o.width / 2]);
-    }
-    for (let by = side === on.side ? f.w + BESIDE : 0; by <= side.len; by += 0.05)
-      for (const s of [near + by, near - by]) {
-        const [l, r] = [s - f.w / 2, s + f.w / 2];
-        if (l >= 0 && r <= side.len && !taken.some(([a, b]) => l < b + BESIDE - 1e-6 && r > a - BESIDE + 1e-6)) return poseOn(side, f, s);
-      }
-    return null;
-  };
-  const here = freeOn(on.side, on.s);
+  const here = freeOn(floor, f, on.side, on.s, walls, y, f.w + BESIDE);
   if (here) return here;
   let best: { pose: WallPose; m: number } | null = null;
   for (const side of sides.filter((q) => q !== on.side && q.roomId === on.side.roomId && !!q.out === !!on.side.out)) {
-    const pose = freeOn(side, nearestSide([side], [f.x, f.z])!.s);
+    const pose = freeOn(floor, f, side, nearestSide([side], [f.x, f.z])!.s, walls, y);
     const m = pose ? Math.hypot(pose.x - f.x, pose.z - f.z) : Infinity;
     if (pose && (!best || m < best.m)) best = { pose, m };
+  }
+  return best?.pose ?? null;
+}
+
+/** What belongs on the outside of a house: from there it goes on the outer face, everything else on the inner one. */
+export const OUTDOOR = /outdoor|garden|doorbell|charger|hanging_basket|hose|floodlight|camera/;
+
+/**
+ * Where a new thing for a wall hangs when nobody pointed at one: in the room at `at` (or nearest to it), on the free wall
+ * that looks most at who looks from `eye`, near `at`. `seen`: a place is in the picture; those come first.
+ */
+export function hangInView(floor: Floor, f: Furniture, walls: Walls, y: (f: Furniture) => number, at: Vec2, room: string | null, eye: Vec2, seen: (p: WallPose) => boolean = () => true): WallPose | null {
+  const all = sidesOf(floor, walls.wall_interior, walls.wall_exterior).filter((s) => !!s.out === OUTDOOR.test(f.type));
+  const roomId = all.some((s) => s.roomId === room) ? room : nearestSide(all, at)?.side.roomId;
+  let best: { pose: WallPose; v: number } | null = null;
+  for (const side of all.filter((s) => s.roomId === roomId)) {
+    const pose = freeOn(floor, f, side, nearestSide([side], at)!.s, walls, y);
+    if (!pose) continue;
+    const [dx, dz] = [eye[0] - pose.x, eye[1] - pose.z];
+    const facing = (dx * side.n[0] + dz * side.n[1]) / (Math.hypot(dx, dz) || 1);
+    const v = facing + (facing > 0.1 ? 4 : 0) + (seen(pose) ? 2 : 0);
+    if (!best || v > best.v) best = { pose, v };
   }
   return best?.pose ?? null;
 }

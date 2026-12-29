@@ -1,6 +1,6 @@
 // The material of light cones, window light, the sun's patches and trails (#1114, #1115).
 
-import { CustomBlending, DoubleSide, MeshBasicMaterial, OneFactor, OneMinusDstColorFactor } from "three";
+import { AdditiveBlending, CustomBlending, DoubleSide, DstColorFactor, MeshBasicMaterial, OneFactor, OneMinusDstColorFactor } from "three";
 
 /**
  * Light cones, window light, the sun's patches and trails: light added to what lies below. They write premultiplied
@@ -21,4 +21,33 @@ export function coneMaterial(screen: boolean): MeshBasicMaterial {
 /** The cones' blending follows the style: added on the drawn looks, "screen" on natural materials and in the dark styles. */
 export function coneLook(m: MeshBasicMaterial, screen: boolean): void {
   m.blendSrc = screen ? OneMinusDstColorFactor : OneFactor;
+}
+
+/**
+ * How lamp light lies on floors and walls. The drawn looks add it (light glows on dark surfaces); the dark styles too, but
+ * a surface takes the less of it the lighter it is ("screen"), so white tiles keep their joints (#927); real
+ * materials are lit by it instead: the surface's own colour times (1 + light), so a coloured wall keeps its colour and
+ * gets brighter, a wooden floor warmer, where added light washed them out to white. `lit`: how strongly (0: not so).
+ */
+export function lightOnSurfaces(m: MeshBasicMaterial, lit: number, dark: boolean): void {
+  m.userData.lit = lit || 1;
+  const blending = lit || dark ? CustomBlending : AdditiveBlending;
+  const src = lit ? DstColorFactor : OneMinusDstColorFactor;
+  if (m.blending !== blending || (blending === CustomBlending && m.blendSrc !== src)) {
+    m.blending = blending;
+    m.blendSrc = src;
+    m.blendDst = OneFactor;
+    m.needsUpdate = true;
+  }
+  fadeLight(m, m.opacity);
+}
+
+/**
+ * The light on a floor that fades. Only added light follows the opacity: blending with the surface below leaves it out, so
+ * the lamps of a see-through floor lit at full strength each surface behind the other. There the light itself fades, a
+ * little faster than the floor: several surfaces lie over each other.
+ */
+export function fadeLight(m: MeshBasicMaterial, o: number): void {
+  m.opacity = o;
+  m.color.setScalar((m.userData.lit ?? 1) * (m.blending === AdditiveBlending ? 1 : o ** 1.5));
 }

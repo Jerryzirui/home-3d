@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Floor, Furniture } from "../model.ts";
-import { besideOnWall, nearestSide, onFace, poseOn, sidesOf, wallOf } from "./wall-spot.ts";
+import { besideOnWall, hangInView, nearestSide, onFace, poseOn, sidesOf, wallOf } from "./wall-spot.ts";
 
 const floor = (furniture: unknown[] = [], openings: unknown[] = []) => ({ rooms: [{ id: "a", points: [[0, 0], [5, 0], [5, 4], [0, 4]] }, { id: "b", points: [[5, 0], [9, 0], [9, 4], [5, 4]] }], furniture, openings, height: 2.5, placements: [] }) as unknown as Floor;
 const picture = (id: string, x: number, more = {}) => ({ id, type: "picture", x, z: 0.015, rotation: 0, w: 1, d: 0.03, h: 0.8, mount_y: 1.2, variant: null, ...more }) as unknown as Furniture;
@@ -38,4 +38,22 @@ test("a copy hangs beside the first one, past what hangs there and past a window
   assert.equal(x([f, picture("low", 2.1, { mount_y: 0.1 })]), 2.05, "what hangs lower is not in its way");
   assert.equal(x([f], [{ id: "w", room_id: "a", edge: 0, offset: 2.2, width: 1, type: "window", sill: 1, height: 1 }]), 3.25);
   assert.equal(x([f], [{ id: "w", room_id: "a", edge: 0, offset: 3, width: 4, type: "window", sill: 1, height: 1 }]), 0.015, "its wall is full: round the corner");
+});
+
+test("a tapped card for a wall hangs on a free wall that looks at who looks, never outside (#917)", () => {
+  const f = picture("p", 0);
+  const at = (from: [number, number], eye: [number, number], all: unknown[] = [], openings: unknown[] = [], more = {}) => {
+    const p = hangInView(floor(all, openings), { ...f, ...more } as Furniture, { wall_interior: 0.12, wall_exterior: 0.24 }, y, from, from[0] < 5 ? "a" : "b", eye);
+    return p && [p.roomId, p.edge, p.x, p.z];
+  };
+  assert.deepEqual(at([2, 2], [2, 9]), ["a", 0, 2, 0.015], "looked at from the south: the north wall");
+  assert.deepEqual(at([2, 2], [2, -9]), ["a", 2, 2, 3.985], "and from the north the south one");
+  // the look goes through the wall to a point behind it: the room before it
+  assert.deepEqual(at([2, -2], [2, 4]), ["a", 0, 2, 0.015]);
+  // beside what hangs there, and over no window; a full wall is left for the next one
+  assert.deepEqual(at([2, 2], [2, 9], [picture("tv", 2)])?.slice(0, 2), ["a", 0]);
+  assert.ok(Math.abs(at([2, 2], [2, 9], [picture("tv", 2)])![2] as number - 2) >= 1);
+  assert.notEqual(at([2, 2], [2, 9], [], [{ id: "w", room_id: "a", edge: 0, offset: 2.5, width: 4.6, type: "window", sill: 1, height: 1 }])![1], 0);
+  // a lamp for outdoors goes on the outer face that is seen
+  assert.deepEqual(at([2, 2], [2, 9], [], [], { type: "lamp_outdoor" }), ["a", 2, 2, 4.255]);
 });

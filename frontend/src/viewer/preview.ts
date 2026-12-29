@@ -7,7 +7,7 @@ import { DRAFT_TYPE, isPackType, packItem, usePacksQuietly, withPackItem, type F
 import { furnitureLook, pushFurniture, pushPackLamp, setLightLook } from "./furniture.ts";
 import { GeoBuffer, LineBuffer } from "./geo.ts";
 import { keepRender } from "./keep-render.ts";
-import { inRealPalette, ownColouring, setTrueColours, trueColouring } from "./palette.ts";
+import { inPaletteOf } from "./palette.ts";
 import { makeStyleUniforms, themed, themeIndex, type ThemeUniform } from "./theme.ts";
 import { pushLampModel, type LampModel } from "./viewer3d.ts";
 
@@ -107,21 +107,19 @@ export interface PreviewItem {
 }
 
 /**
- * The item's model (lamps lit, pack lamps from their parts) in buffers, turned by `rotation` degrees. `look`: "plain", its
- * colours without the marks of Realistic and the natural styles, which made the pictures white (#818); "real", as
- * Realistic has it, whatever the house is drawn in (#912); "house", as the house has it now.
+ * The item's model (lamps lit, pack lamps from their parts) in buffers, turned by `rotation` degrees. `look`: as
+ * Neon, Day (#877) or Realistic (#912) has it, whatever the house is drawn in; "house": as the house has it now. A picture
+ * needs the material of the same look: Day's and Realistic's colours carry marks, white without their shader (#818).
  */
-export function buildModel(item: PreviewItem, rotation = 0, look: "plain" | "real" | "house" = "plain"): { buf: GeoBuffer; lines: LineBuffer } {
-  if (look === "real") {
-    const light = setLightLook(true);
+export function buildModel(item: PreviewItem, rotation = 0, look: "neon" | "day" | "real" | "house" = "neon"): { buf: GeoBuffer; lines: LineBuffer } {
+  if (look !== "house") {
+    const light = setLightLook(look !== "neon");
     try {
-      return inRealPalette(() => buildModel(item, rotation, "house"));
+      return inPaletteOf(look, () => buildModel(item, rotation, "house"));
     } finally {
       setLightLook(light);
     }
   }
-  const was = [trueColouring(), ownColouring()] as const;
-  if (look === "plain") setTrueColours(false);
   const buf = new GeoBuffer();
   const lines = new LineBuffer();
   const packed = packItem(item.type);
@@ -134,7 +132,6 @@ export function buildModel(item: PreviewItem, rotation = 0, look: "plain" | "rea
     const f: Furniture = { id: "preview", type: item.type, x: 0, z: 0, rotation, w: item.w, d: item.d, h: item.h, variant: item.variant ?? null, entity: null, power: null, ...(item.mirror ? { mirror: true } : {}) };
     pushFurniture(buf, lines, new GeoBuffer(), f, 0, true);
   }
-  if (look === "plain") setTrueColours(...was);
   return { buf, lines };
 }
 
@@ -151,16 +148,24 @@ export function furniturePreview(item: PreviewItem, size = 180, packs?: Furnitur
 }
 
 /**
- * The item editor's live picture (#13): an item being edited, drawn like a placed pack item at its default size,
- * seen from `yaw` degrees around it (0: from the front) and `pitch` degrees above. Not cached: it changes with
- * every edit. `light`: in the day look's colours (white parts white, dark lines) for a light background (#84).
+ * A picture of an item that need not be installed, drawn like a placed pack item at its default size, seen from `yaw`
+ * degrees around it (0: from the front) and `pitch` degrees above: in its real colours like the library's, or for the item
+ * editor's live picture (#13) as Day has it (`light`, for a light background, #84) or as Neon has it (`light` false).
  */
-export function itemPicture(item: PackItem, size = 320, yaw = 35, pitch = 25, light = false, zoom = 1): string {
+export function itemPicture(item: PackItem, size = 320, yaw = 35, pitch = 25, light?: boolean, zoom = 1): string {
   const [w, d, h] = item.size;
-  const model = withPackItem(DRAFT_TYPE, item, () => buildModel({ type: DRAFT_TYPE, w, d, h }));
+  const model = withPackItem(DRAFT_TYPE, item, () => buildModel({ type: DRAFT_TYPE, w, d, h }, 0, light === undefined ? "real" : light ? "day" : "neon"));
   const a = (yaw * Math.PI) / 180;
   const b = (Math.max(-80, Math.min(80, pitch)) * Math.PI) / 180;
-  return picture(model, size, new Vector3(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)), 1.3, light, true, zoom);
+  return picture(model, size, new Vector3(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)), 1.3, light ?? REAL, true, zoom);
+}
+
+const matt = () => new MeshPhongMaterial({ vertexColors: true, flatShading: true, specular: 0x000000, shininess: 0 });
+/** Daylight from the front left, as in Realistic. */
+function daylight(scene: Scene): void {
+  const sun = new DirectionalLight(0xffffff, 1.6);
+  sun.position.set(-0.5, 1.6, 1);
+  scene.add(new HemisphereLight(0xffffff, 0xb8b0a8, 1.5), sun);
 }
 
 /** Draw a model seen from `dir` (towards the camera) into a square PNG data URL, the model filling it. */
@@ -173,14 +178,11 @@ function picture({ buf, lines }: { buf: GeoBuffer; lines: LineBuffer }, size: nu
   const scene = new Scene();
   // the neon palette is made for a dark room: pictures get a little more light and brighter edges
   const real = light === REAL;
-  const mesh = new Mesh(buf.geometry(), real ? new MeshPhongMaterial({ vertexColors: true, flatShading: true, specular: 0x000000, shininess: 0 }) : new MeshBasicMaterial({ vertexColors: true, color: new Color(brightness, brightness, brightness) }));
+  // (Day's marked colours are read as they are)
+  if (light === true) brightness = 1;
+  const mesh = new Mesh(buf.geometry(), real ? matt() : new MeshBasicMaterial({ vertexColors: true, color: new Color(brightness, brightness, brightness) }));
   const edges = new LineSegments(lines.geometry(), new LineBasicMaterial({ vertexColors: true, color: new Color(brightness * 1.8, brightness * 1.8, brightness * 1.8) }));
-  if (real) {
-    // daylight from the front left, as in Realistic
-    const sun = new DirectionalLight(0xffffff, 1.6);
-    sun.position.set(-0.5, 1.6, 1);
-    scene.add(new HemisphereLight(0xffffff, 0xb8b0a8, 1.5), sun);
-  }
+  if (real) daylight(scene);
   if (light) {
     // the 3D view's day look (theme.ts), so the picture matches a light plan
     const look = light === true ? DAY : light;
@@ -244,14 +246,17 @@ export interface FrontPicture {
  * The item seen straight from the front without perspective (the wall view): `rotation` is its turn relative
  * to the viewer (0 = its front faces the viewer), the picture covers exactly the model's extent at `pxPerM`.
  */
-export function furnitureFront(item: PreviewItem, rotation: number, pxPerM = 160, packs?: FurniturePack[], brightness = 1.25): FrontPicture | null {
-  const key = `front|${item.type}|${item.w}|${item.d}|${item.h}|${item.variant ?? ""}|${Math.round(rotation)}|${pxPerM}|${brightness}|${furnitureLook()}`;
+export function furnitureFront(item: PreviewItem, rotation: number, pxPerM = 160, packs?: FurniturePack[]): FrontPicture | null {
+  const key = `front|${item.type}|${item.w}|${item.d}|${item.h}|${item.variant ?? ""}|${Math.round(rotation)}|${pxPerM}|${furnitureLook()}`;
   const hit = frontCache.get(key);
   if (hit) return hit;
   if (packs) usePacksQuietly(packs);
-  const { buf, lines } = buildModel(item, rotation);
-  const mesh = new Mesh(buf.geometry(), new MeshBasicMaterial({ vertexColors: true, color: new Color(brightness, brightness, brightness) }));
-  const edges = new LineSegments(lines.geometry(), new LineBasicMaterial({ vertexColors: true, color: new Color(brightness * 1.8, brightness * 1.8, brightness * 1.8) }));
+  // in its real colours, like the library's picture
+  const { buf, lines } = buildModel(item, rotation, "real");
+  const mesh = new Mesh(buf.geometry(), matt());
+  const edges = new LineSegments(lines.geometry(), new LineBasicMaterial({ vertexColors: true, transparent: true }));
+  themed(mesh.material, REAL);
+  themed(edges.material, REAL, true);
   const box = new Box3().setFromObject(mesh);
   if (box.isEmpty()) return null;
   const x0 = box.min.x;
@@ -265,6 +270,7 @@ export function furnitureFront(item: PreviewItem, rotation: number, pxPerM = 160
   renderer.setSize(w, h, false);
   renderer.setClearColor(0x000000, 0);
   const scene = new Scene();
+  daylight(scene);
   scene.add(mesh, edges);
   // straight from the front (+z), the box exactly in the picture
   const camera = new OrthographicCamera(x0, x1, y1, y0, 0.01, 100);
@@ -274,9 +280,9 @@ export function furnitureFront(item: PreviewItem, rotation: number, pxPerM = 160
   renderer.render(scene, camera);
   const url = snapshot(renderer);
   mesh.geometry.dispose();
-  (mesh.material as MeshBasicMaterial).dispose();
+  mesh.material.dispose();
   edges.geometry.dispose();
-  (edges.material as LineBasicMaterial).dispose();
+  edges.material.dispose();
   const out = { url, x0, x1, y0, y1 };
   if (!blank && (!isPackType(item.type) || packItem(item.type))) frontCache.set(key, out);
   return out;

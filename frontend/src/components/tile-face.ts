@@ -1,7 +1,7 @@
 // A tile of the first screen as it is drawn (#813, #860): its sign, one or two lines, and how its button looks. The first
 // screen itself (home-tiles.ts) and the page that arranges the tiles (tile-editor.ts) draw the same one.
 
-import { css, html, nothing } from "lit";
+import { css, html, nothing, unsafeCSS } from "lit";
 import type { TileIcon, TileView } from "../home-tiles.ts";
 import { isTall, noteShape } from "../whole-picture.ts";
 import { ICON, icon } from "./view-icons.ts";
@@ -20,7 +20,7 @@ export interface FaceState {
 
 /** The classes of a tile. */
 export const faceClass = (v: TileView, s: FaceState): string =>
-  ["tile", v.lit && "lit", (v.pressed || v.here) && "is-on", v.warn && "warn", s.picture && "picture", s.button && "two", v.says && "says", s.again && "armed", s.place?.full ? "full" : s.place && !s.place.col && "start", s.place?.row && "under"].filter(Boolean).join(" ");
+  ["tile", v.lit && "lit", (v.pressed || v.here) && "is-on", v.warn && "warn", s.picture && "picture", s.button && "two", s.button && isCrowded(v.title, v.button?.label ?? "") && "crowd", v.says && "says", s.again && "armed", s.place?.full ? "full" : s.place && !s.place.col && "start", s.place?.row && "under"].filter(Boolean).join(" ");
 
 /** What stands in a tile: the sign, its place, the main line and the small one. */
 export const faceBody = (v: TileView, again?: string | null) =>
@@ -29,6 +29,43 @@ export const faceBody = (v: TileView, again?: string | null) =>
 /** The still of a camera, small at the end of its tile. */
 export const facePicture = (src: string, failed: () => void) =>
   html`<img src=${src} alt="" draggable="false" ?data-tall=${isTall(src)} @load=${(e: Event) => (e.currentTarget as HTMLElement).toggleAttribute("data-tall", noteShape(src, e.currentTarget as HTMLImageElement) < 1)} @error=${failed} />`;
+
+/**
+ * A name beside its button is cut on a phone: a word of it is too long for the room the button's own word leaves, or it
+ * needs a third line. Counted in letters, for the names of a home and for every language.
+ */
+export const isCrowded = (title: string, button: string): boolean => Math.max(...title.split(/[\s-]+/).map((w) => w.length)) + button.length > 12 || title.length + 1.5 * button.length > 21;
+
+/** A narrow phone (#879): the sign stands in the first line of the name, and a line of its own may take two. Only numbers and class names of this file go in. */
+const narrow = (width: number, tile: string) => {
+  const main = `${tile}.two:not(.says, .armed, .full) .main`;
+  return unsafeCSS(`@media (max-width: ${width}px) {
+    ${main} {
+      grid-template-columns: minmax(0, 1fr);
+      padding-inline: 10px 2px;
+    }
+    ${main} > :is(svg, ha-icon) {
+      grid-area: 1 / 1;
+      align-self: start;
+      width: 19px;
+      height: 19px;
+      --mdc-icon-size: 19px;
+    }
+    ${main} > b {
+      grid-area: 1 / 1;
+      text-indent: 25px;
+      font-size: 0.9375rem;
+      -webkit-line-clamp: 3;
+      overflow-wrap: break-word;
+      hyphens: auto;
+    }
+    ${tile}.two .act {
+      padding-inline: 6px;
+      margin-inline-end: 5px;
+      font-size: 0.875rem;
+    }
+  }`);
+};
 
 export const faceCss = css`
   :host {
@@ -305,5 +342,16 @@ export const faceCss = css`
     .place {
       font-size: 16px;
     }
+  }
+  ${narrow(374, ".tile")}
+  ${narrow(430, ".crowd")}
+  .main small:has(> span:only-child) {
+    height: auto;
+  }
+  .main small > span:only-child {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
   }
 `;

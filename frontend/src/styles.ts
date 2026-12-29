@@ -226,6 +226,7 @@ export const controls = css`
     .fp3d-field select,
     .fp3d-field input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
       min-height: var(--fp3d-touch, 44px);
+      box-sizing: border-box;
     }
     .fp3d-seg button,
     .fp3d-btn {

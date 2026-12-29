@@ -74,7 +74,7 @@ export class ToolbarPart {
     }
     if (tool !== this._tool) this._fixedHint = false;
     this._tool = tool;
-    // an armed library card ends with every change of tool, Select and Done too (#834)
+    // an armed library card ends with every change of tool, Select too (#834)
     if (tool !== "furniture") this.cancelPlacing();
     this._draft = [];
     this._cursor = null;
@@ -97,8 +97,8 @@ export class ToolbarPart {
    * One toolbar row (#249, tidied #755): Undo and Redo, what is built – "Build" (room, wall, door & window, floor opening,
    * roof), "Outside" (areas, pool) and "Furniture" –, "3D beside", and More with the rest: Select several, Wall view,
    * Energy, the 3D in a window of its own, Fit with garden, Help and shortcuts, Extensions, Settings for this home. Select
-   * is where every tool ends, so it is "Done" and shows only while a tool or a mode is on; the group's button names the
-   * tool in use.
+   * is where every tool ends: it shows only while a tool is on, as in the phone's bar, and a mode has its name with a
+   * cross. ("Done" is at the top left and leaves the editor.) The group's button names the tool in use.
    */
   renderToolBar(this: Fp3dEditor, floor: Floor | undefined, warn: unknown = nothing) {
     const admin = this.isEditor;
@@ -118,6 +118,7 @@ export class ToolbarPart {
       this._wallPick = false;
       this.setTool("select");
     };
+    const mode = this._multiMode ? this.t("tool_multi") : this._wallPick ? this.t("wall_view") : this._tool === "energy" ? this.t("tool_energy") : null;
     return html`<div class="fp3d-seg fp3d-seg-menu fp3d-seg-undo">
         <button class="fp3d-undo" ?disabled=${!this._canUndo} @click=${() => this.undo()} title=${`${this.t("undo")} (Ctrl+Z)`} aria-label=${this.t("undo")}>${uiIcon("undo")}</button>
         <button class="fp3d-undo" ?disabled=${!this._canRedo} @click=${() => this.redo()} title=${`${this.t("redo")} (Ctrl+Y)`} aria-label=${this.t("redo")}>${uiIcon("redo")}</button>
@@ -131,9 +132,9 @@ export class ToolbarPart {
             ${open ? html`<div class="fp3d-menu-veil" @click=${close}></div>${this.renderToolPanel(g.id, active)}` : nothing}
           </div>`;
         })}
-        <button aria-pressed=${this._tool === "furniture"} ?disabled=${off} @click=${() => (close(), this.setTool("furniture"))}>${uiIcon("sofa")} ${this.t("tool_furniture")}</button>
+        <button aria-pressed=${this._tool === "furniture"} ?disabled=${off} @click=${() => (close(), this.setTool(this._tool === "furniture" ? "select" : "furniture"))}>${uiIcon("sofa")} ${this.t("tool_furniture")}</button>
       </div>
-      ${using ? html`<div class="fp3d-seg fp3d-seg-menu"><button class="fp3d-tool-done" @click=${stop}>${this._tool === "energy" ? this.t("tool_energy") + ": " : this._multiMode ? this.t("tool_multi") + ": " : this._wallPick ? this.t("wall_view") + ": " : ""}${this.t("done")}</button></div>` : nothing}
+      ${using ? html`<div class="fp3d-seg fp3d-seg-menu"><button class="fp3d-tool-done" aria-label=${mode ? `${mode}: ${this.t("close")}` : nothing} @click=${stop}>${mode ? html`${mode} ${uiIcon("x")}` : html`${uiIcon("pointer")} ${this.t("tool_select")}`}</button></div>` : nothing}
       <span class="fp3d-tb-grow"></span>
       ${renderWarnings(this, floor, warn)}
       ${this.renderViewSwitch()}
@@ -327,7 +328,7 @@ export class ToolbarPart {
     if (start) return start;
     const note = this.planNote();
     if (note)
-      return html`<div class="fp3d-hint fp3d-say" role="status" aria-live="polite">
+      return html`<div class="fp3d-hint fp3d-say ${this.noteLow() ? "fp3d-say-low" : ""}" role="status" aria-live="polite">
         <span class="fp3d-hint-text">${note.text}</span>${note.acts.map(([label, run]) => html`<button class="fp3d-say-btn" @click=${run}>${label}</button>`)}
       </div>`;
     // a phone (#250): one line, only while nothing is chosen and the sheet is down (a tool's hint is in the sheet's
