@@ -8,6 +8,7 @@ import { colourField } from "../../colour-field-tag.ts";
 import { colourReset } from "../../colour-reset.ts";
 import type { I18nKey } from "../../i18n.ts";
 import { FLOOR_MATERIALS, type Room, type WallTiles } from "../../model.ts";
+import { packItem } from "../../packs.ts";
 import { FLOOR_REAL } from "../../surface-materials.ts";
 import { uiIcon } from "../../ui-icons.ts";
 import { hasWallColours } from "../../viewer/palette.ts";
@@ -95,11 +96,15 @@ const stateOf = (h: House): State => {
   return s;
 };
 
+/** A shower, a glass screen: one paints the wall that shows through it. */
+const isPane = (type: string) => type === "shower" || !!packItem(type)?.parts.some((q) => q.color === "glass" && q.h > 0.5 && !q.screen);
+
 function target(h: House, x: number, y: number): Target | null {
   const { floorDrawn: fv, plan } = h;
   const s = stateOf(h);
   if (!fv || !plan) return null;
-  const wall = wallAt(h.viewer, fv, plan, x, y);
+  // (through the glass of a shower to the wall behind it, #917)
+  const wall = wallAt(h.viewer, fv, plan, x, y, (id) => isPane(plan.furniture.find((f) => f.id === id)?.type ?? ""));
   if (s.side !== "floor" && s.one) return wall && { roomId: wall.roomId, edge: wall.edge };
   if (wall) return { roomId: wall.roomId, edge: null };
   const at = h.floorPoint(x, y);
@@ -339,7 +344,9 @@ export const paint: HouseTool = {
 .fp3d-paint-sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--fp3d-chrome-solid),0 0 0 4px var(--fp3d-accent)}
 .fp3d-paint-none{background:none}
 .fp3d-house:has(.fp3d-paint[data-on])~.fp3d-hint{display:none}
-.fp3d-phone .fp3d-paint:not([data-on]){left:auto;right:12px;top:118px}`,
+.fp3d-phone .fp3d-paint:not([data-on]){left:auto;right:12px;top:118px}
+/* a phone with a door or window in hand: its handles have the room (its colours are in its own sheet) */
+.fp3d-phone .fp3d-house:has(>.fp3d-house-label[data-label^="opening-"])>.fp3d-paint:not([data-on]){display:none}`,
   sync,
   press(h, p: Point) {
     if (!stateOf(h).on) return null;

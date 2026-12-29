@@ -47,6 +47,16 @@ function packPlant(item: NonNullable<ReturnType<typeof packItem>>): boolean {
   return green > 0 && green + item.parts.filter((p) => p.color === "pot").length >= item.parts.length / 2;
 }
 
+/**
+ * Whether something grows in a pack item, so that its moisture sensor comes first in its panel (#920). A basket, a vase,
+ * a plant stand or a bamboo shelf counts as a plant for a sensor set on it, but is not one first of all.
+ */
+export function isGrowing(type: string): boolean {
+  if (type === "plant") return true;
+  const item = packItem(type);
+  return !!item && isPackPlant(type) && (item.group === "plant" || (item.group === "outdoor" && !/pond|pergola|screen|bench/.test(item.id)));
+}
+
 const PLANT_WORDS = /plant|palm|monstera|ficus|\bfig\b|fig_|bonsai|kaktus|cactus|yucca|orchid|bambus|bamboo|snake_|lily|rubber|olive|\bherb|\bfern\b|\bivy\b|flower|tulp|tulip/i;
 
 export const BIN_SHAPES = ["bin120", "bin240", "bin1100", "multi", "bag", "caddy", "underground"] as const;

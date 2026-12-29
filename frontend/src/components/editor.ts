@@ -1332,6 +1332,7 @@ export class Fp3dEditor extends LitElement {
             ${this.houseTool && this.hintKeyNow() !== "hint_energy_boards" ? html`<div class="fp3d-tool-note">${this.t(this._tool === "energy" ? "energy_only_note" : "roof_only_note")}</div>` : nothing}
             <svg
               class="fp3d-plan fp3d-tool-${this._tool}"
+              @touchmove=${(e: TouchEvent) => e.cancelable && e.preventDefault()}
               @pointerdown=${this.onPointerDown}
               @pointermove=${this.onPointerMove}
               @pointerup=${this.onPointerUp}

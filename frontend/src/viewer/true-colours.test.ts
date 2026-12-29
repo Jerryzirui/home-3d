@@ -34,12 +34,16 @@ function drawKit(kit: Kit, patch: KitParams, colors: RoleColours | null = null):
   return Array.from({ length: buf.c.length / 3 }, (_, i) => buf.c.slice(i * 3, i * 3 + 3));
 }
 
-/** The look: Realistic (light look, true colours), a natural style (and true colours), or Day (light look only). */
-function inLook<T>(look: "realistic" | "natural" | "day", run: () => T): T {
+/** The look: Realistic (light look, true colours), a natural style (and true colours), Day (only the items' own colours), or High contrast (light look only). */
+function inLook<T>(look: "realistic" | "natural" | "day" | "contrast", run: () => T): T {
   try {
+    if (look === "contrast") {
+      setLightLook(true);
+      return run();
+    }
     setNaturalPalette(look === "natural");
     setLightLook(true);
-    setTrueColours(look !== "day");
+    setTrueColours(look !== "day", true);
     return run();
   } finally {
     setNaturalPalette(false);
@@ -58,7 +62,7 @@ function inHue(vs: number[][], hex: string): number[][] {
   return vs.filter(marked).map((v) => v.map((x) => x - WALL_TINT)).filter((v) => hue(v).every((x, i) => Math.abs(x - want[i]) < 0.01));
 }
 
-for (const look of ["realistic", "natural"] as const) {
+for (const look of ["realistic", "natural", "day"] as const) {
   test(`${look}: a kit's front colour is built in as it is, marked for the shader to show unchanged`, () => {
     inLook(look, () => {
       for (const [kit, hex] of [[kitchenKit, "#1e4d2b"], [wardrobeKit, "#1f2f55"]] as const) {
@@ -85,8 +89,8 @@ for (const look of ["realistic", "natural"] as const) {
   });
 }
 
-test("the other light looks keep drawing own colours in full, unmarked (#609)", () => {
-  inLook("day", () => {
+test("High contrast keeps drawing own colours in full, unmarked (#609)", () => {
+  inLook("contrast", () => {
     const vs = drawKit(kitchenKit, { frontColour: "#1e4d2b" });
     assert.ok(!vs.some(marked));
   });
@@ -111,7 +115,7 @@ const BUILTINS: [string, RoleColours][] = [
   ["table", { wood: "#5c4033" }],
 ];
 
-for (const look of ["realistic", "natural"] as const) {
+for (const look of ["realistic", "natural", "day"] as const) {
   test(`${look}: a built-in item's own colours are built in as they are, marked for the shader`, () => {
     inLook(look, () => {
       for (const [type, colors] of BUILTINS) {
@@ -132,9 +136,25 @@ for (const look of ["realistic", "natural"] as const) {
   });
 }
 
-test("built-in items keep their full own colours, unmarked, in Day and Neon (#609)", () => {
+test("Day draws a pack item's own colours as the pack says: a cream rug is cream, not white (#877)", () => {
+  inLook("day", () => {
+    const rug = { id: "rug", name: { en: "Rug" }, size: [2, 2.9, 0.01], parts: [["#8a4b3c", 1], ["#d6cdbd", 0.9]].map(([color, w]) => ({ shape: "box", x: 0, z: 0, w, d: w, y: 0, h: 1, color })) };
+    setPacks([{ id: "t.r", name: "R", publisher: "t", items: [rug] } as never]);
+    const vs = drawPlain("pack:t.r:rug");
+    assert.ok(vs.every(marked), "all of it in its own colours");
+    for (const hex of ["#8a4b3c", "#d6cdbd"]) {
+      const own = inHue(vs, hex);
+      assert.ok(own.length > 10, hex);
+      assert.ok(Math.max(...own.flat()) <= Math.max(...new Color(hex).toArray()) * 1.3, `${hex}: not lifted`);
+    }
+    // an item without a colour of its own follows the look, its wood, fabric and screens too
+    for (const type of ["sofa", "sideboard", "tv_board"]) assert.ok(!drawPlain(type).some(marked), type);
+  });
+});
+
+test("built-in items keep their full own colours, unmarked, in High contrast and Neon (#609)", () => {
   for (const [type, colors] of BUILTINS) {
-    inLook("day", () => assert.ok(!drawBuiltin(type, colors).some(marked), `${type}: day`));
+    inLook("contrast", () => assert.ok(!drawBuiltin(type, colors).some(marked), `${type}: high contrast`));
     assert.ok(!drawBuiltin(type, colors).some(marked), `${type}: neon`);
   }
 });

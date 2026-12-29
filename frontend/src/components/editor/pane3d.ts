@@ -8,12 +8,15 @@ import { clampIntoRoom, keepInRoom, NEIGHBOUR_SNAP, snapToNeighbours, snapToWall
 import { clampField, fieldFace, roofFaces, wallFaces, windowAsField, onFace, onField, rayOnFace, type RoofFace } from "../../solar.ts";
 import type { SurfaceRay } from "../../viewer/viewer3d.ts";
 import type { I18nKey } from "../../i18n.ts";
-import { ENERGY_DEVICES, canLift, type LampMount, type SolarField } from "../../model.ts";
+import { ENERGY_DEVICES, canLift, type Building, type LampMount, type SolarField } from "../../model.ts";
 import type { WallMode } from "../../viewer/viewer3d.ts";
 import { furnitureName } from "../../furniture-names.ts";
 import { mountBase, neighbourPieces } from "../../packs.ts";
 import { MAX_MOUNT_Y, round } from "./helpers.ts";
 import { EDITOR_SYNC_MS } from "../../viewer/pace.ts";
+import { drawnStyle } from "../../drawn-style.ts";
+import { styleById, type StyleDef } from "../../looks.ts";
+import type { Look } from "../../themes.ts";
 import { hasWallColours } from "../../viewer/palette.ts";
 import type { PlanChange } from "../../building-controller.ts";
 import type { HouseLib, HouseViewer } from "../editor3d/viewer.ts";
@@ -24,6 +27,19 @@ import { houseChunk, loadHouse } from "./lazy.ts";
 export function pageLook(ed: Fp3dEditor): string {
   const host = (ed.getRootNode?.() as ShadowRoot | undefined)?.host;
   return host?.hasAttribute("light") ? "day" : host?.hasAttribute("contrast") ? "blueprint" : "neon";
+}
+
+/**
+ * The style the 3D pane draws the house in: Cozy once the home has wall colours, else the page's own look, so a light
+ * page has no night sky (#920).
+ */
+export function paneLook(ed: Fp3dEditor, doc: Building = ed._doc3d): Look {
+  return hasWallColours(doc) ? "cozy" : (pageLook(ed) as Look);
+}
+
+/** The style whose colours a form shows at what has none of its own: the pane's beside it, on the plan alone this device's. */
+export function fieldStyle(ed: Fp3dEditor): StyleDef {
+  return (ed.shownView() !== "plan" && styleById(paneLook(ed, ed._doc))) || drawnStyle(ed.hass, ed._doc);
 }
 
 /** Where the editor works (#907): on the plan, in the 3D house, or on both side by side. */
@@ -422,7 +438,7 @@ export class Pane3dPart {
         .roofOpens=${this._tool === "roof" || this._tool === "energy" ? "1" : "normal"}
         .markerMode=${"important"}
         .heatMode=${"none"}
-        .theme=${hasWallColours(this._doc3d) ? "cozy" : "neon"}
+        .theme=${paneLook(this)}
         .chromeLook=${pageLook(this)}
         .ghostOn=${false}
         .packs=${this.packs}

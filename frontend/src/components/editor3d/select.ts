@@ -2,6 +2,7 @@
 // The box round a chosen item is the viewer's own (viewer3d.ts updateGhost).
 
 import { centroid, polygonArea } from "../../model.ts";
+import { underCloth } from "../../geometry/stands-on.ts";
 import { openingHost } from "../../geometry/walls.ts";
 import type { House } from "./house.ts";
 import type { P3 } from "./marks.ts";
@@ -23,10 +24,19 @@ export function chooseItem(h: House, id: string): void {
   } else if (!ed.selection().includes(id) || ed._single) ed.selectFrom3d("furniture", id);
 }
 
-function tap(h: House, p: Point): boolean {
+/** A cloth over a table is a part of it: a press takes the table, and one more on the chosen table the cloth (#917). */
+export function meant(h: House, id: string): string {
+  const base = h.plan && underCloth(h.plan, id);
+  return base && !h.ed.selection().includes(id) ? base : id;
+}
+
+export function tap(h: House, p: Point): boolean {
   const { ed } = h;
-  const hit = p.hit();
-  if (hit?.kind === "furniture") chooseItem(h, hit.id);
+  const hit = p.near();
+  if (hit?.kind === "furniture") {
+    const id = meant(h, hit.id);
+    chooseItem(h, ed.selection().includes(id) ? hit.id : id);
+  }
   else if (hit) ed.selectFrom3d(hit.kind, hit.id);
   else {
     // outside the rooms: a lawn, a terrace; else nothing is chosen any more

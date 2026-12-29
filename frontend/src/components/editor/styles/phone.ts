@@ -161,15 +161,20 @@ export const phoneStyles = css`
       }
       /* the hint: one line, only while nothing is chosen (editor/toolbar.ts renderHint) */
       /* under the floor chip, clear of the zoom buttons (#834) */
-      .fp3d-phone .fp3d-canvas-wrap .fp3d-hint.fp3d-say {
+      .fp3d-phone :is(.fp3d-canvas-wrap, .fp3d-editor-3d) .fp3d-hint.fp3d-say {
         inset: 60px auto auto 16px;
         width: max-content;
         max-width: calc(100% - 96px);
         transform: none;
       }
       /* under the counter of the warnings, when there is one */
-      .fp3d-phone:has(> .fp3d-toolbar > .fp3d-warn) .fp3d-canvas-wrap .fp3d-hint.fp3d-say {
-        top: 112px;
+      .fp3d-phone:has(> .fp3d-toolbar > .fp3d-warn) .fp3d-canvas-wrap .fp3d-hint.fp3d-say,
+      .fp3d-phone .fp3d-editor-3d .fp3d-hint.fp3d-say {
+        top: 116px;
+      }
+      /* (beside "Colours") */
+      .fp3d-phone .fp3d-editor-3d .fp3d-hint.fp3d-say {
+        max-width: calc(100% - 146px);
       }
       .fp3d-phone .fp3d-hint {
         left: 16px;
@@ -574,6 +579,29 @@ export const phoneStyles = css`
           bottom: auto;
           height: calc((100% - var(--fp3d-toolbar-h, 52px)) / 2);
         }
+      }
+      /* a phone on its side: the plan and the house side by side, the library in a column of its own beside them (#917) */
+      @media (orientation: landscape) and (max-height: 500px) {
+        .fp3d-editor.fp3d-editor:has(> .fp3d-both-small) .fp3d-split {
+          flex-direction: row;
+        }
+        .fp3d-editor.fp3d-editor:has(> .fp3d-both-small):has(> .fp3d-dock) {
+          --fp3d-dock-w: 230px;
+          grid-template-columns: var(--fp3d-dock-w) minmax(0, 1fr);
+        }
+        .fp3d-both-small ~ .fp3d-dock {
+          grid-column: 1;
+          width: auto;
+          box-shadow: none;
+        }
+        .fp3d-both-small ~ .fp3d-dock ~ .fp3d-dock-details {
+          margin-left: 10px;
+        }
+      }
+      /* "Details" stands at the top of the plan there: what the editor says goes under it */
+      .fp3d-editor:has(> .fp3d-both-small):has(> .fp3d-dock-details) .fp3d-canvas-wrap .fp3d-hint.fp3d-say {
+        top: 62px;
+        bottom: auto;
       }
       /* what is being swapped, over the library */
       .fp3d-swap {

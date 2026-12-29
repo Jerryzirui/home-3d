@@ -28,12 +28,12 @@ import { energyRole, isKitType, isPackType, isPictureFrame, isRobotMower, isRobo
 import { packSpinAxis } from "../../live-parts.ts";
 import { kitHeightOff } from "../../kits/kit-follow.ts";
 import { isCameraLinkable, isThermostatItem, linkField, linkFilter } from "../../furniture-links.ts";
-import { MAX_MOUNT_Y, round, isEnergyDevice, volumeMeter, numberish, binaryish } from "./helpers.ts";
+import { MAX_MOUNT_Y, MAX_THING, nearPlan, round, isEnergyDevice, volumeMeter, numberish, binaryish } from "./helpers.ts";
 import { colourReset } from "../../colour-reset.ts";
 import { SIGN_DEFAULT, SIGN_FONTS, signFont } from "../../neon-sign.ts";
 import { colourField } from "../../colour-field-tag.ts";
 import { roleInLook, SCREEN_OFF, type DrawnStyle } from "../../look-surface.ts";
-import { drawnStyle } from "../../drawn-style.ts";
+import { fieldStyle } from "./pane3d.ts";
 import "../colour-field.ts";
 import { loadItemPicker, need } from "./lazy.ts";
 import { hasOnOffState, itemProfile, type ItemProfile } from "../../item-profile.ts";
@@ -142,21 +142,21 @@ export class ItemFormPart {
     const admin = this.isEditor;
     switch (field) {
       case "x":
-        return this.len(this.t("x"), f.x, (v) => this.updateFurniture({ x: v }));
+        return this.len(this.t("x"), f.x, (v) => this.updateFurniture({ x: nearPlan(this._doc, 0, v, f.x) }));
       case "z":
-        return this.len(this.t("z"), f.z, (v) => this.updateFurniture({ z: v }));
+        return this.len(this.t("z"), f.z, (v) => this.updateFurniture({ z: nearPlan(this._doc, 1, v, f.z) }));
       case "rotation":
         return this.num(this.t("rotation"), f.rotation, (v) => this.updateFurniture({ rotation: ((v % 360) + 360) % 360 }), 1);
       case "w":
         // a kit item (#595) has the size its kit built it to: changed in the Kits page, for every placed copy
         if (isKitType(f.type)) return this.kitSizeNote(f);
-        return this.len(this.t("width"), f.w, (v) => this.updateFurniture({ w: Math.max(0.01, v) }), 0.01, 0.01);
+        return this.len(this.t("width"), f.w, (v) => this.updateFurniture({ w: Math.min(MAX_THING, Math.max(0.01, v)) }), 0.01, 0.01);
       case "d":
         if (isKitType(f.type)) return nothing;
-        return this.len(this.t("depth"), f.d, (v) => this.updateFurniture({ d: Math.max(0.01, v) }), 0.01, 0.01);
+        return this.len(this.t("depth"), f.d, (v) => this.updateFurniture({ d: Math.min(MAX_THING, Math.max(0.01, v)) }), 0.01, 0.01);
       case "h":
         if (isKitType(f.type)) return nothing;
-        return this.len(this.t("height_m"), f.h, (v) => this.updateFurniture({ h: Math.max(0.005, v) }), 0.01, 0);
+        return this.len(this.t("height_m"), f.h, (v) => this.updateFurniture({ h: Math.min(MAX_THING, Math.max(0.005, v)) }), 0.01, 0);
       case "mount":
         return html`${this.len(this.t("mount_height"), f.mount_y ?? mountBase(this.floor!, f), (v) => this.updateFurniture({ mount_y: Math.min(MAX_MOUNT_Y, Math.max(0, v)) }), 0.01, 0)}
           ${f.mount_y != null ? html`<button class="fp3d-btn fp3d-field-btn" ?disabled=${!admin} @click=${() => this.updateFurniture({ mount_y: null })}>${this.t("height_auto")}</button>` : nothing}`;
@@ -383,7 +383,7 @@ export class ItemFormPart {
   renderColourRoles(this: Fp3dEditor, f: Furniture) {
     const roles = partOrder(itemColourRoles(f.type));
     if (!roles.length) return nothing;
-    const look = drawnStyle(this.hass, this._doc);
+    const look = fieldStyle(this);
     const open = this.openPart(f);
     return html`<div class="fp3d-parts">
       <div class="fp3d-with-info fp3d-parts-head"><h4 class="fp3d-lib-head">${this.t("colours")}</h4>${this.infoButton("parts_hint", this.t("colours"))}</div>

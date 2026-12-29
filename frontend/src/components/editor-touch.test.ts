@@ -149,7 +149,8 @@ test("a pull at a wall of the chosen room never moves the room, by finger or mou
   assert.deepEqual([el._roomId, note.text], ["r", "Rooms and walls are locked"]);
   note.acts[0][1]();
   assert.equal(el._doc.settings.lock_plan, false);
-  assert.equal(el.planNote(), null);
+  // it says so, with its Undo (#920)
+  assert.equal(el.planNote().text, "Rooms and walls are unlocked");
 
   // the mouse still moves a chosen room by its floor
   el._view = { scale: 100, ox: 0, oy: 0 };

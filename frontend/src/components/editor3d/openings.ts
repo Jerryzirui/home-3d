@@ -100,7 +100,8 @@ function sync(h: House): void {
   const o = chosen(h);
   const w = hostOf(h.plan, o);
   const fixed = !!o && h.ed.isFixedItem("opening", o.id);
-  s.handles.set(o && w ? handlesOf(h, h.plan!, o, w) : [], { main: "slide", fixed });
+  // locked: no arrows, for nothing there can be pulled (#920)
+  s.handles.set(o && w && !fixed ? handlesOf(h, h.plan!, o, w) : [], { main: "slide" });
   // not over the line that says what just changed
   s.handles.say(o && w && !fixed && !h.live.on && !h.ed.planNote() ? h.ed.t("edit_opening_hint") : null);
 }

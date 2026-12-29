@@ -1402,3 +1402,33 @@ def test_frame_colour_panes_and_solid_part_of_an_opening() -> None:
     ):
         with pytest.raises(vol.Invalid):
             OPENING_SCHEMA({**door, **bad})
+
+
+def test_transom_wooden_garage_door_and_window_decoration() -> None:
+    """Fixed panes over a window, a garage door of boards, and curtains without a cover (#920)."""
+    window = {"id": "w", "room_id": "r", "edge": 0, "offset": 1, "width": 1.2, "type": "window"}
+    window |= {"sill": 0.9, "height": 1.3}
+    own = {
+        "top_height": 0.3,
+        "dressing": "curtains",
+        "dressing_closed": 50,
+        "dressing_color": "#c9bda8",
+        "leaf_finish": "wood",
+    }
+    assert not set(own) & set(OPENING_SCHEMA(window))
+    assert OPENING_SCHEMA({**window, **own}).items() >= own.items()
+    assert OPENING_SCHEMA({**window, **dict.fromkeys(own)}).items() >= dict.fromkeys(own).items()
+    # a word of a later release stays as it is
+    assert OPENING_SCHEMA({**window, "dressing": "pleated"})["dressing"] == "pleated"
+    for bad in (
+        {"top_height": 0},
+        {"top_height": 4},
+        {"dressing": 3},
+        {"dressing": "x" * 17},
+        {"dressing_closed": 101},
+        {"dressing_closed": -1},
+        {"dressing_color": "red"},
+        {"leaf_finish": 1},
+    ):
+        with pytest.raises(vol.Invalid):
+            OPENING_SCHEMA({**window, **bad})

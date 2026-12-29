@@ -105,7 +105,7 @@ function sync(h: House): void {
   if (s.held) return;
   const room = chosen(h);
   if (room) void loadHeldView().catch(() => undefined);
-  s.handles.set(room ? handlesOf(room) : [], { fixed: !!room && h.ed.isFixedItem("room", room.id) });
+  s.handles.set(room && !h.ed.isFixedItem("room", room.id) ? handlesOf(room) : []);
 }
 
 function press(h: House, p: Point): Drag | "view" | null {

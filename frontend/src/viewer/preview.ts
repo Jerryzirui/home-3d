@@ -7,7 +7,7 @@ import { DRAFT_TYPE, isPackType, packItem, usePacksQuietly, withPackItem, type F
 import { furnitureLook, pushFurniture, pushPackLamp, setLightLook } from "./furniture.ts";
 import { GeoBuffer, LineBuffer } from "./geo.ts";
 import { keepRender } from "./keep-render.ts";
-import { inRealPalette, setTrueColours } from "./palette.ts";
+import { inRealPalette, ownColouring, setTrueColours, trueColouring } from "./palette.ts";
 import { makeStyleUniforms, themed, themeIndex, type ThemeUniform } from "./theme.ts";
 import { pushLampModel, type LampModel } from "./viewer3d.ts";
 
@@ -120,7 +120,8 @@ export function buildModel(item: PreviewItem, rotation = 0, look: "plain" | "rea
       setLightLook(light);
     }
   }
-  const marks = look === "plain" && setTrueColours(false);
+  const was = [trueColouring(), ownColouring()] as const;
+  if (look === "plain") setTrueColours(false);
   const buf = new GeoBuffer();
   const lines = new LineBuffer();
   const packed = packItem(item.type);
@@ -133,7 +134,7 @@ export function buildModel(item: PreviewItem, rotation = 0, look: "plain" | "rea
     const f: Furniture = { id: "preview", type: item.type, x: 0, z: 0, rotation, w: item.w, d: item.d, h: item.h, variant: item.variant ?? null, entity: null, power: null, ...(item.mirror ? { mirror: true } : {}) };
     pushFurniture(buf, lines, new GeoBuffer(), f, 0, true);
   }
-  if (marks) setTrueColours(true);
+  if (look === "plain") setTrueColours(...was);
   return { buf, lines };
 }
 

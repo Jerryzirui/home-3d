@@ -1763,12 +1763,14 @@ export class Floorplan3dPanel extends LitElement {
   }
 
   /**
+   * (The editor has a "3D" of its own among its views: its way out says "Done", #920.)
+   *
    * The header of the editor, Extensions and Settings (#755): these pages are a step away from the house, so it is the way
    * back, the page's name, the home in the editor, and the save line. The 3D view has none.
    */
   private renderHeader(noticeCount: number) {
     return html`<header class="fp3d-header">
-      <button class="fp3d-to-view" @click=${() => this.setMode("view")}>${uiIcon("back")} ${this.t("view_3d")}</button>
+      <button class="fp3d-to-view" @click=${() => this.setMode("view")}>${uiIcon("back")} ${this.t(this._mode === "editor" ? "done" : "view_3d")}</button>
       <h1>${this.t(this._mode === "extensions" ? "ext_tab" : this._mode === "settings" ? "settings" : "editor")}</h1>
       ${this._mode === "editor" ? this.renderHomeSwitcher(nothing) : nothing}
       <span class="fp3d-grow"></span>

@@ -10,7 +10,9 @@
 
 import { clipConvex } from "../../geometry/area.ts";
 import { snapToWall } from "../../geometry/snap.ts";
-import { ridersOf } from "../../geometry/stands-on.ts";
+import { hangsOnWall, ridersOf } from "../../geometry/stands-on.ts";
+import { nearestSide, poseOn, sidesOf } from "../../geometry/wall-spot.ts";
+import { openingHost } from "../../geometry/walls.ts";
 import { CHECK, sharedArea } from "../../import/plan-check.ts";
 import { isBedItem, isSeatItem, isSofaItem } from "../../item-profile.ts";
 import { centroid, isLamp, pointInPolygon, polygonArea, type Building, type Floor, type Furniture, type Room, type Vec2 } from "../../model.ts";
@@ -21,8 +23,14 @@ import { FloorMap } from "../../viewer/walk.ts";
 export const PLACE = {
   /** Two things stand in each other when one had to move more than this (m) to be free. */
   inside: 0.06,
-  /** An item reaches this far into a wall. */
+  /** An item reaches this far into a wall; what is thin or hangs: this share of its own depth, and `least` at least. */
   inWall: 0.1,
+  share: 0.6,
+  least: 0.04,
+  /** A piece that is as good against another wall may be this much further away (m). */
+  otherWall: 0.5,
+  /** A wide thing no higher than this that one walks on (a deck) is ground: what is on it stands on it. */
+  deck: 0.35,
   /** Lower than this it lies flat (a rug), thinner than this it hangs or leans flat (a picture, a radiator). */
   flat: 0.06,
   thin: 0.12,
@@ -43,6 +51,8 @@ export type Trouble =
   | { kind: "door"; id: string; /** The room behind the door as seen from the item; null: outside. */ to: string | null }
   | { kind: "item"; id: string }
   | { kind: "wall"; id: string }
+  /** It hangs over a window or a door. */
+  | { kind: "opening"; id: string }
   /** A stairwell, or stairs that come up from below. */
   | { kind: "hole"; id: "" };
 
@@ -62,7 +72,15 @@ interface Solid {
   low: boolean;
   /** It stands on the floor: not over a hole. */
   stands: boolean;
+  /** Only its walls count: it stands on something, or hangs from the ceiling. */
+  loose?: boolean;
+  /** So deep (m) it may reach into a wall. */
+  sunk: number;
+  /** It hangs on a wall. */
+  hung: boolean;
 }
+/** How a piece goes to a free place: this far, and turned by so much (degrees). */
+export type Way = readonly [dx: number, dz: number, turn?: number];
 interface Door {
   id: string;
   /** The two sides: the space to keep free and the room there. */
@@ -128,6 +146,12 @@ const FREE = new Set(["stairs", "stairs_u", "stairwell", "loft_ladder", "awning"
 /** Things that are made to be in, round or through others. */
 const FREE_GROUPS = new Set(["stairs", "architecture", "vehicle", "cushion", "throw", "tray"]);
 const FREE_NAMES = /stair|bed_tent|play_tent|bed_lever|chair_raisers|bath_(panel|lift|mat)|toilet_frame|_gate$|game_mat|fireplace|chimney|parasol|pergola|gazebo|carport|fan$/;
+const DECK = /decking|pavement|paving|patio_slab|flagstone|grass_tile/;
+/** What is made to go through a wall or over an opening. */
+const AT_OPENING = /curtain|blind|flap|door|lock|window|contact_sensor|entity_marker|extractor|skirting|balcony|string_light|oven|fire|hood/;
+/** What stands with its back to a wall, not in the middle of a room. */
+const BACKED = /wardrobe|dresser|chest|sideboard|bookcase|shelf|shelving|cabinet|console|tv_board|tv_bench|hall_tree|coat_rack|headboard|radiator|toilet|basin|^wc$/;
+const nameOf = (type: string) => packInfo(type)?.family ?? type.split(":").pop()!;
 const words = (type: string) => { const i = packInfo(type); return i ? [i.family ?? "", ...(i.tags ?? [])].join(" ").toLowerCase() : type; };
 
 const isFree = (f: Furniture) => FREE.has(f.type) || FREE_GROUPS.has(groupOf(f.type)) || !!packInfo(f.type)?.vehicle || FREE_NAMES.test(packInfo(f.type)?.family ?? f.type.split(":").pop()!);
@@ -147,7 +171,7 @@ function together(p: Furniture, q: Furniture): boolean {
 }
 
 /** The space an item takes, part by part, where it stands. */
-function bodiesOf(floor: Floor, f: Furniture): Body[] {
+export function bodiesOf(floor: Floor, f: Furniture): Body[] {
   const base = mountBase(floor, f);
   const a = (f.rotation * Math.PI) / 180;
   const [c, s] = [Math.cos(a), Math.sin(a)];
@@ -190,16 +214,19 @@ function bodiesOf(floor: Floor, f: Furniture): Body[] {
 function solidOf(floor: Floor, f: Furniture): Solid | null {
   // the look of a camera, a thing on a surface, at the ceiling, or flat on the floor
   const info = packInfo(f.type);
-  if (f.look_of || f.h < PLACE.flat || info?.mount === "surface" || info?.mount === "ceiling") return null;
+  if (f.look_of || f.h < PLACE.flat || (f.h <= PLACE.deck && DECK.test(nameOf(f.type)))) return null;
   const lamp = isLamp(f.type);
-  if (lamp && !(info ? (info.mount ?? "floor") === "floor" : /^lamp_(floor|uplight)$/.test(f.type))) return null;
+  const hung = hangsOnWall(f);
+  const loose = info?.mount === "surface" || info?.mount === "ceiling" || (lamp && !hung && !(info ? (info.mount ?? "floor") === "floor" : /^lamp_(floor|uplight)$/.test(f.type)));
+  const sunk = AT_OPENING.test(nameOf(f.type)) ? Infinity : Math.min(PLACE.inWall, Math.max(PLACE.least, PLACE.share * Math.min(f.w, f.d)));
   const free = isFree(f);
   if (free && !/^(architecture|)$/.test(groupOf(f.type))) return null;
   const bodies = bodiesOf(floor, f);
   if (!bodies.length) return null;
   const base = mountBase(floor, f);
   const thin = Math.min(f.w, f.d) <= PLACE.thin;
-  return { f, bodies, box: joined(bodies), stands: !free && !thin && base < CHECK.doorFloor, firm: !free && !lamp && !thin, low: !free && !thin && base < CHECK.doorFloor && base + f.h > CHECK.doorTall };
+  if (loose) return { f, bodies, box: joined(bodies), stands: false, firm: false, low: false, loose, hung, sunk };
+  return { f, bodies, box: joined(bodies), hung, sunk: free ? Infinity : sunk, stands: !free && !thin && base < CHECK.doorFloor, firm: !free && !lamp && !thin, low: !free && !thin && base < CHECK.doorFloor && base + f.h > CHECK.doorTall };
 }
 
 const moved = (s: Solid, dx: number, dz: number): Solid => {
@@ -248,6 +275,8 @@ export class Places {
   private readonly doors: Door[] = [];
   private readonly rooms: Room[];
   private readonly holes: { poly: Vec2[]; box: Box }[];
+  /** The windows and doors with the wall round them: what hangs there hangs on the glass. */
+  private readonly panes: { id: string; poly: Vec2[]; box: Box; y0: number; y1: number }[] = [];
 
   /** `holes`: where the floor is open (geometry/stair-holes.ts), each outline convex. */
   constructor(settings: Building["settings"], floor: Floor, without: readonly string[] = [], holes: readonly Vec2[][] = []) {
@@ -255,7 +284,19 @@ export class Places {
     this.settings = settings;
     this.holes = holes.filter((p) => p.length >= 3).map((poly) => ({ poly, box: boxOf(poly) }));
     this.rooms = floor.rooms.filter((r) => r.points.length >= 3);
-    this.solids = floor.furniture.filter((f) => !without.includes(f.id)).flatMap((f) => solidOf(floor, f) ?? []);
+    this.solids = floor.furniture.filter((f) => !without.includes(f.id)).flatMap((f) => solidOf(floor, f) ?? []).filter((s) => !s.loose);
+    for (const o of floor.openings) {
+      const host = openingHost(o, floor.rooms, floor.walls ?? []);
+      const [a, b] = host ? [host.room.points[host.edge], host.room.points[(host.edge + 1) % host.room.points.length]] : [];
+      const l = a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
+      if (!a || !b || l < 0.01) continue;
+      const u: Vec2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+      const thick = Math.max(settings.wall_exterior, settings.wall_interior) + 0.05;
+      const at = (s: number, d: number): Vec2 => [a[0] + u[0] * s - u[1] * d, a[1] + u[1] * s + u[0] * d];
+      const [s0, s1] = [o.offset - o.width / 2, o.offset + o.width / 2];
+      const poly = [at(s0, thick), at(s1, thick), at(s1, -thick), at(s0, -thick)];
+      this.panes.push({ id: o.id, poly, box: boxOf(poly), y0: o.sill, y1: o.sill + o.height });
+    }
     const map = new FloorMap({ settings } as Building, floor);
     map.solids.forEach(({ a, u, len, left, right, gaps }, i) => {
       // what is left of a wall between its doors
@@ -323,17 +364,20 @@ export class Places {
       out.push({ kind: "item", id: o.f.id });
       if (first) return out;
     }
-    if (s.firm && s.bodies.some((b) => b.y0 < CHECK.doorFloor)) {
-      const w = this.walls.find((w) => !apart(s.box, w.box, PLACE.inWall) && s.bodies.some((b) => !apart(b.box, w.box, PLACE.inWall) && depth(b.poly, w.poly) > PLACE.inWall));
+    if (s.sunk < Infinity) {
+      const w = this.walls.find((w) => !apart(s.box, w.box, s.sunk) && s.bodies.some((b) => !apart(b.box, w.box, s.sunk) && depth(b.poly, w.poly) > s.sunk));
       if (w) out.push({ kind: "wall", id: w.id });
+      if (first && w) return out;
     }
+    const pane = s.hung && s.sunk < Infinity ? this.panes.find((o) => !apart(s.box, o.box) && s.bodies.some((b) => over(b, o))) : undefined;
+    if (pane) out.push({ kind: "opening", id: pane.id });
     return out;
   }
 
   /** The way from the item to the nearest wall or piece of furniture beside it; null: nothing is near, or it stands in something. */
   gap(f: Furniture, floor: Floor = this.floor): Gap | null {
     const s = solidOf(floor, f);
-    if (!s) return null;
+    if (!s || s.loose) return null;
     let best: Gap | null = null;
     let least: number = PLACE.near;
     const far = (b: Box) => Math.max(b[0] - s.box[2], s.box[0] - b[2], b[1] - s.box[3], s.box[1] - b[3]) >= least;
@@ -352,16 +396,20 @@ export class Places {
   /**
    * The nearest place where nothing is wrong, turned as it is, in the same room (outside: outside): how far to move it, or
    * a whole block. It looks along the first one's own sides, and keeps a piece that has its back to a wall at that wall
-   * when it can. What stands on them goes along. `inside`: so deep it may reach into other furniture there.
+   * when it can. What belongs at a wall (a picture, a chest) goes to a wall of the room first, turned with its back to it.
+   * What stands on them goes along. `inside`: so deep it may reach into other furniture there.
    */
-  nearest(items: readonly Furniture[], floor: Floor = this.floor, inside: number = PLACE.inside): Vec2 | null {
+  nearest(items: readonly Furniture[], floor: Floor = this.floor, inside: number = PLACE.inside): Way | null {
     const [f] = items;
-    const solids = items.flatMap((m) => solidOf(floor, m) ?? []);
+    // a floor lamp may touch a seat where it stands, but it is not sent into one (#917)
+    const solids = items.flatMap((m) => solidOf(floor, m) ?? []).map((s) => (s.f.h > 0 && !s.loose && !s.hung && isLamp(s.f.type) ? { ...s, firm: true } : s));
     if (!solids.length) return null;
     const own = new Set(ridersOf(this.floor, items.map((m) => m.id)));
     const homes = solids.map((s) => this.roomAt([s.f.x, s.f.z]));
     const a = (f.rotation * Math.PI) / 180;
     const [c, si] = [Math.cos(a), Math.sin(a)];
+    const along = items.length === 1 && (solids[0].hung || BACKED.test(nameOf(f.type))) ? this.alongWalls(f, floor, inside, own) : null;
+    if (along) return along;
     const wall = snapToWall(floor, f, this.settings.wall_interior, PLACE.inWall);
     // flush with its wall to begin with
     const [ox, oz] = wall && wall.rotation === ((f.rotation % 360) + 360) % 360 ? [wall.x - f.x, wall.z - f.z] : [0, 0];
@@ -369,6 +417,40 @@ export class Places {
       const [u, v] = [i * PLACE.step, j * PLACE.step];
       const [dx, dz] = [Math.round((ox + u * c - v * si) * 1000) / 1000, Math.round((oz + u * si + v * c) * 1000) / 1000];
       if (solids.every((s, k) => this.roomAt([s.f.x + dx, s.f.z + dz]) === homes[k] && !this.of(moved(s, dx, dz), true, inside, own).length)) return [dx, dz];
+    }
+    return null;
+  }
+
+  /** The nearest free place with its back flush to a wall of its room; null: there is none, or it stands outside. */
+  private alongWalls(f: Furniture, floor: Floor, inside: number, own: ReadonlySet<string>): Way | null {
+    // (a lamp of the garden: on the outside of its wall)
+    const { wall_interior: int, wall_exterior: ext } = this.settings;
+    const inRoom = this.roomAt([f.x, f.z])?.id;
+    const all = sidesOf(floor, int, inRoom ? undefined : ext);
+    const hung = hangsOnWall(f);
+    const near = hung ? nearestSide(all, [f.x, f.z]) : null;
+    const home = inRoom ?? (near && near.m < 1 ? near.side.roomId : null);
+    if (!home) return null;
+    const turnOf = (r: number) => Math.round((((r - f.rotation + 540) % 360) - 180) * 10) / 10;
+    const spots = all.filter((s) => s.roomId === home && s.len >= Math.min(f.w, 0.3)).flatMap((side) => {
+      const s = solidOf(floor, { ...f, ...pose(poseOn(side, f, 0)) });
+      const own = (f.x - side.a[0]) * side.u[0] + (f.z - side.a[1]) * side.u[1];
+      const n = Math.ceil(side.len / PLACE.step);
+      return !s ? [] : [...Array(2 * n + 1).keys()].map((i) => own + (i - n) * PLACE.step).filter((at) => at >= f.w / 2 - 0.02 && at <= side.len - f.w / 2 + 0.02).map((at) => {
+        const p = poseOn(side, f, at);
+        const turn = turnOf(p.rotation);
+        // (last of all with its back to a door or a window that goes down to the floor)
+        const hides = !hung && this.panes.some((o) => {
+          const ends = o.poly.map(([x, z]) => [(x - side.a[0]) * side.u[0] + (z - side.a[1]) * side.u[1], (x - side.a[0]) * side.n[0] + (z - side.a[1]) * side.n[1]]);
+          return o.y0 < 0.3 && ends.every(([, off]) => Math.abs(off) < 0.5) && Math.min(...ends.map((q) => q[0])) < at + f.w / 2 - 0.05 && Math.max(...ends.map((q) => q[0])) > at - f.w / 2 + 0.05;
+        });
+        return { s, p, turn, hides, far: Math.hypot(p.x - f.x, p.z - f.z) + (Math.abs(turn) > 1 ? PLACE.otherWall : 0) };
+      });
+    }).filter((q) => q.far <= PLACE.reach).sort((p, q) => +p.hides - +q.hides || p.far - q.far);
+    for (const { s, p, turn } of spots) {
+      if (this.of(moved(s, p.x - s.f.x, p.z - s.f.z), true, inside, own).length) continue;
+      const by = [p.x - f.x, p.z - f.z].map((v) => Math.round(v * 1000) / 1000);
+      return turn ? [by[0], by[1], turn] : [by[0], by[1]];
     }
     return null;
   }
@@ -399,6 +481,14 @@ export class Places {
       }
     return best;
   }
+}
+
+const pose = ({ x, z, rotation }: { x: number; z: number; rotation: number }) => ({ x, z, rotation });
+
+/** So much of it hangs in front of an opening that it is not on the wall any more. */
+function over(b: Body, o: { poly: Vec2[]; y0: number; y1: number }): boolean {
+  const high = Math.min(b.y1, o.y1) - Math.max(b.y0, o.y0);
+  return high > Math.min(0.1, (b.y1 - b.y0) / 2) && Math.abs(polygonArea(clipConvex(b.poly, o.poly))) > 0.2 * Math.abs(polygonArea(b.poly));
 }
 
 let ring: { key: string; list: [number, number][] } | null = null;

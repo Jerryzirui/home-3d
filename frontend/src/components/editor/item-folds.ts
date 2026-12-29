@@ -13,7 +13,7 @@ import { itemProfile, type ItemProfile, type PanelFold } from "../../item-profil
 import { GESTURES } from "../../item-actions.ts";
 import { isLamp, type Furniture, type Placement } from "../../model.ts";
 import { isElectric, packInfo, tallerThanCut } from "../../packs.ts";
-import { isPackPlant } from "../../household.ts";
+import { isGrowing, isPackPlant } from "../../household.ts";
 import { itemKind } from "../../item-kind.ts";
 import { isTvItemType } from "../../devices.ts";
 import { isVehicleItem } from "../../furniture-links.ts";
@@ -30,6 +30,7 @@ const CIRCUIT_MONITOR = /(circuit|ct_clamp|ct clamp|consumer_unit|consumer unit|
 export function kindIcon(kind: ItemProfile["kind"]): string {
   const icons: Partial<Record<ItemProfile["kind"], string>> = {
     car: "mdi:car",
+    vehicle: "mdi:bike",
     parking: "mdi:car",
     lamp: "mdi:lamp",
     screen: "mdi:television",
@@ -64,6 +65,8 @@ export class ItemFoldsPart {
   renderFurnitureForm(this: Fp3dEditor, f: Furniture) {
     if (this.selection().length > 1 || this._multiOut.length) return this.renderBlockForm();
     const p = itemProfile(f.type);
+    // a bicycle's colours before what it could be linked to (#920)
+    const first = p.kind === "vehicle" ? "appearance" : null;
     return html`<section class="fp3d-item-panel" data-kind=${p.kind}>
       ${this.renderItemHeader(f, p)} ${this.renderItemPosition(f)}
       ${f.group
@@ -72,10 +75,10 @@ export class ItemFoldsPart {
             this.requestUpdate();
           }}>${this.t("block_select")}</button></p>`
         : nothing}
-      ${this.renderItemMain(f, p)} ${renderPrinterLinks(this, f)} ${isTvItemType(f.type) ? this.renderTvLinks(f) : nothing} ${renderLiveSlots(this, f)} ${this.renderModuleFurnitureFields(f)}
+      ${first ? this.renderItemFold(f, p, first) : nothing} ${this.renderItemMain(f, p)} ${renderPrinterLinks(this, f)} ${isTvItemType(f.type) ? this.renderTvLinks(f) : nothing} ${renderLiveSlots(this, f)} ${this.renderModuleFurnitureFields(f)}
       ${this.rackOf(f) ? this.renderRackFrameForm(f) : nothing} ${this.renderRackElevation(f)} ${this.renderRackCardForm(f)}
       ${this.rackOf(f) ? html`<div class="fp3d-actions"><button class="fp3d-btn" @click=${() => this.openRackSheet()}>▤ ${this.t("rack_edit")}</button></div>` : nothing}
-      ${itemFolds(f, p).map((fold) => this.renderItemFold(f, p, fold))}
+      ${itemFolds(f, p).filter((fold) => fold !== first).map((fold) => this.renderItemFold(f, p, fold))}
     </section>`;
   }
 
@@ -115,7 +118,7 @@ export class ItemFoldsPart {
             ${this.renderFurnitureLinks(f)}
           </section>`;
         // a plant's moisture
-        return f.type === "plant" || isPackPlant(f.type) ? this.renderHouseholdExtras(f) : nothing;
+        return isGrowing(f.type) || linked(f.moisture) ? this.renderHouseholdExtras(f) : nothing;
     }
   }
 
@@ -232,6 +235,7 @@ export class ItemFoldsPart {
             ${(p.glow || linked(f.state_entity)) && !p.folds.includes("glow") ? html`<div class="fp3d-form fp3d-links fp3d-wide">${this.renderStateLinks(f, p)}</div>` : nothing}
             ${electric && (!lamp || f.entity) ? html`${this.markerSelect(f.marker ?? null, (v) => this.updateFurniture({ marker: v }))}${this.iconInput(f.icon, (v) => this.updateFurniture({ icon: v }), kindIcon(p.kind))}` : nothing}
           </div>
+          ${isPackPlant(f.type) && !isGrowing(f.type) && !linked(f.moisture) ? this.renderHouseholdExtras(f) : nothing}
           ${(p.consumable || linked(f.service)) && electric ? this.renderServiceFields(f) : nothing}`;
       }
     }

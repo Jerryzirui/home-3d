@@ -80,10 +80,14 @@ export function openingCardOf(o: Pick<Opening, "type" | "leaves" | "sill" | "hei
   return by(isCellarWindow(o) ? "cellar" : "window");
 }
 
+/** A double window narrower than this has no room for two sashes: only then it takes the kind's usual width (#920). */
+const TWO_SASHES = 0.8;
+
 /**
  * What picking a card changes on an opening: its type, leaves and look; the size of the card's kind only when the
  * shape changes (another type, number of leaves, or to / from the floor), so a sliding door stays as wide as the room
- * door it was. A cellar window always takes its own size. `ceiling`: the floor's height. Sidelight widths and the
+ * door it was. A window made double or single keeps the size that was set (#920), as long as two sashes fit in it.
+ * A cellar window always takes its own size. `ceiling`: the floor's height. Sidelight widths and the
  * hinge stay as they are. A shaped window's card sets the shape (a slope keeps the side it falls to), any other card
  * takes it away.
  */
@@ -93,6 +97,8 @@ export function openingCardPatch(o: Pick<Opening, "type" | "leaves" | "sill" | "
   const shaped = c.shaped ? { ...c.shaped, ...(c.shaped.shape !== "peak" && o.shape === "slope_right" ? { shape: o.shape } : {}) } : o.shape && c.style !== "glass_wall" ? { shape: null, shape_low: null } : {};
   const look = { type: d.type, leaves: d.leaves, style: c.style, ...shaped } as Partial<Opening>;
   if (c.id === "cellar") return { ...look, width: 1, height: 0.5, sill: Math.max(0, Math.round((ceiling - 0.75) * 100) / 100) };
+  const kept = o.type === "window" && d.type === "window" && o.sill < 0.1 === d.sill < 0.1 && !isCellarWindow({ ...o, style: null });
+  if (kept && !same) return d.leaves === 2 && o.width < TWO_SASHES ? { ...look, width: d.width } : look;
   // from a cellar window back to a plain window: its usual size again
   if (same && !(isCellarWindow({ ...o, style: null }) && c.id !== "cellar" && o.type === "window")) return look;
   return { ...look, width: d.width, sill: d.sill, height: d.height };

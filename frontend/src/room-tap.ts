@@ -97,6 +97,7 @@ const CLICK_MS = 500;
 /**
  * A finger's tap acts as the finger lifts, and the browser sends its `click` a moment later, to whatever lies there by
  * then: the sheet the tap has just opened, with a switch under the finger. That one click stays with the picture.
+ * A drag or a pinch sends no click at all: the next press is a new one, and its click is meant (#933).
  */
 export function keepTapClick(stage: HTMLElement, win: Pick<Window, "addEventListener" | "removeEventListener"> = window): void {
   stage.addEventListener(
@@ -104,7 +105,7 @@ export function keepTapClick(stage: HTMLElement, win: Pick<Window, "addEventList
     (e) => {
       const picture = e.target as Element | null;
       if (e.pointerType === "mouse" || !picture?.closest?.(".fp3d-canvas, .fp3d-p2d")) return;
-      const done = () => (win.removeEventListener("click", stop, true), clearTimeout(timer));
+      const done = () => (win.removeEventListener("click", stop, true), win.removeEventListener("pointerdown", done, true), clearTimeout(timer));
       const stop = (c: Event) => {
         done();
         if (c.composedPath().includes(picture)) return;
@@ -113,6 +114,7 @@ export function keepTapClick(stage: HTMLElement, win: Pick<Window, "addEventList
       };
       const timer = setTimeout(done, CLICK_MS);
       win.addEventListener("click", stop, true);
+      win.addEventListener("pointerdown", done, true);
     },
     true,
   );

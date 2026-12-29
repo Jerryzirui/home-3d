@@ -86,7 +86,7 @@ test("the shader: gone with a wall of glass, faint when small or under the ceili
     const v = of(role).vertexShader;
     assert.match(v, /if \(uGlass < 65536\) \{\s+if \(fp3dHangs > 0\.09 && fp3dHangs < 0\.22\) \{\s+bool fp3dUnder = [^;]*\.y < cameraPosition\.y;\s+fp3dFaint = fp3dUnder && fp3dHangs < 0\.155;\s+fp3dGone = fp3dUnder && !fp3dFaint;/);
     assert.match(v, /fold > 95\.5 && \(\(uGlass >> int\(mod\(fold, 16\.0\)\)\) & 1\) == 1/);
-    assert.match(v, /fp3dKind == 4 \|\| fp3dKind == 7 \? fp3dStanding/);
+    assert.match(v, /fp3dKind == 7 \? fp3dStanding \|\|/);
   }
   for (const role of ["plain", "solid"] as const) assert.match(of(role).vertexShader, /if \(fp3dGone \|\| fp3dFaint\) fp3dShow = false;/);
   assert.match(of("glass").vertexShader, /fp3dShow && \(fp3dFaint \|\| fp3dGlass && fp3dWall\)/);

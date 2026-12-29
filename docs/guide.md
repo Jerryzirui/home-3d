@@ -536,7 +536,7 @@ With locating on, Home 3D creates one room sensor per tracked device. Those sens
 
 ## Furniture packs
 
-Home 3D comes with nine packs, 1,898 items, ready to use offline: Living, Bedroom & kids, Kitchen & bath, Office & tech,
+Home 3D comes with nine packs, 1,922 items, ready to use offline: Living, Bedroom & kids, Kitchen & bath, Office & tech,
 Decor & plants, Household & building, Garden & outdoor, Smart-home devices, and IT & network. The other packs (IKEA UK
 range, UniFi, plants, games, hobbies, workshop, makers, festive and more) are added with one tap. All of them are free:
 Home 3D does not sell item packs or put models behind a payment.

@@ -4,7 +4,7 @@ import type { Opening } from "../model.ts";
 import type { OpeningInfo } from "./build.ts";
 import { ALWAYS } from "./geo.ts";
 import { setWallTints } from "./palette.ts";
-import { blindInside, buildOpeningParts, lightCover, type OpeningState, sillBoards, stackedOnOpening } from "./openings.ts";
+import { blindInside, buildOpeningParts, CLOSED, openingCover, lightCover, type OpeningState, sillBoards, stackedOnOpening } from "./openings.ts";
 
 /** A window (or door) on the wall along x from (sx, sz), as the floor builder describes it. */
 function info(id: string, sx: number, width: number, sill: number, top: number, extra: Partial<Opening> & { axis?: [number, number]; exterior?: boolean; sz?: number } = {}): OpeningInfo {
@@ -327,6 +327,53 @@ test("small panes at the top of a solid door: on both faces, in each leaf, in pl
   assert.equal(door({ top_panes: 3, style: "front" }).glass.count, 3 * pane, "without the slit beside the handle");
   assert.deepEqual(door({ top_panes: 3, style: "glass" }), door({ style: "glass" }), "a glass door has its own panes");
   assert.deepEqual(door({ top_panes: 0 }), plain);
+});
+
+test("fixed panes over a window: the sashes end under them, a shaped window has none (#920)", () => {
+  const win = (extra: Partial<Opening>) => amount(info("w", 1, 1.2, 0.9, 2.2, { style: "standard", height: 1.3, ...extra }), CLOSED);
+  const plain = win({});
+  assert.deepEqual(win({ top_panes: null }), plain);
+  assert.equal(win({ top_panes: 1 }).glass.count, plain.glass.count + 6, "one more pane of glass");
+  const step = win({ top_panes: 3 }).frames - win({ top_panes: 2 }).frames;
+  assert.equal(win({ top_panes: 2 }).frames - win({ top_panes: 1 }).frames, step, "a bar for each more pane");
+  const heights = (g: { count: number; getY(i: number): number }) => new Set(Array.from({ length: g.count }, (_, i) => Math.round(g.getY(i) * 100) / 100));
+  assert.ok(heights(win({ top_panes: 1, top_height: 0.3 }).glass).has(1.84), "0.3 m of glass under the frame");
+  assert.ok(lowest(win({ top_panes: 1, top_height: 3 }).glass) < 1.2, "the sashes keep their glass");
+  assert.deepEqual(win({ top_panes: 2, style: "glass_wall" }), win({ style: "glass_wall" }));
+});
+
+test("curtains or a venetian blind without a cover hang inside; a cover wins, and an unknown word draws nothing (#920)", () => {
+  const win = (extra: Partial<Opening>, cover: number | null = null) => {
+    const i = info("w", 1, 1.2, 0.9, 2.2, extra);
+    const g = buildOpeningParts([i], new Map([["w", { ...CLOSED, cover }]]), 99).frames.getAttribute("position");
+    return { count: g.count, xs: Array.from({ length: g.count }, (_, k) => g.getX(k)) };
+  };
+  const plain = win({}).count;
+  assert.equal(win({ dressing: "pleated" }).count, plain);
+  assert.equal(win({ dressing: "curtains" }, 0.5).count, win({}, 0.5).count, "the real blind is drawn alone");
+  const [open, half, shut] = [null, 50, 100].map((dressing_closed) => win({ dressing: "curtains", dressing_closed }));
+  assert.ok(open.count > plain && open.count === shut.count, "the same cloth, open or closed");
+  // the middle of the window: free when open and half open, covered when closed
+  const middle = (g: { xs: number[] }) => g.xs.filter((x) => Math.abs(x - 1.6) < 0.001).length;
+  assert.ok(middle(shut) > middle(half) && middle(half) === middle(open));
+  const slats = [0, 50, 100].map((dressing_closed) => win({ dressing: "venetian", dressing_closed }).count);
+  assert.ok(slats[0] < slats[1] && slats[1] < slats[2], "more slats the further it is down");
+  const o = info("w", 1, 1.2, 0.9, 2.2, { dressing: "curtains", dressing_closed: 50 }).opening;
+  assert.equal(openingCover(o, CLOSED), 0.5, "it keeps half the light out");
+  assert.equal(openingCover(o, { cover: 0.2 }), 0.2);
+});
+
+test("a wooden garage door is made of boards in every style, in its stain, and still moves (#920)", () => {
+  for (const style of ["sectional", "up_and_over", "roller"] as const) {
+    const door = (extra: Partial<Opening>, cover: number) => {
+      const g = buildOpeningParts([info("g", 1, 2.4, 0, 2.1, { type: "garage", style, ...extra })], new Map([["g", { ...CLOSED, cover }]]), 99).frames;
+      return g.getAttribute("position").count;
+    };
+    const wood = { leaf_finish: "wood" };
+    assert.ok(door(wood, 1) > door({}, 1), style);
+    assert.equal(door({ leaf_finish: "bark" }, 1), door({}, 1), `${style}: an unknown word is a plain door`);
+    assert.ok(door(wood, 0) > 0);
+  }
 });
 
 test("a window's glazing bars take the panes it says, two by two without (#923)", () => {

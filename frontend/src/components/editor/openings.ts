@@ -1,7 +1,7 @@
 // Doors and windows: placing them on walls (snap, spacing, hover notes), their kinds, the plan drawing, the
 // room's openings list and the opening form.
 
-import { drawnStyle } from "../../drawn-style.ts";
+import { fieldStyle } from "./pane3d.ts";
 import { houseInLook } from "../../look-surface.ts";
 import { html, nothing, svg } from "lit";
 import { entityName, openingEntities, slatTilt, windowPosition } from "../../devices.ts";
@@ -12,6 +12,7 @@ import { edgeReach, freeOpeningTurned, generateWalls, locateOpening, openingHost
 import { edgeStartCorner, openingTap, reachBeside } from "../../geometry/openings.ts";
 import type { I18nKey } from "../../i18n.ts";
 import { signedArea, OPENING_PRESETS, openingPreset, type OpeningPreset, pointInPolygon, uid, type Floor, type Opening, type OpeningType, type Room, type Vec2, SILL_BOARDS, openingStyle, panesOf, topPanesOf, isFrontDoor, type SillBoard } from "../../model.ts";
+import { dressingOf, GARAGE_WOOD, transomOf, VENETIAN_COLOURS } from "../../geometry/opening-extras.ts";
 import { shapeLow, windowShape, type WindowShape } from "../../geometry/window-shape.ts";
 import { windowGetsWell } from "../../geometry/wells.ts";
 import { wallPeers, SNAP_PX, round, patchItem, numberish } from "./helpers.ts";
@@ -30,6 +31,9 @@ const DOOR_OPEN_FREE = Math.round((0.75 * 180) / Math.PI);
 
 /** One choice of the window's shape: its outline, with its name for a screen reader and as a tooltip. */
 const shapePic = (d: string, name: string) => html`<svg class="fp3d-shape-pic" viewBox="0 0 24 20" width="24" height="20" role="img" aria-label=${name} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><title>${name}</title><path d=${d} /></svg>`;
+
+/** The most (m) a typed height or sill may be: a wall two floors high (#920). */
+const TALLEST = 12;
 
 /** OpeningsPart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
 export class OpeningsPart {
@@ -198,7 +202,8 @@ export class OpeningsPart {
     const d = OPENING_PRESETS[preset];
     const sameWidth = openingPreset(o) === preset;
     const style = "style" in d ? d.style : null;
-    this.updateOpening({ type: d.type, leaves: d.leaves, sill: d.sill, height: d.height, style, ...(o.shape ? { shape: null, shape_low: null } : {}), ...(sameWidth ? {} : this.fitOpeningWidth(o, d.width)) });
+    // a door's small panes at its top are not a window's fixed ones, nor the other way round
+    this.updateOpening({ type: d.type, leaves: d.leaves, sill: d.sill, height: d.height, style, ...(o.type !== d.type && o.top_panes ? { top_panes: null, top_height: null } : {}), ...(o.shape ? { shape: null, shape_low: null } : {}), ...(sameWidth ? {} : this.fitOpeningWidth(o, d.width)) });
   }
 
   /** A new width for an opening, with the same limit as placing one: no wider than its wall, and still inside it. */
@@ -214,13 +219,26 @@ export class OpeningsPart {
     return { width, ...(host ? { offset: this.clampOffset(host.room, host.edge, width, o.offset) } : {}) };
   }
 
+  /** A typed place along the wall: never off its end, where the opening would be gone (#920). */
+  typedOffset(this: Fp3dEditor, o: Opening, v: number): number {
+    const host = this.floor ? openingHost(o, this.floor.rooms, this.floor.walls ?? []) : null;
+    return host ? this.clampOffset(host.room, host.edge, o.width, v) : v;
+  }
+
   /** A Type card picked (#417): the opening takes its kind and look in one undo step; the cards close. */
   pickOpeningCard(this: Fp3dEditor, o: Opening, id: string): void {
     const c = OPENING_CARDS.find((x) => x.id === id);
     if (!c) return;
     typeOpen.delete(this);
     const patch = openingCardPatch(o, c, this.floor?.height ?? 2.5);
-    this.updateOpening(patch.width !== undefined ? { ...patch, ...this.fitOpeningWidth(o, patch.width) } : patch);
+    const next = patch.width !== undefined ? { ...patch, ...this.fitOpeningWidth(o, patch.width) } : patch;
+    const other = (["width", "height", "sill"] as const).some((k) => next[k] !== undefined && next[k] !== o[k]);
+    this.updateOpening(next);
+    // never a new size without a word, and with the way back (#920)
+    if (!other) return;
+    // (a phone's full sheet would lie on it)
+    if (this._sheeted && this._sheet === "full") this._sheet = "half";
+    this.sayChange("note_new_size", undefined, { size: `${this.m(next.width ?? o.width)} × ${this.m(next.height ?? o.height)}` });
   }
 
   /** Opens or closes the Type cards of the selected opening. */
@@ -232,7 +250,7 @@ export class OpeningsPart {
 
   /**
    * The Type row (#417, MANY-5): the opening's kind and look as one picture row; it opens the picture cards (the Build
-   * panel's style, #402) grouped by doors, windows and garage doors. Every style has a card, presets such as the
+   * panel's style, #402) grouped by doors, windows and garage doors, its own kind first (#920). Every style has a card, presets such as the
    * cellar window too (ORDER-6). Read-only users see the row without the cards.
    */
   renderOpeningType(this: Fp3dEditor, o: Opening) {
@@ -253,7 +271,7 @@ export class OpeningsPart {
       </button>
       ${open
         ? html`<div class="fp3d-ocards" id=${id} role="group" aria-label=${this.t("opening_type")}>
-            ${OPENING_CARD_GROUPS.map(
+            ${[...OPENING_CARD_GROUPS].sort((a, b) => Number(b.group === o.type) - Number(a.group === o.type)).map(
               (g) => html`<div class="fp3d-ocards-head">${this.t(g.name)}</div>
                 <div class="fp3d-ocards-grid">
                   ${OPENING_CARDS.filter((c) => c.group === g.group).map(
@@ -494,7 +512,14 @@ export class OpeningsPart {
     // a solid leaf: a row of small panes at its top
     if (o.type === "door" && !door && style !== "passage")
       return this.num(this.t("door_top_panes"), topPanesOf(o), (v) => this.updateOpening({ top_panes: topPanesOf({ top_panes: v }) || null }), 1, 0);
-    if (!door && !(o.type === "window" && style === "bars")) return nothing;
+    // a window: fixed panes over its sashes (#920)
+    const transom = transomOf(o);
+    const over =
+      o.type === "window" && !windowShape(o) && style !== "glass_wall"
+        ? html`${this.num(this.t("door_top_panes"), topPanesOf(o), (v) => this.updateOpening({ top_panes: topPanesOf({ top_panes: v }) || null, ...(topPanesOf({ top_panes: v }) ? {} : { top_height: null }) }), 1, 0)}
+          ${transom ? this.len(this.t("top_panes_height"), transom.height, (v) => this.updateOpening({ top_height: Math.min(3, Math.max(0.1, v)) }), 0.05, 0.1) : nothing}`
+        : nothing;
+    if (!door && !(o.type === "window" && style === "bars")) return over;
     const plain = door ? 1 : 2;
     const now = panesOf(o, plain);
     const set = (i: 0 | 1, v: number) => {
@@ -506,7 +531,44 @@ export class OpeningsPart {
     return html`${this.num(this.t("panes_across"), now[0], (v) => set(0, v), 1, 1)} ${this.num(this.t("panes_down"), now[1], (v) => set(1, v), 1, 1)}
     ${door || (o.sill < 0.1 && !windowShape(o))
       ? this.len(this.t("solid_part"), o.panel_height ?? 0, (v) => this.updateOpening({ panel_height: v > 0.01 ? Math.min(3, v) : null }), 0.05, 0)
-      : nothing}`;
+      : nothing}
+    ${over}`;
+  }
+
+  /** A garage door's boards (#920): of wood, or plain. */
+  renderLeafFinish(this: Fp3dEditor, o: Opening) {
+    if (o.type !== "garage") return nothing;
+    const set = (v: "" | "wood") => {
+      if (v && !hasWallColours(this._doc)) this._notice = this.t("own_colour_shown");
+      this.updateOpening({ leaf_finish: v || null });
+    };
+    return this.segField<"" | "wood">(this.t("finish"), o.leaf_finish === "wood" ? "wood" : "", [["", this.t("facade_plain")], ["wood", this.t("mat_wood")]], set);
+  }
+
+  /** What hangs at a window as decoration (#920): only where no blind entity draws a real one. */
+  renderDressingFields(this: Fp3dEditor, o: Opening) {
+    if (o.type !== "window" || windowShape(o)) return nothing;
+    const now = dressingOf(o);
+    const set = (patch: Partial<Opening>) => this.updateOpening(patch);
+    const kind = this.segField<"" | "venetian" | "curtains">(
+      this.t("window_dressing"),
+      now?.kind ?? "",
+      [["", this.t("entity_none")], ["venetian", this.t("dressing_venetian")], ["curtains", this.t("dressing_curtains")]],
+      (v) => set(v ? { dressing: v, dressing_color: null, ...(now ? {} : { dressing_closed: v === "venetian" ? 100 : null }) } : { dressing: null, dressing_closed: null, dressing_color: null }),
+    );
+    if (!now) return kind;
+    const at = now.closed < 0.25 ? "0" : now.closed > 0.75 ? "100" : "50";
+    return html`${kind}
+      ${this.segField<"0" | "50" | "100">(this.t("position"), at, [["0", this.t("cover_open")], ["50", this.t("dressing_half")], ["100", this.t("state_closed")]], (v) => set({ dressing_closed: Number(v) || null }))}
+      ${now.kind === "venetian"
+        ? this.segField<string>(
+            this.t("finish"),
+            now.color,
+            [[VENETIAN_COLOURS.wood, this.t("mat_wood")], [VENETIAN_COLOURS.grey, this.t("paint_grey")], [VENETIAN_COLOURS.white, this.t("paint_white")]],
+            (v) => set({ dressing_color: v === VENETIAN_COLOURS.white ? null : v }),
+          )
+        : nothing}
+      ${this.wallColourRow(this.t("color"), o.dressing_color ?? null, (hex) => set({ dressing_color: hex }), now.color, "dressing_colour_hint")}`;
   }
 
   /** A colour of the frame or the leaf (#923), null: the house's. Like a wall colour, the first one brings a look that shows it. */
@@ -517,12 +579,12 @@ export class OpeningsPart {
 
   /** The colours of an opening: its frame, and for a door or garage door its leaf and the leaf's other side. */
   renderOpeningColours(this: Fp3dEditor, o: Opening) {
-    const look = drawnStyle(this.hass, this._doc);
+    const look = fieldStyle(this);
     const { frame_color: frame, door_color: doors } = this._doc.settings;
     const outer = this.openingIsExterior(o);
     const style = openingStyle(o, outer);
     const row = (label: I18nKey, key: "frame_color" | "leaf_color" | "leaf_color_out", base: string, hint: "frame_colour_hint" | "leaf_colour_hint" | "leaf_colour_back_hint") => this.wallColourRow(this.t(label), o[key] ?? null, (hex) => this.setOpeningColour(key, hex), base, hint);
-    const plain = houseInLook(o.type === "garage" ? "garage" : isFrontDoor(style) ? "front" : "leaf", look);
+    const plain = o.type === "garage" && o.leaf_finish === "wood" ? GARAGE_WOOD : houseInLook(o.type === "garage" ? "garage" : isFrontDoor(style) ? "front" : "leaf", look);
     const leaf = o.leaf_color ?? (o.type === "door" && !outer ? doors : null) ?? plain;
     return html`${row("frame_colour", "frame_color", frame ?? houseInLook("frame", look), "frame_colour_hint")}
     ${o.type === "window" || style === "passage"
@@ -695,9 +757,9 @@ export class OpeningsPart {
       })}
       ${this.renderOpeningType(o)}
       <div class="fp3d-form">
-        ${this.len(this.t("width"), o.width, (v) => this.updateOpening({ width: Math.max(0.3, v) }), 0.01, 0.3)}
-        ${this.len(this.openingPositionLabel(o), o.offset, (v) => this.updateOpening({ offset: Math.max(0, v) }), 0.01, 0)}
-        ${this.len(this.t("opening_height"), o.height, (v) => this.updateOpening({ height: Math.max(0.3, v) }), 0.01, 0.3)}
+        ${this.len(this.t("width"), o.width, (v) => this.updateOpening(this.fitOpeningWidth(o, Math.max(0.3, v))), 0.01, 0.3)}
+        ${this.len(this.openingPositionLabel(o), o.offset, (v) => this.updateOpening({ offset: this.typedOffset(o, Math.max(0, v)) }), 0.01, 0)}
+        ${this.len(this.t("opening_height"), o.height, (v) => this.updateOpening({ height: Math.min(Math.max(TALLEST, o.height), Math.max(0.3, v)) }), 0.01, 0.3)}
         ${window
           ? html`<div class="fp3d-pair fp3d-wide">
               <label class="fp3d-field" title=${this.t("sill_board_hint")}
@@ -706,7 +768,7 @@ export class OpeningsPart {
                   ${SILL_BOARDS.map((m) => html`<option value=${m} ?selected=${(o.sill_board ?? "auto") === m}>${m === "auto" ? this.sillAutoText(o) : this.t(`sill_board_${m}`)}</option>`)}
                 </select></label
               >
-              ${this.len(this.t("sill"), o.sill, (v) => this.updateOpening({ sill: Math.max(0, v) }), 0.01, 0)}
+              ${this.len(this.t("sill"), o.sill, (v) => this.updateOpening({ sill: Math.min(Math.max(TALLEST, o.sill), Math.max(0, v)) }), 0.01, 0)}
             </div>`
           : nothing}
         ${window ? this.renderShapeFields(o) : nothing}
@@ -733,7 +795,7 @@ export class OpeningsPart {
             )
           : nothing}
         ${this.renderSidelightFields(o)} ${this.renderPaneFields(o)}
-        ${this.renderOpeningColours(o)}
+        ${this.renderLeafFinish(o)} ${this.renderOpeningColours(o)}
         <label class="fp3d-field fp3d-wide" title=${this.t("opening_mark_hint")}
           >${this.t("opening_mark")}
           <select ?disabled=${!this.isEditor} @change=${(e: Event) => this.updateOpening({ mark: (e.target as HTMLSelectElement).value === "closed" ? "closed" : null })}>
@@ -771,6 +833,7 @@ export class OpeningsPart {
                 ${this.t("device_confirm")}</label
               >`
           : nothing}
+        ${window && (o.cover === "none" || !(o.cover || autoPick("cover"))) ? this.renderDressingFields(o) : nothing}
         ${window
           ? html`${o.leaves === 2 ? html`<h4 class="fp3d-lib-head fp3d-wide">${this.t("leaf_main")}</h4>` : nothing}
               ${leafSensors(1)} ${o.leaves === 2 ? html`<h4 class="fp3d-lib-head fp3d-wide">${this.t("leaf_second")}</h4>${leafSensors(2)}` : nothing}

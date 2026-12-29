@@ -1,7 +1,7 @@
 // Walls on the plan: free walls, wall heights, slopes and splits (the Walls fold of the room form, one row per
 // wall), the edge highlight.
 
-import { drawnStyle } from "../../drawn-style.ts";
+import { fieldStyle } from "./pane3d.ts";
 import { houseInLook } from "../../look-surface.ts";
 import { html, nothing, svg } from "lit";
 import type { FreeWall } from "../../model.ts";
@@ -93,7 +93,7 @@ export class WallsPart {
         ${this.len(this.t("wall_thickness"), w.thickness ?? this._doc.settings.wall_interior, (v) => this.updateFreeWall({ thickness: Math.min(1, Math.max(0.02, v)) }), 0.01, 0.02)}
         ${this.len(this.t("wall_height"), w.height ?? this.floor?.height ?? 2.5, (v) => this.updateFreeWall({ height: v >= (this.floor?.height ?? 2.5) - 0.005 ? null : Math.max(0.05, v) }), 0.05, 0.05)}
       </div>
-      ${this.wallColourRow(this.t("wall_colour_free"), w.color ?? null, (hex) => this.setFreeWallColour(hex), houseInLook("wall", drawnStyle(this.hass, this._doc)), "wall_colour_free_hint")}
+      ${this.wallColourRow(this.t("wall_colour_free"), w.color ?? null, (hex) => this.setFreeWallColour(hex), houseInLook("wall", fieldStyle(this)), "wall_colour_free_hint")}
       <p class="fp3d-sub">${this.t("free_wall_hint")}</p>
     </section>`;
   }
@@ -298,7 +298,7 @@ export class WallsPart {
           <button class="fp3d-btn fp3d-wv-open" title=${this.t("wall_view_open")} @click=${() => this.openRoomWalls(room)}>${this.t("wall_view_room")}</button>
           ${this.infoButton("room_wall_hint", this.t("walls_section", { n: sum.walls }))}
         </div>
-        ${this.wallColourRow(this.t("wall_colour_all"), room.wall_color ?? null, (hex) => this.setWallColour(room, null, hex), houseInLook("wall", drawnStyle(this.hass, this._doc)))}
+        ${this.wallColourRow(this.t("wall_colour_all"), room.wall_color ?? null, (hex) => this.setWallColour(room, null, hex), houseInLook("wall", fieldStyle(this)))}
         ${tileFields(this, room, null)}
         ${room.points.map((_, i) => this.renderWallRow(room, i))}`,
     );
@@ -412,7 +412,7 @@ export class WallsPart {
             >
             <button class="fp3d-btn" title=${this.t("wall_view_open")} @click=${() => this.openWallView(room.id, i)}>${this.t("wall_view")}</button>
           </div>
-          ${this.wallColourRow(this.t("wall_colour_side"), room.wall_colors?.[i] ?? null, (hex) => this.setWallColour(room, i, hex), room.wall_color ?? houseInLook("wall", drawnStyle(this.hass, this._doc)))}
+          ${this.wallColourRow(this.t("wall_colour_side"), room.wall_colors?.[i] ?? null, (hex) => this.setWallColour(room, i, hex), room.wall_color ?? houseInLook("wall", fieldStyle(this)))}
           ${tileFields(this, room, i)}
           ${outer
             ? html`<label class="fp3d-field fp3d-wide fp3d-wall-facade" title=${this.t("facade_finish_hint")}
@@ -430,7 +430,7 @@ export class WallsPart {
    * A wall colour row (#438, from NeonPlan 3D 3.1, MIT, Mastershort): the shared colour field and a reset. `base` is the
    * colour the wall has without its own (the room's colour). Wall colours show in the Homely styles and Realistic.
    */
-  wallColourRow(this: Fp3dEditor, label: string, own: string | null, set: (hex: string | null) => void, base: string | null = null, hint: "leaf_colour_hint" | "leaf_colour_back_hint" | "wall_colour_hint" | "wall_colour_free_hint" | "roofing_colour_hint" | "floor_colour_hint" | "wall_tiles_hint" | "frame_colour_hint" = "wall_colour_hint") {
+  wallColourRow(this: Fp3dEditor, label: string, own: string | null, set: (hex: string | null) => void, base: string | null = null, hint: "leaf_colour_hint" | "leaf_colour_back_hint" | "wall_colour_hint" | "wall_colour_free_hint" | "roofing_colour_hint" | "floor_colour_hint" | "wall_tiles_hint" | "frame_colour_hint" | "dressing_colour_hint" = "wall_colour_hint") {
     const t = (k: Parameters<Parameters<typeof colourField>[0]["t"]>[0], v: { label: string }) => this.t(k, v);
     return html`<div class="fp3d-field fp3d-wall-colour" title=${this.t(hint)}><span>${label}</span><span class="fp3d-colour-row">${colourField({ value: own, base, label, t, disabled: !this.isEditor, clearable: true, onChange: set })}${colourReset({ value: own, fallback: null, label: this.t("colour_reset"), disabled: !this.isEditor, onReset: () => set(null) })}</span></div>`;
   }

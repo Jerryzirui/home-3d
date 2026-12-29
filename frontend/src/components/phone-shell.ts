@@ -8,7 +8,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { defineElement } from "../define.ts";
 import { phonePlaces, type PhonePart, type PhonePlace } from "../card-config.ts";
-import { entityName, favoriteCall, tempUnit } from "../devices.ts";
+import { brightnessOf, entityName, favoriteCall, tempUnit } from "../devices.ts";
 import { callServiceSafe } from "../failure.ts";
 import { formatNumber, translate, type I18nKey } from "../i18n.ts";
 import type { Building } from "../model.ts";
@@ -164,8 +164,8 @@ export class Fp3dPhoneShell extends LitElement {
       const a = st?.attributes ?? {};
       const on = lights ? st?.state === "on" : !!st && !["off", "unavailable", "unknown"].includes(st.state);
       const detail = lights
-        ? on && typeof a.brightness === "number"
-          ? `${Math.round(a.brightness / 2.55)} %`
+        ? on && brightnessOf(a) !== null
+          ? `${Math.max(1, Math.round(brightnessOf(a)! / 2.55))} %`
           : ""
         : [deg(a.current_temperature), on ? deg(a.temperature) : ""].filter(Boolean).join(" → ");
       return { entity: id, name: entityName(hass, id), on, detail };

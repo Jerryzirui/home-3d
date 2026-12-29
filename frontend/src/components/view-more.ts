@@ -276,16 +276,16 @@ export class Fp3dViewMore extends LitElement {
         ${this.rowOf(ICON.undo, this.t("chg_title"), () => this.show("recent"))}
         ${c.haMenu && c.haButton === false ? this.rowOf(ICON.menu, "Home Assistant", () => this.run("ha-menu")) : nothing}
         ${c.notices ? this.rowOf(ICON.bell, this.t("notices"), () => this.run("notices"), String(c.notices)) : nothing}
-        ${c.canEdit ? html`<div class="last">${this.rowOf(ICON.pencil, this.t("home_change_house"), () => this.show("change"))}</div>` : nothing}
+        ${c.canEdit ? html`<div class="last">${this.rowOf(ICON.pencil, this.t("open_editor"), () => this.run("editor"))} ${this.rowOf(ICON.sliders, this.t("home_change_house"), () => this.show("change"))}</div>` : nothing}
       </div>
       <div class="home"><slot name="home">${c.homeName ? html`<small>${c.homeName}</small>` : nothing}</slot></div>
       ${i?.stats ? html`<p class="none">${i.stats}</p>` : nothing}`;
   }
 
-  /** For those who may edit: the plan, the extensions, the settings, the tiles. */
+  /** For those who may edit: the tiles, the extensions, the settings (the editor has its row under More itself, #920). */
   private change() {
     return html`<div class="list">
-      ${this.rowOf(ICON.pencil, this.t("editor_short"), () => this.run("editor"))} ${this.rowOf(ICON.rooms, this.t("home_first_screen"), () => this.tile())}
+      ${this.rowOf(ICON.rooms, this.t("home_first_screen"), () => this.tile())}
       ${this.rowOf(ICON.puzzle, this.t("ext_tab"), () => this.run("extensions"))} ${this.rowOf(ICON.gear, this.t("settings"), () => this.run("settings"))}
     </div>`;
   }

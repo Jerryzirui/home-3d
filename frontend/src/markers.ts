@@ -3,7 +3,7 @@
 
 import { shownOn } from "./app-name.ts";
 import { detectCameraModel } from "./camera-models.ts";
-import { defaultHeight, entityName, isActive, isUnavailable, kindOf, lightGlow, tempUnit } from "./devices.ts";
+import { brightnessOf, defaultHeight, entityName, isActive, isUnavailable, kindOf, lightGlow, tempUnit } from "./devices.ts";
 import { callServiceSafe } from "./failure.ts";
 import { formatNumber, translate, type I18nKey } from "./i18n.ts";
 import { iconSvg, mdiIcon } from "./icons.ts";
@@ -26,7 +26,7 @@ export function stateText(hass: HomeAssistant | undefined, st: HassEntity | unde
   switch (kindOf(st.entity_id)) {
     case "light":
       if (st.state !== "on") return t(hass, "state_off");
-      return typeof a.brightness === "number" ? `${Math.round((a.brightness / 255) * 100)} %` : t(hass, "state_on");
+      return brightnessOf(a) !== null ? `${Math.max(1, Math.round((brightnessOf(a)! / 255) * 100))} %` : t(hass, "state_on");
     case "switch":
     case "fan":
       return t(hass, st.state === "on" ? "state_on" : "state_off");

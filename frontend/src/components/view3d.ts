@@ -51,6 +51,7 @@ import { loadAreaSensors, carState, hasCarCard, type CarState, heatSensorOn, roo
   apOnline,
   isPulseDrive,
   entityAreaId,
+  brightnessOf,
 } from "../devices.ts";
 import { linkedContactIds } from "../opening-links.ts";
 import { effectSettings, heatedFloors, itemShade, motionRooms, tempShade, type FloorHeatState } from "../room-effects.ts";
@@ -6817,7 +6818,7 @@ export class Fp3dView3d extends LitElement {
       if (!st || isUnavailable(st) || this.may(entityId) !== "free") return false;
       const kind = kindOf(entityId);
       if (kind === "light" && lightAbilities(st).dim) {
-        const pct = st.state === "on" ? (typeof st.attributes.brightness === "number" ? Math.round((st.attributes.brightness as number) / 2.55) : 100) : 0;
+        const pct = st.state === "on" ? Math.round((brightnessOf(st.attributes) ?? 255) / 2.55) : 0;
         this._swipe = { entity: entityId, kind: "light", start: pct, value: pct, x, y };
         this.swipeFar = 0;
         return true;

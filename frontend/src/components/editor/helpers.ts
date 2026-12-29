@@ -15,6 +15,29 @@ import { energyRole, packInfo, packItem } from "../../packs.ts";
 /** Drag-and-drop type of an entity dragged from the unplaced list onto the plan (#83). */
 export const ENTITY_DRAG = "application/x-home3d-entity";
 
+/** How far (m) from everything drawn a typed position may lie: a garden's length, not a slip like 1010.4 (#920). */
+const FAR_OUT = 30;
+
+/**
+ * A typed x (`axis` 0) or z (1), kept near the plan: with a slipped point the thing would be gone from every picture.
+ * What already lies further out may stay where it is.
+ */
+export function nearPlan(doc: Building, axis: 0 | 1, v: number, now: number): number {
+  let [lo, hi] = [Infinity, -Infinity];
+  for (const f of doc.floors) {
+    for (const p of [...f.rooms.flatMap((r) => r.points), ...f.outdoor.flatMap((a) => a.points), ...(f.walls ?? []).flatMap((w) => [w.a, w.b])]) {
+      lo = Math.min(lo, p[axis]);
+      hi = Math.max(hi, p[axis]);
+    }
+  }
+  if (lo > hi) lo = hi = 0;
+  const out = v < lo - FAR_OUT ? Math.min(lo - FAR_OUT, now) : v > hi + FAR_OUT ? Math.max(hi + FAR_OUT, now) : v;
+  return out === v ? v : round(out);
+}
+
+/** The largest measure (m) a typed width, depth or height of a thing may get. */
+export const MAX_THING = 50;
+
 /** Items that can be fixed against moving. */
 export type ResizeNote = ResizeNoteOf<Building>;
 export type FixKind = "room" | "opening" | "furniture" | "device" | "wall" | "outdoor";
@@ -275,6 +298,8 @@ export interface PlaceTarget {
   rotation: number;
   roomId: string | null;
   wall: { roomId: string; edge: number } | null;
+  /** Its height, where it stands on something that gives none itself (a deep sill). */
+  y?: number;
 }
 
 /**

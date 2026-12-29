@@ -14,7 +14,7 @@ import { readingIcon } from "../reading-icons.ts";
 import { defineElement } from "../define.ts";
 import { durationText, stillUrl, vacuumAreasOf, vacuumBusy, vacuumControls, vacuumRun } from "../device-popup-model.ts";
 import { heatOf, heatStep, loadHours, planOf, printerButtons, sheetKind, shownSwatch, swatches, symbolOf, type Heat, type Hours, type SheetKind } from "../device-sheet-model.ts";
-import { type CarState, carState, coverControls, domainOf, isActive, isUnavailable, powerSensorOf, slatsInverted, slatsOnly, slatTilt, tempUnit } from "../devices.ts";
+import { brightnessOf, type CarState, carState, coverControls, domainOf, isActive, isUnavailable, powerSensorOf, slatsInverted, slatsOnly, slatTilt, tempUnit } from "../devices.ts";
 import { modalFocus } from "../dialog-focus.ts";
 import { readPower } from "../energy.ts";
 import { callServiceSafe } from "../failure.ts";
@@ -324,7 +324,7 @@ export class Fp3dDeviceSheet extends LitElement {
   private light(st: HassEntity) {
     const on = st.state === "on";
     const can = lightAbilities(st);
-    const pct = on ? (typeof st.attributes.brightness === "number" ? Math.max(1, Math.round((st.attributes.brightness as number) / 2.55)) : 100) : 0;
+    const pct = on ? Math.max(1, Math.round((brightnessOf(st.attributes) ?? 255) / 2.55)) : 0;
     const list = swatches(st);
     const shown = shownSwatch(st, list);
     const send = (v: number) => (v < 1 ? this.call("turn_off") : this.call("turn_on", { brightness_pct: v }));

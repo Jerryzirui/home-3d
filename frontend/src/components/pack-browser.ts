@@ -20,7 +20,7 @@ import { packErrorText } from "../pack-error.ts";
 import { languageCode, loadLanguage, translate, uiLanguage, type I18nKey } from "../i18n.ts";
 import { allCategories, allPublishers, browsePacks, loadPackIndex, packStatus, type IndexPack, type PackIndex } from "../pack-index.ts";
 import { firstPicks, itemChoices, pickedItems } from "../pack-items.ts";
-import { askingFirst, packMeta, previewName, removeText, shortCommit, textsLines, warningVars, type ConfirmCode, type PackPreview } from "../pack-updates.ts";
+import { askingFirst, confirmText, packMeta, previewName, removeText, shortCommit, textsLines, warningVars, type ConfirmCode, type PackPreview } from "../pack-updates.ts";
 import { setName, setsToAdd, type WantedPack } from "../pack-add.ts";
 import { isUsed, renderUse, type Used } from "../pack-use.ts";
 import { PACK_KINDS, type PackKind, PACKS_SITE, packsSite } from "../pack-kinds.ts";
@@ -666,7 +666,7 @@ export class PackBrowser extends LitElement {
     }
   }
 
-  private askFirst = (code: ConfirmCode, message: string): Promise<boolean> => askConfirm(this.t(`pack_confirm_${code}`, { detail: message }), { ok: this.t("ask_ok"), cancel: this.t("cancel") });
+  private askFirst = (code: ConfirmCode, message: string): Promise<boolean> => askConfirm(confirmText((k, v) => this.t(k, v), this.hass?.locale?.language ?? this.hass?.language, code, message), { ok: this.t("ask_ok"), cancel: this.t("cancel") });
 
   /** Installs (or updates to) the release the preview showed, insisting on its commit (#189). */
   private async install(entry: IndexPack, commit: string, release: number): Promise<void> {

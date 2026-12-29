@@ -7,7 +7,8 @@ import { guard } from "lit/directives/guard.js";
 import { hasScreen, kindOf } from "../../devices.ts";
 import { furnitureSymbol } from "../furniture2d.ts";
 import { snapToWall, wallSnap } from "../../geometry/snap.ts";
-import { takeAway } from "../../geometry/stands-on.ts";
+import { carryRiders, hangsOnWall, ridersOf, takeAway } from "../../geometry/stands-on.ts";
+import { besideOnWall } from "../../geometry/wall-spot.ts";
 import { snapPoint, snapTolerance, type Guide } from "../../geometry/snap-guides.ts";
 import { translate, type I18nKey } from "../../i18n.ts";
 import { retypePatch, typeOptionLabels } from "../../item-panel.ts";
@@ -28,7 +29,7 @@ import { packsVersion as libPacksVersion } from "../../packs.ts";
 import { setCameraLook } from "../../camera-models.ts";
 import { linkCameraModel } from "../../furniture-links.ts";
 import { furnitureName } from "../../furniture-names.ts";
-import { energyRole, furnitureSize, isElectric, isKitType, isRobotMower, isRobotVacuum, packItem, packItemName, packName, packType, type FurniturePack } from "../../packs.ts";
+import { energyRole, furnitureSize, isElectric, isKitType, isRobotMower, isRobotVacuum, mountBase, packItem, packItemName, packName, packType, type FurniturePack } from "../../packs.ts";
 import { CUSTOM_PACK_ID, customItems, type CustomItem } from "../../custom-items.ts";
 import { KIT_LIST } from "../../kits/kit-list.ts";
 import { loadKits } from "../../load-kits.ts";
@@ -68,8 +69,26 @@ const spaces = new WeakMap<Room, RoomSpace>();
 
 /** Copies come to the nearest free place beside their originals; where there is none, half over them. */
 function setBeside(ed: Fp3dEditor, copies: Furniture[]): void {
-  const [dx, dz] = besideOf(ed, copies) ?? [0.3, 0.3];
-  for (const c of copies) Object.assign(c, { x: round(c.x + dx), z: round(c.z + dz) });
+  const [one] = copies;
+  // what hangs on a wall: beside it there (#917)
+  const on = ed.floor && copies.length === 1 && hangsOnWall(one) ? besideOnWall(ed.floor, ed.furnitureItem ?? one, ed._doc.settings, (f) => mountBase(ed.floor!, f)) : null;
+  if (on) return void Object.assign(one, { x: on.x, z: on.z, rotation: on.rotation });
+  const [dx, dz, turn = 0] = besideOf(ed, copies) ?? [0.3, 0.3];
+  for (const c of copies) Object.assign(c, { x: round(c.x + dx), z: round(c.z + dz), rotation: (c.rotation + turn + 360) % 360 });
+}
+
+/**
+ * Copies of what stands on the originals, set on their copies (#917); `from`: the originals in the
+ * same order. Devices stay: there is only one of each.
+ */
+function copyRiders(ed: Fp3dEditor, from: readonly Furniture[], copies: Furniture[]): Furniture[] {
+  const floor = ed.floor!;
+  const blocks = new Map<string, string>();
+  const things = ridersOf(floor, from.map((f) => f.id)).flatMap((id) => floor.furniture.find((f) => f.id === id) ?? []);
+  const riders = things.map((m) => ({ ...structuredClone(m), id: uid("furniture"), locked: null, group: m.group ? (blocks.get(m.group) ?? blocks.set(m.group, uid("block")).get(m.group)!) : null }));
+  const old = from.map((f, i) => ({ ...f, id: copies[i].id }));
+  carryRiders({ ...floor, placements: [], furniture: [...old, ...riders] }, { ...floor, placements: [], furniture: [...copies, ...riders] });
+  return riders;
 }
 
 /** FurniturePart: methods of `Fp3dEditor`, copied onto its prototype by editor.ts (see parts.ts). */
@@ -373,7 +392,7 @@ export class FurniturePart {
       const b = bounds(room.points);
       rotation = (a && c ? Math.abs(c[1] - a[1]) > Math.abs(c[0] - a[0]) : b.x1 - b.x0 > b.z1 - b.z0) ? 90 : 0;
     }
-    return { id: uid("furniture"), type, x: round(x), z: round(z), rotation, w, d, h, variant: null, ...(mirror ? { mirror: true } : {}) };
+    return { id: uid("furniture"), type, x: round(x), z: round(z), rotation, w, d, h, variant: null, ...(mirror ? { mirror: true } : {}), ...(target?.y === undefined ? {} : { mount_y: target.y }) };
   }
 
   /**
@@ -460,7 +479,7 @@ export class FurniturePart {
     let n = 0;
     this.change((_, floor) => void (n = takeAway(floor, [id])));
     this._furnitureId = null;
-    if (n > 1) this.sayChange("note_deleted_items", undefined, { n });
+    if (n > 1 && f) this.sayChange("note_deleted_with", undefined, { name: this.itemTitle(f), n: n - 1 });
     else if (f) this.sayChange("note_deleted", undefined, { name: this.itemTitle(f) });
   }
 
@@ -474,16 +493,18 @@ export class FurniturePart {
       const blocks = new Map<string, string>();
       const copies = items.map((m) => ({ ...structuredClone(m), id: uid("furniture"), group: m.group ? (blocks.get(m.group) ?? blocks.set(m.group, uid("block")).get(m.group)!) : null, locked: null }));
       setBeside(this, copies);
-      const dropped = this.dropCopiedAdminActions(copies);
-      this.change((_, floor) => floor.furniture.push(...copies));
+      const riders = copyRiders(this, items, copies);
+      const dropped = this.dropCopiedAdminActions([...copies, ...riders]);
+      this.change((_, floor) => floor.furniture.push(...copies, ...riders));
       this.setMulti(copies.map((c) => c.id));
       this.noteDroppedActions(dropped);
       return;
     }
     const copy = { ...structuredClone(f), id: uid("furniture"), group: this._single ? f.group : null };
     setBeside(this, [copy]);
-    const dropped = this.dropCopiedAdminActions([copy]);
-    this.change((_, floor) => floor.furniture.push(copy));
+    const riders = copyRiders(this, [f], [copy]);
+    const dropped = this.dropCopiedAdminActions([copy, ...riders]);
+    this.change((_, floor) => floor.furniture.push(copy, ...riders));
     this.selectItem("furniture", copy.id);
     this.noteDroppedActions(dropped);
   }

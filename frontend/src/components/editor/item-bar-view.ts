@@ -31,6 +31,8 @@ const GAP = 10;
 const EDGE = 4;
 /** The width of the zoom buttons at the right of the plan, with their space (px). */
 const ZOOM_W = 60;
+/** The height of the resting sheet over the plan of a tablet or a phone on its side (styles/shell.ts --fp3d-peek, px). */
+const PEEK_H = 78;
 
 /**
  * Where the toolbar goes (its top left corner, px in the plan): centred above the item, below it when there is no room
@@ -110,7 +112,9 @@ function renderBar(ed: Fp3dEditor) {
   const shown = keys.map((key) => acts.find((a) => a.key === key)).filter((a) => !!a);
   const size = barSize(shown.length + 1, touch);
   const box = itemScreenBox(ed);
-  const at = box ? barPlace(box, ed._size, size, touch ? (ed._sheeted ? 146 : 72) : 0, ZOOM_W) : null;
+  // (a resting sheet lies over the lower edge)
+  const plan = ed._sheeted && !ed._phone && ed._sheet !== "closed" ? { w: ed._size.w, h: ed._size.h - PEEK_H } : ed._size;
+  const at = box ? barPlace(box, plan, size, touch ? (ed._sheeted ? 146 : 72) : 0, ZOOM_W) : null;
   if (!at) return nothing;
   const more = (e: Event) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();

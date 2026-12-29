@@ -12,7 +12,7 @@ import { petMarks } from "../../pet-place.ts";
 import { pinsShown, readPinZoom } from "../../plan-pins.ts";
 import { furnitureName } from "../../furniture-names.ts";
 import { hiddenUnplaced, setUnplacedHidden, suggestLinks, unplacedByArea, type LinkSuggestion } from "../../unplaced.ts";
-import { ENTITY_DRAG, PAW, round, patchItem } from "./helpers.ts";
+import { ENTITY_DRAG, MAX_MOUNT_Y, nearPlan, PAW, round, patchItem } from "./helpers.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { stateChip } from "./panel-head.ts";
 import { iso } from "../../text-direction.ts";
@@ -302,8 +302,8 @@ export class DevicePanelPart {
                 </select></label
               >${this.renderCameraModel(pl)}`
             : nothing}
-        ${this.len(this.t("x"), pl.x, (v) => this.updateDevice({ x: v }))} ${this.len(this.t("z"), pl.z, (v) => this.updateDevice({ z: v }))}
-        ${this.len(this.t("mount_height"), pl.y ?? auto, (v) => this.updateDevice({ y: Math.max(0, v) }), 0.05, 0)}
+        ${this.len(this.t("x"), pl.x, (v) => this.updateDevice({ x: nearPlan(this._doc, 0, v, pl.x) }))} ${this.len(this.t("z"), pl.z, (v) => this.updateDevice({ z: nearPlan(this._doc, 1, v, pl.z) }))}
+        ${this.len(this.t("mount_height"), pl.y ?? auto, (v) => this.updateDevice({ y: Math.min(MAX_MOUNT_Y, Math.max(0, v)) }), 0.05, 0)}
         ${this.num(this.t("rotation"), pl.rotation ?? 0, (v) => this.updateDevice({ rotation: ((v % 360) + 360) % 360 }), 1)}
         ${kind === "camera"
           ? html`${this.num(this.t("camera_fov"), pl.fov ?? (pl.mount === "ceiling" ? 360 : 90), (v) => this.updateDevice({ fov: Math.min(360, Math.max(10, v)) }), 5, 10)}

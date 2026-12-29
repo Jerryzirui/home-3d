@@ -109,6 +109,8 @@ export function lampWall(geo: { walls2d: readonly Wall[]; wallBuckets: readonly 
 export interface Hang {
   hung: number;
   bucket: number;
+  /** The bucket of the wall at its back, also of a thing that stays when that wall goes (-1: none): the editor's cut view (#917). */
+  back: number;
 }
 
 /** What of a floor hangs, by item. `normals` and `openings` are its fold buckets' (build.ts), `bucketOf` says each wall's. */
@@ -124,7 +126,7 @@ export function hangsOf(floor: Floor, walls: readonly Wall[], normals: readonly 
     let base = mountBase(floor, f);
     // (a device of another kind that was moved up under the ceiling is one there too)
     if (mount === "ceiling" || (f.entity && isPuck(f) && base + f.h > floor.height - 0.03 && !wallBehind(walls, faces, openings, f, base))) {
-      out.set(f.id, { hung: isPuck(f) ? HUNG_UP_SMALL : HUNG_UP, bucket: -1 });
+      out.set(f.id, { hung: isPuck(f) ? HUNG_UP_SMALL : HUNG_UP, bucket: -1, back: -1 });
       continue;
     }
     const small = !!f.entity && isSmall(f);
@@ -145,7 +147,7 @@ export function hangsOf(floor: Floor, walls: readonly Wall[], normals: readonly 
     const hung = f.entity
       ? wall >= 0 && small ? SMALL : thin <= 0.16 && f.h > 0.05 ? FLAT : 0
       : (base > 0.3 && thin <= 0.16) || (wall >= 0 && isSmall(f)) ? HUNG : base >= 1 && thin <= 0.45 ? HUNG_DEEP : thin <= 0.16 && f.h > 0.05 ? FLAT : 0;
-    const hang = { hung, bucket: wall >= 0 && (hung === HUNG || hung === SMALL) ? bucketOf[wall]! : -1 };
+    const hang = { hung, bucket: wall >= 0 && (hung === HUNG || hung === SMALL) ? bucketOf[wall]! : -1, back: wall >= 0 ? bucketOf[wall]! : -1 };
     if (hung) out.set(f.id, hang);
     if (hang.bucket >= 0 && hung !== SMALL) shelves.push({ f: at, base, hang });
   }

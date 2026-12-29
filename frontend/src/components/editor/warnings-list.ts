@@ -13,7 +13,7 @@ import { furnitureFootprint, type Building, type Floor, type Furniture, type Vec
 import { mountBase, packsVersion } from "../../packs.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { round } from "./helpers.ts";
-import { Places, warningsOf, type Trouble, type Warning } from "./place-rules.ts";
+import { Places, warningsOf, type Trouble, type Warning, type Way } from "./place-rules.ts";
 
 export const MENU = "warnings";
 const KEY = "home3d.warningsAside";
@@ -100,6 +100,7 @@ const roomName = (floor: Floor, id: string | null) => floor.rooms.find((r) => r.
 export function reason(ed: Fp3dEditor, floor: Floor, t: Trouble): string {
   if (t.kind === "wall") return ed.t("spot_wall");
   if (t.kind === "hole") return ed.t("spot_hole");
+  if (t.kind === "opening") return ed.t("spot_opening");
   if (t.kind === "item") return ed.t("spot_item", { name: itemName(ed, floor.furniture.find((f) => f.id === t.id)) });
   const room = roomName(floor, t.to);
   return room ? ed.t("spot_door", { room }) : ed.t("spot_door_out");
@@ -135,14 +136,14 @@ const setOf = (floor: Floor, id: string): Furniture[] => {
 };
 
 /** How far copies go from their originals to stand free beside them; null: there is no such place, or they need none. */
-export function besideOf(ed: Fp3dEditor, copies: readonly Furniture[]): Vec2 | null {
+export function besideOf(ed: Fp3dEditor, copies: readonly Furniture[]): Way | null {
   const by = ed.floor && placesOf(ed._doc, ed.floor).nearest(copies, ed.floor, 0.001);
-  return by && Math.hypot(...by) > 0.05 ? by : null;
+  return by && Math.hypot(by[0], by[1]) > 0.05 ? by : null;
 }
 
 /** Moves items by a step, as one change with its Undo. What stands on them goes along (plan-view.ts change). */
-export function shift(ed: Fp3dEditor, ids: readonly string[], [dx, dz]: Vec2): void {
-  ed.change((_, f) => f.furniture.forEach((m) => ids.includes(m.id) && Object.assign(m, { x: round(m.x + dx), z: round(m.z + dz) })));
+export function shift(ed: Fp3dEditor, ids: readonly string[], [dx, dz, turn]: Way): void {
+  ed.change((_, f) => f.furniture.forEach((m) => ids.includes(m.id) && Object.assign(m, { x: round(m.x + dx), z: round(m.z + dz), ...(turn ? { rotation: (((m.rotation + turn) % 360) + 360) % 360 } : {}) })));
 }
 
 const unlock = (ed: Fp3dEditor, ids: readonly string[]) =>
@@ -196,6 +197,9 @@ const CSS = `.fp3d-toolbar .fp3d-warnings.fp3d-warn > button.fp3d-warn-count{dis
 .fp3d-warnings .fp3d-menu button.fp3d-warn-aside{border-color:transparent;color:var(--fp3d-muted)}
 .fp3d-phone .fp3d-warnings.fp3d-warn{padding:0;border:0;background:var(--fp3d-chrome-solid);border-radius:9px}
 .fp3d-phone .fp3d-warnings .fp3d-menu{left:0;right:auto}
+/* the panel at the right stays whole: the list ends where it begins */
+.fp3d-editor:has(> aside.fp3d-side:not(.fp3d-side-strip,.fp3d-sheet,[data-floating])):not(:has(> .fp3d-both-small)) .fp3d-warnings{position:static}
+.fp3d-editor:has(> aside.fp3d-side:not(.fp3d-side-strip,.fp3d-sheet,[data-floating])):not(:has(> .fp3d-both-small)) .fp3d-warnings .fp3d-menu{right:calc(var(--fp3d-side-w,340px) + 8px)}
 @media (pointer:coarse){.fp3d-warnings .fp3d-menu button,.fp3d-warnings > button{min-height:44px}.fp3d-warnings .fp3d-menu button.fp3d-warn-x{min-width:44px}}`;
 const SIGN = html`<svg viewBox="0 0 24 24" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 21 19.5H3zM12 10v4M12 16.8v.1" /></svg>`;
 

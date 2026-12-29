@@ -502,6 +502,15 @@ export const shellStyles = css`
         left: 10px;
         z-index: 3;
       }
+      /* a narrow half: beside "Colours", the row above is full */
+      @container fp3d (max-width: 380px) {
+        .fp3d-3d-fold {
+          top: 62px;
+        }
+        .fp3d-3d-walls > button {
+          padding-inline: 8px;
+        }
+      }
       .fp3d-3d-bar {
         position: absolute;
         left: 50%;

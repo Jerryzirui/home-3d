@@ -108,6 +108,8 @@ test("what the shader leaves out is left out here (fold.ts)", () => {
   for (const [fold, standing, glass, shown] of [
     [-1, 0, 0, true], [-0.75, 0, 0, true], [2, all, 0, true], [2, 0, 0, false], [2, all, 4, false], [34, 0, 0, true], [34, all, 4, false], [18, 0, 0, true], [50, all, 0, false],
     [64.25, 0, 0, false], [64.25, all, 0, true], [98.25, 0, 0, true], [114.25, 0, 0, false], [114.25, all, 4, true], [80, all, 0, true], [80, all | NO_UPSTAIRS, 0, false],
+    // the editor's cut view (#917): what hangs on wall 2 is there when that wall does not face the camera, the wall itself is cut
+    [114.25, 1 << 18, 0, true], [114.25, 1 << 17, 0, false], [67, 1 << 18, 0, true], [67, 1 << 17, 0, false], [64, 0xfffe0000, 0, false], [2, 1 << 18, 0, false],
   ] as const) assert.equal(foldShown(fold, standing, glass), shown, `${fold} ${standing} ${glass}`);
   assert.equal(itemHit([], () => undefined, () => null), null);
 });

@@ -9,7 +9,7 @@ import { placeBox } from "./labels.ts";
 import { shift } from "./lifts.ts";
 import { Live } from "./live.ts";
 import { markTriangles } from "./marks.ts";
-import { badgeOver, openingUnder, wallFace } from "./pick.ts";
+import { badgeOver, CATCH, isSmallMark, missed, openingUnder, thinBeside, wallFace } from "./pick.ts";
 import { TOOLS } from "./tools.ts";
 import type { Hit, HouseTool } from "./types.ts";
 
@@ -199,6 +199,20 @@ test("a room's name gives its press to what stands under it, and has it over a r
   assert.equal(press({ kind: "furniture", id: "table", y: 0.7 }), "furniture,tap furniture");
   assert.equal(press({ kind: "furniture", id: "rug", y: 0 }), "furniture,tap room");
   assert.equal(press({ kind: "room", id: "lounge", y: 0 }), "room,tap room");
+});
+
+test("a press that just misses a small or thin thing takes it, and leaves the floor beside a large one (#920)", () => {
+  const post = { id: "post", x0: 100, y0: 50, x1: 110, y1: 120 };
+  const pot = { id: "pot", x0: 125, y0: 90, x1: 150, y1: 120 };
+  assert.deepEqual(missed([post, pot], 115, 100, CATCH.mouse), ["post"]);
+  assert.deepEqual(missed([post, pot], 115, 100, CATCH.touch), ["post", "pot"], "the nearest first");
+  assert.deepEqual(missed([post, pot], 118, 100, CATCH.touch), ["pot", "post"]);
+  assert.deepEqual(missed([post, pot], 80, 100, CATCH.touch), []);
+  assert.deepEqual([isSmallMark(post), isSmallMark({ id: "sofa", x0: 0, y0: 0, x1: 200, y1: 90 })], [true, false]);
+  // a lamp's pole, 4 px wide, and the edge of a sofa
+  const pole = (x: number) => thinBeside((dx) => (Math.abs(x + dx) <= 2 ? "lamp" : null), CATCH.mouse);
+  assert.deepEqual([pole(5), pole(-8), pole(30)], ["lamp", "lamp", null]);
+  assert.equal(thinBeside((dx) => (dx >= 3 ? "sofa" : null), CATCH.mouse), null);
 });
 
 test("a finger takes the door it lies on, not what is seen beside it through the wall (#927)", () => {

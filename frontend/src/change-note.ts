@@ -32,6 +32,8 @@ export interface Waiting {
   device: Map<string, string | null>;
   home: Map<ChangeHost, { before: Building; after: Building; rooms: boolean }>;
   far: { id: string; old: unknown; now: unknown }[];
+  /** The page says it itself, in its own place: it is only kept in the list (saidHere). */
+  said?: boolean;
 }
 
 interface Gate {
@@ -66,6 +68,11 @@ export function noteDevice(key: string, old: string | null, now: string | null):
   if (!on() || old === now) return;
   if (!gate.waiting.device.has(key)) gate.waiting.device.set(key, old);
   gather();
+}
+
+/** The page has a message of its own for what it writes just now (the editor's line with Undo): no second one (#920). */
+export function saidHere(): void {
+  if (on()) gate.waiting.said = true;
 }
 
 /** The plan was changed; `rooms`: from the 3D view, where the icons of a room are chosen too. */

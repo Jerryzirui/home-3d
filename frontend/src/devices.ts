@@ -814,13 +814,20 @@ export function onlyColor<T extends { color: [number, number, number] }>(glow: T
   return Math.min(diff, 360 - diff) <= 30 ? glow : null;
 }
 
+/**
+ * How bright a lamp that is on is (1..255); null when it does not say. Some groups and lamps report 0 while they are on:
+ * that is no brightness either, so nothing says "1 %" beside a lit lamp (#917).
+ */
+export const brightnessOf = (a: Record<string, unknown>): number | null => (typeof a.brightness === "number" && a.brightness > 0 ? a.brightness : null);
+
 /** Colour (0..1 channels) and level (0..1) of a light that is on; null when off. */
 export function lightGlow(st: HassEntity | undefined, colorFrom?: HassEntity | undefined): { color: [number, number, number]; level: number } | null {
   if (!st || st.state !== "on") return null;
   // a relay switches the light while the bulb itself knows its colour and brightness: read those there
   const a = colorFrom && !["unavailable", "unknown"].includes(colorFrom.state) ? colorFrom.attributes : st.attributes;
   // a perceptual curve: a lamp at 10 % still reads as "on" (0.45), full brightness stays 1
-  const level = typeof a.brightness === "number" ? 0.2 + 0.8 * Math.sqrt(Math.min(1, Math.max(0, a.brightness / 255))) : 1;
+  const bright = brightnessOf(a);
+  const level = bright === null ? 1 : 0.2 + 0.8 * Math.sqrt(Math.min(1, bright / 255));
   return { color: lightColor(a) ?? [1, 0.71, 0.28], level }; // no colour: warm neon amber (#ffb547)
 }
 

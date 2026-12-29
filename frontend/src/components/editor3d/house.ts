@@ -1,7 +1,7 @@
 // The editor's hands in the 3D house (#907): what every tool works with. See types.ts for the map of this folder.
 
 import type { Object3D } from "three";
-import type { Building, Floor, Vec2 } from "../../model.ts";
+import { furnitureFootprint, type Building, type Floor, type Vec2 } from "../../model.ts";
 import { FLAT } from "../../geometry/stands-on.ts";
 import type { EditHook } from "../../viewer/edit-hook.ts";
 import type { Fp3dEditor } from "../editor.ts";
@@ -10,7 +10,9 @@ import { Lifts } from "./lifts.ts";
 import { Live } from "./live.ts";
 import { Marks } from "./marks.ts";
 import { clearTheta, SPOT_PHI } from "./look.ts";
-import { badgeOver, fingerHit, hitAt, wallAt } from "./pick.ts";
+import { badgeOver, CATCH, fingerHit, hitAt, isSmallMark, missed, thinBeside, wallAt } from "./pick.ts";
+import { frameIn } from "./framing.ts";
+import { mountBase } from "../../packs.ts";
 import { TOOLS } from "./tools.ts";
 import type { Drag, Hit, HouseTool, LiveStep, Point, WallHit } from "./types.ts";
 import type { FloorDrawn, HouseLib, HouseViewer } from "./viewer.ts";
@@ -19,6 +21,9 @@ export { padUsed, renderPad } from "./pad.ts";
 
 /** How near the camera comes to a place it shows (m). */
 const SPOT_NEAR = 7;
+/** A room from the list: from so high at least (rad from straight above), and not nearer than this (m). */
+const ROOM_PHI = 0.85;
+const ROOM_NEAR = 4;
 
 /** A pointer that moves less than this (px) drags nothing, as in the plan. */
 const START_PX = 5;
@@ -164,7 +169,8 @@ export class House implements EditHook {
     let wall: WallHit | null | undefined;
     const { viewer: v } = this;
     const [fv, plan] = [this.floorDrawn, this.plan];
-    return {
+    let near: { is: Hit | null } | undefined;
+    const p: Point = {
       x,
       y,
       type,
@@ -172,7 +178,75 @@ export class House implements EditHook {
       hit: () => (hit === undefined ? (hit = fv && plan ? hitAt(v, fv, plan, x, y) : null) : hit),
       wall: () => (wall === undefined ? (wall = fv && plan ? wallAt(v, fv, plan, x, y) : null) : wall),
       floor: (up) => this.floorPoint(x, y, up),
+      near: () => (near ??= { is: this.nearTo(p) }).is,
     };
+    return p;
+  }
+
+  /** What lies under a point of the picture. */
+  hitAt(x: number, y: number): Hit | null {
+    const [fv, plan] = [this.floorDrawn, this.plan];
+    return fv && plan ? hitAt(this.viewer, fv, plan, x, y) : null;
+  }
+
+  /**
+   * A small item one just missed (#920): a pole, a lamp or a bollard is a few pixels wide, and the press beside it took the
+   * wall behind it or turned the house. Only before a room, the lawn or something flat, never before another thing; the
+   * chosen one is what a finger means beside it in any case, for it can move nothing else.
+   */
+  private nearTo(p: Point): Hit | null {
+    const hit = p.hit();
+    const [fv, floor] = [this.floorDrawn, this.plan];
+    if (!fv || !floor || this.name || this.pin) return hit;
+    const item = hit?.kind === "furniture" ? floor.furniture.find((f) => f.id === hit.id) : undefined;
+    const mine = this.ed.selection();
+    const finger = p.type === "touch" || (!p.type && this.finger);
+    const open = !hit || hit.kind === "room" || (!!item && item.h <= FLAT);
+    const held = finger && p.type === "touch" && !(hit && mine.includes(hit.id));
+    if (!open && !held) return hit;
+    const things = floor.furniture.filter((f) => f.h > FLAT && !f.look_of && (open || mine.includes(f.id)));
+    const seen = things.flatMap((f) => {
+      const y = mountBase(floor, f);
+      const pts = furnitureFootprint(f).flatMap(([x, z]) => [y, y + f.h].map((v) => this.screen([x, v, z])));
+      if (pts.some((q) => !q)) return [];
+      const [xs, ys] = [pts.map((q) => q!.x), pts.map((q) => q!.y)];
+      return [{ id: f.id, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }];
+    });
+    const pad = finger ? CATCH.touch : CATCH.mouse;
+    const near = missed(seen, p.x, p.y, pad);
+    const ids = near.filter((id) => isSmallMark(seen.find((b) => b.id === id)!));
+    if (held) ids.sort((a, b) => +mine.includes(b) - +mine.includes(a));
+    for (const id of ids.slice(0, 4)) {
+      const f = things.find((m) => m.id === id)!;
+      const y = mountBase(floor, f);
+      // it is really to be seen there: not behind a wall, nor cut away
+      for (const part of [0.5, 0.2, 0.85]) {
+        const at = this.screen([f.x, y + f.h * part, f.z]);
+        const there = at && this.viewer.itemAt(at.x, at.y);
+        if (there && there.fv === fv && there.id === id) return { kind: "furniture", id, y: y + f.h * part };
+      }
+    }
+    const up = new Map<string, number>();
+    const thin = near.length && thinBeside((dx, dy) => {
+      const is = this.viewer.itemAt(p.x + dx, p.y + dy);
+      if (!is?.id || is.fv !== fv || !near.includes(is.id)) return null;
+      up.set(is.id, is.y - fv.group.position.y);
+      return is.id;
+    }, pad);
+    return thin ? { kind: "furniture", id: thin, y: up.get(thin)! } : hit;
+  }
+
+  /** The camera comes to a room (chosen in the list, #917): as large as the free part of the picture lets it, from the side it looks from. */
+  showRoom(id: string): void {
+    const y = this.floorDrawn?.group.position.y;
+    const room = this.plan?.rooms.find((r) => r.id === id);
+    if (y === undefined || !room || room.points.length < 3 || this.ed.shownView() === "plan") return;
+    const { viewer: v } = this;
+    const { theta, phi } = v.controls.goal;
+    const angle = { theta, phi: Math.min(phi, ROOM_PHI) };
+    const points = room.points.flatMap(([x, z]) => [y, y + 1.2].map((h): [number, number, number] => [x, h, z]));
+    const at = frameIn(points, angle, v.camera.fov, v.size, this.labels.fixed());
+    v.flyTo({ ...angle, radius: Math.max(ROOM_NEAR, at.radius), target: new this.lib.Vector3(...at.target) }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 700);
   }
 
   // ------------------------------------------------------------------ the editor's side

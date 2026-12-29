@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askingFirst, changesNothing, CONFIRM_CODES, libraryUpdates, nextCheck, placeholderVars, previewName, shortCommit, updatesOnCard, type PackPreview, type PackUpdateStatus } from "./pack-updates.ts";
+import { askingFirst, changesNothing, CONFIRM_CODES, confirmText, libraryUpdates, nextCheck, placeholderVars, previewName, shortCommit, updatesOnCard, type ConfirmCode, type PackPreview, type PackUpdateStatus } from "./pack-updates.ts";
 import { englishTable } from "./i18n.ts";
 
 const status: PackUpdateStatus = {
@@ -128,4 +128,14 @@ test("every question has its words, and a warning names the first texts (#720)",
   assert.deepEqual(placeholderVars(["a", "b"]), { n: 2, keys: "a, b" });
   assert.deepEqual(placeholderVars(["a", "b", "c", "d", "e", "f"]), { n: 6, keys: "a, b, c, d, e …" });
   assert.deepEqual(placeholderVars(undefined), { n: 0, keys: "" });
+});
+
+test("the question before an install is in one language (#751)", () => {
+  const de: Record<string, string> = { pp_warn_foreign_commit: "Nicht im Hauptzweig von {place}. Vielleicht fremd.", pp_warn_named_like_ours: "Nicht von Home 3D.", pp_warn_pinned: "Festgehalten.", pack_confirm_older_release: "{detail}. Trotzdem?", pack_confirm_pinned: "{detail}. Diese?" };
+  const t = (key: string, vars: Record<string, string | number> = {}) => de[key]!.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k]));
+  const say = (code: ConfirmCode, message: string) => confirmText(t as never, "de", code, message);
+  assert.equal(say("foreign_commit", "commit abc1234 is not on the main branch of someone/packs.repo"), "Nicht im Hauptzweig von someone/packs.repo. Vielleicht fremd. Trotzdem?");
+  assert.equal(say("looks_like_ours", '"Home 3D rugs" does not come from Home 3D'), "Nicht von Home 3D. Trotzdem?");
+  assert.equal(say("pinned", "x.y is pinned to release 2"), "Festgehalten. Diese?");
+  assert.equal(confirmText(((k: string, v: { detail: string }) => k + v.detail) as never, "en-GB", "pinned", " x"), "pack_confirm_pinned x", "English keeps the numbers");
 });

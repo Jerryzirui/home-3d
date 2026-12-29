@@ -20,7 +20,7 @@ import { fitHead, headAbove, headAt, headCrossings, shapeHead } from "../geometr
 import { holeInRoom, insetHole, mergeHoles } from "../geometry/holes.ts";
 import { ccw } from "../geometry/stair-holes.ts";
 import { currentShellDetail, furnitureLook, hasOwnColours, ownModels, pushFurniture, pushRackGear, realRoles } from "./furniture.ts";
-import { mountBase, packItem, packsVersion } from "../packs.ts";
+import { inGarden, mountBase, packItem, packsVersion } from "../packs.ts";
 import { pushOutdoor } from "./outdoor.ts";
 import { pushModules } from "./roof.ts";
 import type { RoofFace } from "../solar.ts";
@@ -943,8 +943,9 @@ export function* floorGeometrySteps(
     const own = hasOwnColours(f);
     const slope = itemRoof ? slopeOver(floor, f, base, itemRoof) : "";
     const ceiling = isStair(f.type) && base + f.h > floor.height + 0.05 ? floor.height : 0;
-    const { hung, bucket } = hangs.get(item.id) ?? { hung: 0, bucket: -1 };
-    const drawn = `|${hung},${bucket}|${base}|${JSON.stringify(f)}${slope}${ceiling ? `|^^${ceiling}` : ""}`;
+    const { hung, bucket, back } = hangs.get(item.id) ?? { hung: 0, bucket: -1, back: -1 };
+    const whole = !!f.uncut || !!packItem(f.type)?.vehicle || inGarden(floor, f);
+    const drawn = `|${hung},${bucket},${back},${whole ? 1 : 0}|${base}|${JSON.stringify(f)}${slope}${ceiling ? `|^^${ceiling}` : ""}`;
     const key = `${own ? lookOf : plainLook}${drawn}`;
     const sk = collect ? `${keptLook}|${key}|${packSignature(f.type)}` : "";
     const piece = had?.get(key) ?? stored?.pieces.get(sk);
@@ -961,8 +962,8 @@ export function* floorGeometrySteps(
         endUnder(lines.p, l0 * 6, base, itemRoof!);
       }
       // a wardrobe or a stair reaching above the cut height is cut with the walls, so it hides nothing behind it; a
-      // vehicle stays whole: cut, it is an open shell with its pillars standing up out of it (#242)
-      if (base + f.h > cut + 0.05 && !packItem(f.type)?.vehicle && !f.uncut) {
+      // vehicle stays whole: cut, it is an open shell with its pillars standing up out of it (#242), and so does the garden (#917)
+      if (base + f.h > cut + 0.05 && !whole) {
         cutAbove(wallBuf, t0, cut, FURN_OFFSET);
         cutLinesAbove(lines, l0, cut, FURN_OFFSET);
       }
@@ -976,7 +977,9 @@ export function* floorGeometrySteps(
         liftSteps(lines.p, l0 * 6, 6, ceiling);
       }
       if (hung) {
-        const on = (v: number) => hung + (bucket < 0 ? v : v === ALWAYS ? ON_WALL + bucket : v === FURN_OFFSET ? ON_WALL_UP + bucket : v);
+        // (kind 4 has no wall that takes it along; the editor's cut view asks which one is behind it)
+        const up = back >= 0 && back < 15 ? FURN_OFFSET + 1 + back : FURN_OFFSET;
+        const on = (v: number) => hung + (bucket < 0 ? (v === FURN_OFFSET ? up : v) : v === ALWAYS ? ON_WALL + bucket : v === FURN_OFFSET ? ON_WALL_UP + bucket : v);
         for (let i = t0 * 3; i < wallBuf.f.length; i++) wallBuf.f[i] = on(wallBuf.f[i]!);
         for (let i = l0 * 2; i < lines.f.length; i++) lines.f[i] = on(lines.f[i]!);
       }

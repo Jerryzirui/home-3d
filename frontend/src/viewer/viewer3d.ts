@@ -92,8 +92,8 @@ import { openStore, readFloor, writeFloor, type StoredFloor } from "./piece-stor
 import { compileAhead, compileInSlices, type Dress } from "./warm.ts";
 import { rackDetailWanted } from "./rack-lod.ts";
 import { BASE_FOV, ease as easeFlight, lookFov, OrbitControls, type OrbitView, type Push } from "./controls.ts";
-import { ALL_THERE, makeFoldable, NO_UPSTAIRS, type FoldMasks } from "./fold.ts";
-import { layersIn, NeonGlassLayers, neonGlass, neonGlassMaterial } from "./neon-glass.ts";
+import { ALL_THERE, HANGS_ON, makeFoldable, NO_UPSTAIRS, type FoldMasks } from "./fold.ts";
+import { layersIn, NeonGlassLayers, neonGlass, neonGlassMaterial, plainGlass } from "./neon-glass.ts";
 import { FLOOR_DEPTH, NEAR_PLANE, nearPlane } from "./depth.ts";
 import { CameraProjections, PROJECTION_LAYER, type ProjectionSurface, type ProjectorPose } from "./projection.ts";
 import type { RoleColours } from "../colour-roles.ts";
@@ -156,7 +156,7 @@ import { buildLightSurface, lightSurfaceSteps, coneShares, relight, roomIndexAt,
 import { outlineOfHead, rectInside } from "../geometry/window-shape.ts";
 import { meanHeight } from "./shaped-window.ts";
 import { jointMaterial } from "./tile-joints.ts";
-import { buildOpeningParts, CLOSED, lightCover, type OpeningState } from "./openings.ts";
+import { buildOpeningParts, CLOSED, openingCover, type OpeningState } from "./openings.ts";
 import { circlePath, cleaningPath, crossesOutline, freeWay, roundTrip, stepRobot, type RobotInfo, type RobotMotion } from "./robot.ts";
 import { decorDelay, lowEndDevice, petDelay } from "./pace.ts";
 import type { RestKit } from "./rest-pace.ts";
@@ -1096,12 +1096,12 @@ export class FloorplanViewer {
   /** "Only the room": the room the blend is limited to ("floor/room"). */
   private zoomRoomKey: string | null = null;
   /** The zoom style's palette while it builds the house in other colours than this view's (mode 2), else null. */
-  private zoomPalette: { natural: boolean; cutTop: number | null; tints: boolean; own: boolean } | null = null;
+  private zoomPalette: { natural: boolean; cutTop: number | null; tints: boolean; own: boolean; items: boolean } | null = null;
   /** The style shown (#436): a classic look, a palette or natural materials, and its key, to skip repeats. */
   private style: StyleDef = styleById("neon")!;
   private styleKey = "neon";
   /** This view's palette (natural materials, dark cut tops): set before it models anything, as views share palette.ts. */
-  private palette = { natural: false, cutTop: null as number | null, tints: false, own: false };
+  private palette = { natural: false, cutTop: null as number | null, tints: false, own: false, items: false };
   /** The realistic look (#39): lit surfaces, the sun's light and shadows, a lawn; phones get no shadows. */
   private readonly realism = new Realism();
   private readonly tier = deviceTier(navigator.userAgent, Math.min(screen.width || 0, screen.height || 0), navigator.maxTouchPoints || 0);
@@ -2587,15 +2587,18 @@ export class FloorplanViewer {
     // items' own role colours as they are: in the Homely styles and Realistic (#602)
     const own = natural || style.base === "realistic";
     const ownChanged = own !== this.palette.own;
-    this.palette = { natural, cutTop, tints, own };
+    // Day shows the colours an item has of its own as they are too, and only those (#877)
+    const items = own || (style.base === "day" && !style.palette);
+    const itemsChanged = items !== this.palette.items;
+    this.palette = { natural, cutTop, tints, own, items };
     this.themeUniform.value = style.palette || natural ? STYLE_LOOK : themeIndex(style.base);
     applyStyleUniforms(style, this.themeUniform.style);
     // waste bins, pack items and items in colours of their own (#12) keep them in the light looks and on natural
     // materials: drawn anew in full colour (#609)
     const light = style.base !== "neon" || natural;
-    // only between neon and the light looks (day, blueprint, realistic all draw own colours in full), and only the
+    // only between neon, Day and High contrast (each draws own colours its own way, #877), and only the
     // floors with such items (#131); natural materials build every floor in their colours, Realistic its wood and fabric (#875)
-    const redraw = repaint || ownChanged || (light !== this.lightLook && !!this.building?.floors.some((f) => f.furniture.some(hasOwnColours)));
+    const redraw = repaint || ownChanged || ((light !== this.lightLook || itemsChanged) && !!this.building?.floors.some((f) => f.furniture.some(hasOwnColours)));
     this.lightLook = light;
     this.usePalette();
     if (redraw) this.rebuilds.request(true);
@@ -2656,7 +2659,7 @@ export class FloorplanViewer {
     // the house is built a second time only where the zoom style's palette differs from this view's (natural materials)
     const pal = near ? this.paletteOf(near) : null;
     const own = this.palette;
-    const twin = pal && (pal.natural !== own.natural || pal.cutTop !== own.cutTop || pal.tints !== own.tints || pal.own !== own.own) ? pal : null;
+    const twin = pal && (pal.natural !== own.natural || pal.cutTop !== own.cutTop || pal.tints !== own.tints || pal.own !== own.own || pal.items !== own.items) ? pal : null;
     const rebuild = JSON.stringify(twin) !== JSON.stringify(this.zoomPalette);
     this.zoomPalette = twin;
     const mode = !near ? 0 : twin ? 2 : 1;
@@ -2691,9 +2694,10 @@ export class FloorplanViewer {
   }
 
   /** The palette a style builds the house in (natural materials, dark cut tops, wall colours). */
-  private paletteOf(s: StyleDef): { natural: boolean; cutTop: number | null; tints: boolean; own: boolean } {
+  private paletteOf(s: StyleDef): { natural: boolean; cutTop: number | null; tints: boolean; own: boolean; items: boolean } {
     const natural = !!s.natural;
-    return { natural, cutTop: natural && s.cutDark ? 0x34373d : null, tints: (natural || s.base === "realistic") && hasWallColours(this.building), own: natural || s.base === "realistic" };
+    const own = natural || s.base === "realistic";
+    return { natural, cutTop: natural && s.cutDark ? 0x34373d : null, tints: (natural || s.base === "realistic") && hasWallColours(this.building), own, items: own || (s.base === "day" && !s.palette) };
   }
 
   /**
@@ -2724,7 +2728,7 @@ export class FloorplanViewer {
     if (!p) return;
     setNaturalPalette(p.natural, p.cutTop);
     setWallTints(p.tints, this.building?.settings.facade_color, this.building?.settings.frame_color, this.building?.settings.door_color);
-    setTrueColours(p.own);
+    setTrueColours(p.own, p.items);
     setLightLook(p.natural || this.zoomStyle?.base !== "neon");
   }
 
@@ -2845,7 +2849,7 @@ export class FloorplanViewer {
     // a home that got its first wall colour (or lost its last) builds them in without a style change
     this.palette.tints = this.wallTintsOn(this.palette.natural);
     setWallTints(this.palette.tints, this.building?.settings.facade_color, this.building?.settings.frame_color, this.building?.settings.door_color);
-    setTrueColours(this.palette.own);
+    setTrueColours(this.palette.own, this.palette.items);
     setLightLook(this.lightLook);
   }
 
@@ -3233,7 +3237,7 @@ export class FloorplanViewer {
         zoneLight.set(l.room, z);
       }
     }
-    const covers = [...fv.openings.values()].map((o) => lightCover(o).toFixed(1)).join(",");
+    const covers = fv.geo.openings.map((i) => openingCover(i.opening, fv.openings.get(i.opening.id)).toFixed(1)).join(",");
     const sig = ground && zoneLight.size ? `${night.toFixed(2)}|${[...zoneLight].map(([k, v]) => `${k}:${v.map((x) => x.toFixed(2)).join("/")}`).join(";")}|${covers}` : "";
     if (sig === fv.spillSig) return;
     fv.spillSig = sig;
@@ -3245,7 +3249,7 @@ export class FloorplanViewer {
         const light = ri < 0 ? undefined : zoneLight.get(zoneOf(fv.lightZones, ri));
         if (!light || light[3] < 0.02) continue;
         const st = fv.openings.get(info.opening.id);
-        const open = 1 - lightCover(st);
+        const open = 1 - openingCover(info.opening, st);
         const height = meanHeight(info);
         if (open < 0.05 || height < 0.1) continue;
         const peak = Math.max(light[0], light[1], light[2], 1e-6);
@@ -4031,6 +4035,7 @@ export class FloorplanViewer {
       drag: (x, y, free, shift) => this.editHook?.drag(x, y, !!(free || shift)) || this.dragFurniture(x, y, free),
       drop: () => this.editHook?.drop() || this.dropFurniture(),
       yield: () => !!this.editHook?.yield(),
+      aims: () => !!this.editHook,
       doubleTap: (x, y) => this.onDoubleTap(x, y),
     });
   }
@@ -4474,10 +4479,12 @@ export class FloorplanViewer {
     fv.glowMesh.visible = n > 0;
   }
 
-  /** A floor's glass as its look draws it: a film of its own in the neon look and the styles. */
+  /** A floor's glass as its look draws it: a film of its own in every look but Realistic. */
   private syncGlass(fv: FloorView): void {
     const look = this.themeUniform.value;
-    fv.glassLayers.sync(fv.group, layersIn(look) && fv.group.visible, look !== 0);
+    // one draw call a layer in Day and High contrast; Neon and the styles draw their backs first, as they always did
+    fv.materials.itemGlass.forceSinglePass = plainGlass(look);
+    fv.glassLayers.sync(fv.group, layersIn(look) && fv.group.visible, look !== 0, plainGlass(look));
   }
 
   private makeMaterials(mask: FoldMasks): FloorMaterials {
@@ -4486,7 +4493,7 @@ export class FloorplanViewer {
       pattern: patternMaterial(this.patternTexture, this.themeUniform),
       // the walls sit a hair behind their glowing edges in depth: lines lying on a wall's top or face no longer
       // flicker in and out at corners and joints as the view turns (#417)
-      // items stand in the walls' mesh: their glass is drawn see-through by the glass layers in the neon look (#612)
+      // items stand in the walls' mesh: their glass is drawn see-through by the glass layers (#612)
       wall: neonGlass(Object.assign(themed(makeFoldable(new MeshBasicMaterial({ vertexColors: true, ...FLOOR_DEPTH.floor }), mask, "solid"), this.themeUniform, false, 1), { defines: { FP3D_WALL: "" } })),
       glassWall: makeFoldable(new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), mask, "glass"),
       // result = floor colour * vertex colour (white leaves the floor untouched)
@@ -5680,7 +5687,7 @@ export class FloorplanViewer {
     const cloud = this.weather?.cloud ?? 0;
     // rooms joined without a wall share the sunlight too: the zones belong to the patch's signature
     const zones = lightZonesOf(fv.floor, fv.geo.openRooms);
-    const sig = sun ? `${sun.elevation.toFixed(1)},${sun.azimuth.toFixed(1)},${north},${cloud.toFixed(2)},${[...fv.openings.values()].map((o) => lightCover(o).toFixed(2)).join(",")},${zones.join(".")},${this.roofWindowsKey},${JSON.stringify(this.building?.settings.roof?.windows ?? [])}` : "";
+    const sig = sun ? `${sun.elevation.toFixed(1)},${sun.azimuth.toFixed(1)},${north},${cloud.toFixed(2)},${fv.geo.openings.map((i) => openingCover(i.opening, fv.openings.get(i.opening.id)).toFixed(2)).join(",")},${zones.join(".")},${this.roofWindowsKey},${JSON.stringify(this.building?.settings.roof?.windows ?? [])}` : "";
     if (sig === fv.sunSig) return;
     fv.sunSig = sig;
     const buf = new GeoBuffer();
@@ -5697,7 +5704,7 @@ export class FloorplanViewer {
         const facing = out[0] * toSun[0] + out[1] * toSun[1];
         if (facing < 0.05) continue;
         const st = fv.openings.get(info.opening.id);
-        const top = info.top - lightCover(st) * (info.top - info.sill);
+        const top = info.top - openingCover(info.opening, st) * (info.top - info.sill);
         if (top - info.sill < 0.05) continue;
         const at = (s: number, y: number) => {
           const d = Math.min(7, y * reach);
@@ -8136,7 +8143,8 @@ export class FloorplanViewer {
       if (open?.floorId === fv.floor.id && this.focus3d.on) open.ground.walls.forEach((w, i) => {
         if (!(open.front & (1 << i))) glass &= ~(1 << fv.geo.wallBuckets[w.index]!);
       });
-      fv.mask.standing.value = cut ? 0 : fv.floor.id === this.floorId ? 0xffff | NO_UPSTAIRS : 0xffff;
+      const hangs = cut && this.furnish ? fv.geo.buckets.reduce((m, normal, b) => (normal && facing(normal) ? m : m | (1 << (HANGS_ON + b))), 0) : 0;
+      fv.mask.standing.value = cut ? hangs : fv.floor.id === this.floorId ? 0xffff | NO_UPSTAIRS : 0xffff;
       fv.mask.glass.value = glass | (this.furnish ? ALL_THERE : 0);
     }
   }

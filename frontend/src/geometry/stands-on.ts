@@ -2,7 +2,7 @@
 // and for everything that moves an item (carryRiders): what stands on it goes with it.
 
 import { builtinBase, furnitureFootprint, pointInPolygon, STAIR_TYPES, type Floor, type Furniture, type Vec2 } from "../model.ts";
-import { mountBase, packItem, packsVersion } from "../packs.ts";
+import { mountBase, packInfo, packItem, packsVersion } from "../packs.ts";
 
 /** Lower than this lies on the floor (a rug): nothing stands on it. */
 export const FLAT = 0.05;
@@ -29,6 +29,12 @@ export function standsOn<P extends Piece>(pieces: readonly P[], at: Vec2, y: num
     if (q.m !== self && y > q.y + 0.01 && y <= q.top + 0.1 && q.m.h > FLAT && (!best || Math.abs(q.top - y) < Math.abs(best.top - y)) && pointInPolygon(at, q.foot)) best = q;
   return best;
 }
+
+/** Its place is on a wall: a picture, a wall cupboard, a radiator, a wall lamp. */
+export const hangsOnWall = (f: Pick<Furniture, "type" | "h" | "variant">): boolean => {
+  const item = packInfo(f.type);
+  return item ? item.mount === "wall" : f.type === "lamp_wall" || f.type === "wall_switch" || f.type === "wall_socket" || builtinBase({ ...f, h: 0.5 }) > 0;
+};
 
 /** It hangs on a wall or at the ceiling, whatever is under it. */
 const hangs = (f: Furniture) => {
@@ -75,6 +81,17 @@ export function takeAway(floor: Floor, ids: Iterable<string>): number {
   return n - floor.furniture.length - floor.placements.length;
 }
 
+/**
+ * A flat cloth that lies over most of another thing belongs to it (#917): the thing under it, when `id` is such a cloth.
+ * One that is small on it (a book, a mat under a vase) is a thing of its own.
+ */
+export function underCloth(floor: Floor, id: string): string | null {
+  const f = floor.furniture.find((m) => m.id === id);
+  const on = f && f.h <= FLAT ? supports(floor).get(id) : undefined;
+  const base = on === undefined ? undefined : floor.furniture.find((m) => m.id === on);
+  return f && base && f.w * f.d > 0.4 * base.w * base.d ? base.id : null;
+}
+
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 const RAD = Math.PI / 180;
 
@@ -85,6 +102,7 @@ const RAD = Math.PI / 180;
 export function carryRiders(from: Floor, to: Floor): void {
   if (from.furniture === to.furniture) return;
   const was = new Map(from.furniture.map((f) => [f.id, f]));
+  liftRiders(from, to, was);
   const posed = (a: { x: number; z: number; rotation?: number | null }, b: typeof a) => a.x !== b.x || a.z !== b.z || (a.rotation ?? 0) !== (b.rotation ?? 0);
   const gone = to.furniture.filter((f) => {
     const a = was.get(f.id);
@@ -110,4 +128,36 @@ export function carryRiders(from: Floor, to: Floor): void {
       if (turn) b.rotation = ((((r.rotation ?? 0) + turn) % 360) + 360) % 360;
     }
   }
+}
+
+/** What stood on an item that is higher or lower now, or another one (a swap), stands on its new top (#917). */
+function liftRiders(from: Floor, to: Floor, was: ReadonlyMap<string, Furniture>): void {
+  for (const f of to.furniture) {
+    const a = was.get(f.id);
+    if (!a || a === f || (a.h === f.h && a.type === f.type && (a.mount_y ?? null) === (f.mount_y ?? null))) continue;
+    const [top, now] = [mountBase(from, a) + a.h, mountBase(to, f) + f.h];
+    const swapped = a.type !== f.type;
+    for (const id of ridersOf(from, [f.id])) {
+      const thing = to.furniture.find((m) => m.id === id);
+      const old = was.get(id);
+      const pin = to.placements.find((p) => p.entity_id === id);
+      const y = thing ? old?.mount_y : from.placements.find((p) => p.entity_id === id)?.y;
+      // (what has no height of its own finds its surface itself; the change may have set it already)
+      if (y == null || (thing ? thing.mount_y : pin?.y) !== y) continue;
+      const next = y >= top - 0.1 ? y + now - top : swapped ? now : Math.min(y, now);
+      if (thing) thing.mount_y = mm(Math.max(0, next));
+      else if (pin) pin.y = mm(Math.max(0, next));
+      if (swapped && thing && thing.x === old!.x && thing.z === old!.z) Object.assign(thing, onto(f, thing));
+    }
+  }
+}
+
+/** The place of a thing on a smaller top: moved in from its edge. */
+function onto(f: Furniture, m: Furniture): { x: number; z: number } {
+  const [c, s] = [Math.cos(f.rotation * RAD), Math.sin(f.rotation * RAD)];
+  const [dx, dz] = [m.x - f.x, m.z - f.z];
+  const r = Math.min(m.w, m.d) / 2;
+  const hold = (v: number, half: number) => Math.max(-Math.max(0, half - r), Math.min(Math.max(0, half - r), v));
+  const [u, v] = [hold(dx * c + dz * s, f.w / 2), hold(-dx * s + dz * c, f.d / 2)];
+  return { x: mm(f.x + u * c - v * s), z: mm(f.z + u * s + v * c) };
 }

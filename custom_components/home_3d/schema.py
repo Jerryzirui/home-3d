@@ -307,7 +307,17 @@ OPENING_SCHEMA = vol.Schema(
         ),
         vol.Optional("panel_height"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=3))),
         # solid doors: so many small panes side by side at the top of each leaf (None = none, #927)
+        # windows: so many fixed panes over the sashes, and how high they are (None = by the window's height, #920)
         vol.Optional("top_panes"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=1, max=6))),
+        vol.Optional("top_height"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0.1, max=3))),
+        # garage doors: "wood" is made of boards, leaf_color its stain. windows without a blind entity: a "venetian"
+        # blind or "curtains" as decoration, how far closed (percent, None = open) and their colour (#920). Open
+        # strings on purpose, like blind_side: a word the frontend does not know draws nothing of its own, so no
+        # PLAN_VERSION bump
+        vol.Optional("leaf_finish"): vol.Any(None, vol.All(str, vol.Length(max=16))),
+        vol.Optional("dressing"): vol.Any(None, vol.All(str, vol.Length(max=16))),
+        vol.Optional("dressing_closed"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=100))),
+        vol.Optional("dressing_color"): vol.Any(None, _HEX_COLOR),
         # front doors with sidelights: one on the hinge side, and the widths (None = automatic)
         vol.Optional("sidelight_hinge", default=False): bool,
         vol.Optional("sidelight_width", default=None): vol.Any(

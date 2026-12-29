@@ -20,6 +20,8 @@ export interface PanelAction {
   run: () => void;
   /** Its keys, shown at the end of the row ("Ctrl+D"). */
   keys?: string[];
+  /** Said beside the icon while it is on. */
+  word?: string;
   danger?: boolean;
   disabled?: boolean;
 }
@@ -30,6 +32,8 @@ export interface PanelLock {
   pressed: boolean;
   toggle: () => void;
   keys?: string[];
+  /** Said beside the icon while it is on. */
+  word?: string;
 }
 
 /** What a header shows. */
@@ -125,8 +129,8 @@ export class PanelHeadPart {
   /** The lock (#409, CONS-3): the same icon button everywhere, its name constant, its state as aria-pressed. */
   lockButton(this: Fp3dEditor, lock: PanelLock) {
     if (!this.isEditor) return nothing;
-    return html`<button type="button" class="fp3d-btn fp3d-fix fp3d-icon-btn" aria-pressed=${lock.pressed ? "true" : "false"} aria-label=${lock.name} title=${lock.keys ? withKeys(lock.name, lock.keys) : lock.name} @click=${lock.toggle}>
-      ${panelIcon(lock.pressed ? "lock" : "unlock")}
+    return html`<button type="button" class="fp3d-btn fp3d-fix ${lock.word ? "" : "fp3d-icon-btn"}" aria-pressed=${lock.pressed ? "true" : "false"} aria-label=${lock.name} title=${lock.keys ? withKeys(lock.name, lock.keys) : lock.name} @click=${lock.toggle}>
+      ${panelIcon(lock.pressed ? "lock" : "unlock")}${lock.word ? html` ${lock.word}` : nothing}
     </button>`;
   }
 
@@ -141,7 +145,9 @@ export class PanelHeadPart {
 
   /** The floor plan's lock, for the parts of the plan (rooms, walls, openings, outdoor areas, floors). */
   planLock(this: Fp3dEditor): PanelLock {
-    return { name: this.t("plan_lock"), pressed: !!this._doc.settings.lock_plan, toggle: () => this.toggleLockPlan() };
+    const pressed = !!this._doc.settings.lock_plan;
+    // a locked house says what to press, where there is room for a word (#917)
+    return { name: this.t("plan_lock"), pressed, word: pressed && !this._phone ? this.t("cable_unlock") : undefined, toggle: () => this.toggleLockPlan() };
   }
 
   /** A roof section's, roof window's or solar field's own lock; the plan lock wins while it is on. */

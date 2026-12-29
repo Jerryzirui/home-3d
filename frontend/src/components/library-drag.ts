@@ -11,12 +11,16 @@ export interface CardMove {
   x: number;
   y: number;
   touch: boolean;
+  /** Set by the one that takes it: so far over the finger it goes there (px), if not FINGER_PX. */
+  lift?: number;
   /** Shift or Alt is held: no snapping. */
   free: boolean;
 }
 
 /** A finger covers what is under it: the thing goes this far above it (px). */
 export const FINGER_PX = 56;
+/** In the 3D house less: the thing is seen from the side, and high over the finger it looked like a thing in the air (#917). */
+export const HOUSE_FINGER_PX = 20;
 
 const MOUSE_PX = 6;
 const TOUCH_PX = 10;
@@ -122,10 +126,11 @@ export class CardDrag {
   private send(step: CardMove["step"], e: { clientX: number; clientY: number; shiftKey?: boolean; altKey?: boolean }): boolean {
     const h = this.held!;
     const detail: CardMove = { type: h.type, mirror: h.mirror, step, x: e.clientX, y: e.clientY, touch: h.touch, free: !!(e.shiftKey || e.altKey) };
+    const lift = h.last?.lift ?? FINGER_PX;
     h.last = detail;
     // over the library itself, which may lie on the plan, there is no place for it
     const r = this.host.getBoundingClientRect?.();
-    const y = e.clientY - (h.touch ? FINGER_PX : 0);
+    const y = e.clientY - (h.touch ? lift : 0);
     if (r && e.clientX >= r.left && e.clientX <= r.right && y >= r.top && y <= r.bottom) detail.x = detail.y = -1e4;
     return !this.host.dispatchEvent(new CustomEvent("library-drag", { detail, bubbles: true, composed: true, cancelable: true }));
   }

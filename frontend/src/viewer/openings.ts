@@ -6,10 +6,12 @@
 import { HOUSE_NATURAL, HOUSE_NEON } from "../look-surface.ts";
 import { Color, Float32BufferAttribute, type BufferGeometry } from "three";
 import { sidelightLayout, isFrontDoor, openingStyle, panesOf, topPanesOf } from "../model.ts";
+import { dressingOf, GARAGE_WOOD, transomOf } from "../geometry/opening-extras.ts";
 import type { Opening } from "../model.ts";
 import type { OpeningInfo } from "./build.ts";
 import { ALWAYS, GeoBuffer, shade } from "./geo.ts";
 import { doorColor, frameColor, hexColor, palette, SIGN_MARK, WALL_TINT, wallTinting } from "./palette.ts";
+import { windowDressing } from "./window-dressing.ts";
 import { keepOwn, ownPaint, shapedBlind, shapedGlassWall, shapedWindow, type WindowPen } from "./shaped-window.ts";
 import { LOCK_COLOURS, type LockLook } from "../live-fx.ts";
 
@@ -101,6 +103,8 @@ interface LeafPaint {
   out: FacePaint;
   /** The faces have colours of their own: the leaf is drawn as two halves. */
   two: boolean;
+  /** Made of boards (#920). */
+  wood?: boolean;
 }
 interface FacePaint {
   side: Color;
@@ -116,11 +120,29 @@ const facePaint = (h: number): FacePaint => ({ side: ownPaint(new Color(h)), top
 function leafPaint(o: Opening, exterior: boolean, plain: FacePaint): LeafPaint | null {
   const own = hexColor(o.leaf_color);
   const other = hexColor(o.leaf_color_out);
-  const hex = own ?? (o.type === "door" && !exterior ? doorColor() : null);
+  const wood = o.type === "garage" && o.leaf_finish === "wood";
+  const hex = own ?? (o.type === "door" && !exterior ? doorColor() : wood ? hexColor(GARAGE_WOOD) : null);
   if (hex === null && other === null) return null;
   const two = other !== null;
   const room = hex === null ? plain : facePaint(hex);
-  return { room, out: other === null ? room : facePaint(other), two };
+  return { room, out: other === null ? room : facePaint(other), two, ...(wood ? { wood } : {}) };
+}
+
+/** The width of a wooden garage door's boards. */
+const BOARD = 0.16;
+
+/** A leaf's colours a little darker or lighter: one board beside the next. */
+function toned(p: LeafPaint, k: number): LeafPaint {
+  const face = (f: FacePaint): FacePaint => ({ side: ownPaint(f.side.clone().multiplyScalar(k)), top: ownPaint(f.top.clone().multiplyScalar(k)) });
+  return { ...p, room: face(p.room), out: face(p.out) };
+}
+
+/** A piece of a wooden leaf: upright boards of slightly different tones with a dark groove between them. */
+function boards(buf: GeoBuffer, tf: Tf, x0: number, x1: number, n: number, y0: number, y1: number, p: LeafPaint, cut: number, bucket: number): void {
+  const count = Math.max(1, Math.round((x1 - x0) / BOARD));
+  const w = (x1 - x0) / count;
+  leafBoard(buf, tf, x0, x1, n - 0.008, n + 0.008, y0, y1, toned(p, 0.5), false, cut, bucket);
+  for (let i = 0; i < count; i++) leafBoard(buf, tf, x0 + i * w + 0.004, x0 + (i + 1) * w - 0.004, n - 0.015, n + 0.015, y0, y1, toned(p, [1, 0.88, 0.95, 0.83, 0.92][(i * 3) % 5]), false, cut, bucket);
 }
 
 /** A board of a leaf; its side towards the room is at `n1`, or at `n0` when `flip`. */
@@ -138,11 +160,12 @@ const SECTION_JOINT = 0.014;
 
 /** A garage door in a colour of its own: boards from `y1` down with a set-back joint between them (the texture takes no own colour). */
 function sections(buf: GeoBuffer, tf: Tf, x0: number, x1: number, n: number, y0: number, y1: number, p: LeafPaint, cut: number, bucket: number): void {
-  const joint: LeafPaint = { ...p, room: { side: p.room.top, top: p.room.top }, out: { side: p.out.top, top: p.out.top } };
+  const joint: LeafPaint = p.wood ? toned(p, 0.5) : { ...p, room: { side: p.room.top, top: p.room.top }, out: { side: p.out.top, top: p.out.top } };
   for (let top = y1; top > y0 + 1e-6; top -= SECTION) {
     const low = Math.max(y0, top - SECTION);
     const seam = low > y0 + 1e-6 ? SECTION_JOINT : 0;
-    leafBoard(buf, tf, x0, x1, n - 0.015, n + 0.015, low + seam, top, p, false, cut, bucket);
+    if (p.wood) boards(buf, tf, x0, x1, n, low + seam, top, p, cut, bucket);
+    else leafBoard(buf, tf, x0, x1, n - 0.015, n + 0.015, low + seam, top, p, false, cut, bucket);
     if (seam) leafBoard(buf, tf, x0, x1, n - 0.007, n + 0.007, low, low + seam, joint, false, cut, bucket);
   }
 }
@@ -250,7 +273,7 @@ function rollerDoor(info: OpeningInfo, tf: Tf, st: OpeningState, cut: number, bu
     const c = tf(W - 0.05, nHigh + (nLow - nHigh) * (1 - f), top);
     const d = tf(0.05, nHigh + (nLow - nHigh) * (1 - f), top);
     if (leaf) {
-      leafBoard(frames, tf, 0.05, W - 0.05, Math.min(nHigh, nLow), Math.max(nHigh, nLow), y, top, leaf, false, cut, bucket);
+      leafBoard(frames, tf, 0.05, W - 0.05, Math.min(nHigh, nLow), Math.max(nHigh, nLow), y, top, leaf.wood ? toned(leaf, [1, 0.88, 0.95][Math.round((y - barTop) / ROLLER_PITCH) % 3]) : leaf, false, cut, bucket);
       continue;
     }
     const fold = top <= cut + 1e-6 ? ALWAYS : y >= cut - 1e-6 ? bucket : ALWAYS;
@@ -280,6 +303,11 @@ const SLATS_SHUT = 0.04;
 export function lightCover(st: Pick<OpeningState, "cover" | "slats"> | null | undefined): number {
   const cover = Math.min(1, Math.max(0, st?.cover ?? 0));
   return typeof st?.slats === "number" ? cover * (1 - Math.min(1, Math.max(0, st.slats))) : cover;
+}
+
+/** The same for an opening: without a cover, what hangs there as decoration counts (#920). */
+export function openingCover(o: Opening, st: Pick<OpeningState, "cover" | "slats"> | null | undefined): number {
+  return (st?.cover ?? null) === null ? (dressingOf(o)?.closed ?? 0) : lightCover(st);
 }
 
 /**
@@ -633,7 +661,9 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
       const leafTf: Tf = (x, n, u) => tf(x, plane + u * Math.sin(a) + n * Math.cos(a), py + u * Math.cos(a) - n * Math.sin(a));
       // the wall's cut height in leaf coordinates: the part above it folds away with the wall
       const cutU = Math.cos(a) > 0.01 ? (cut - py) / Math.cos(a) : py > cut ? -Infinity : Infinity;
-      if (garage) sections(frames, leafTf, 0.02, W - 0.02, 0, -k, H - k, garage, cutU, bucket);
+      // of wood it is one leaf of boards from top to bottom
+      if (garage?.wood) boards(frames, leafTf, 0.02, W - 0.02, 0, -k, H - k, garage, cutU, bucket);
+      else if (garage) sections(frames, leafTf, 0.02, W - 0.02, 0, -k, H - k, garage, cutU, bucket);
       else panel(blinds, leafTf, 0.02, W - 0.02, 0, -k, H - k, new Color(0xd4e0ff), cutU, bucket, 0.5);
     } else if (info.opening.type === "garage" && openingStyle(info.opening, info.exterior) === "roller") {
       rollerDoor(info, tf, st, cut, bucket, frames, blinds, paint, garage);
@@ -711,7 +741,14 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
       // double window (or French door) has two sashes meeting in the middle, each tilting on its own
       const sw = 0.055;
       const sy0 = S + (S > 0.05 ? fw : 0.03);
-      const sy1 = T - fw;
+      // fixed panes over the sashes, above a bar of the frame (#920)
+      const transom = transomOf(info.opening);
+      const sy1 = transom ? T - fw - transom.height - fw : T - fw;
+      if (transom) {
+        splitBox(frames, tf, fw, W - fw, mid - fd, mid + fd, sy1, sy1 + fw, frameC, headC, cut, bucket);
+        panel(glass, tf, fw, W - fw, mid, sy1 + fw, T - fw, OP.GLASS, cut, bucket);
+        paneBars(transom.panes, fw, W - fw, (x) => splitBox(frames, tf, x - 0.02, x + 0.02, mid - fd, mid + fd, sy1 + fw, T - fw, frameC, headC, cut, bucket));
+      }
       const n0 = mid + fd;
       const n1 = mid + fd + 0.06;
       const two = info.opening.leaves === 2;
@@ -804,6 +841,9 @@ export function buildOpeningParts(infos: readonly OpeningInfo[], states: Readonl
         else panel(blinds, tf, 0, W, out - 0.07, bottom, T, new Color(0xffffff), cut, bucket, 0.045);
       }
     }
+    // without a blind that works: what hangs there as decoration (#920)
+    const dressing = st.cover === null ? dressingOf(info.opening) : null;
+    if (dressing) windowDressing(frames, tf, (x0, x1, n0, n1, y0, y1, side, top) => splitBox(frames, tf, x0, x1, n0, n1, y0, y1, side, top, cut, bucket), info, dressing, hexColor(dressing.color)!, cut, bucket);
     frameTris.push({ id: info.opening.id, start: fStart, end: frames.count });
     glassTris.push({ id: info.opening.id, start: gStart, end: glass.count });
     blindTris.push({ id: info.opening.id, start: bStart, end: blinds.count });

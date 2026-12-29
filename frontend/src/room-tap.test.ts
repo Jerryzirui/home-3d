@@ -81,6 +81,10 @@ test("the click after a finger's tap does not press what the tap has just opened
   assert.equal(win.click, undefined, "a mouse's click belongs to what it pressed");
   stage.pointerup({ pointerType: "touch", target: { closest: () => null } });
   assert.equal(win.click, undefined, "a button over the picture");
+  // a drag and a pinch send no click: the next press is a new one, also when the timer is late (#933)
+  stage.pointerup({ pointerType: "touch", target: canvas });
+  win.pointerdown?.({});
+  assert.equal(click("the floors"), false, "the first tap after a drag works");
 });
 
 test("the second tap on the same spot, soon or before the camera has arrived, is meant for the room of the first", () => {

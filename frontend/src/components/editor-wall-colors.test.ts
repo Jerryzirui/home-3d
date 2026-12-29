@@ -157,6 +157,41 @@ test("a glass door's panes and solid part and a frame's colour are fields of the
   assert.ok(flat(ed.renderPaneFields({ ...now(), type: "window", style: "bars", sill: 0.9 })).includes("Panes across"));
 });
 
+test("a window without a blind takes curtains, fixed panes on top and a garage door boards; each is undone (#920)", async () => {
+  const ed = await makeEditor([square("r", 0, 0, 4, 3)]);
+  const win = { id: "w", room_id: "r", edge: 0, offset: 2, width: 1.2, type: "window", style: null, sill: 0.9, height: 1.3, hinge: "left", leaves: 1, swing: "in", cover: null, contact: null, contact2: null, tilt: null } as unknown as Opening;
+  ed.change((_: unknown, f: { openings: Opening[] }) => void f.openings.push(win));
+  ed._openingId = "w";
+  const now = () => ed._doc.floors[0].openings[0];
+  const form = () => flat(ed.renderOpeningForm(now()));
+  assert.ok(form().includes(ed.t("window_dressing")) && !form().includes(ed.t("dressing_half")));
+  assert.ok(!form().includes(ed.t("top_panes_height")));
+  const picks: Record<string, (v: string) => void> = {};
+  const seg = ed.segField.bind(ed);
+  ed.segField = (label: string, v: string, options: unknown, pick: (v: string) => void) => ((picks[label] = pick), seg(label, v, options, pick));
+  form();
+  picks[ed.t("window_dressing")]("curtains");
+  assert.equal(now().dressing, "curtains");
+  assert.ok(form().includes(ed.t("dressing_half")));
+  picks[ed.t("position")]("50");
+  assert.equal(now().dressing_closed, 50);
+  ed.undo();
+  assert.equal(now().dressing_closed ?? null, null);
+  ed.updateOpening({ top_panes: 2 });
+  assert.ok(form().includes(ed.t("top_panes_height")));
+  ed.updateOpening({ cover: "cover.any" });
+  assert.ok(!form().includes(ed.t("window_dressing")), "a real blind hides the choice");
+  ed.updateOpening({ cover: "none" });
+  assert.ok(form().includes(ed.t("window_dressing")));
+  ed.setOpeningPreset(now(), "garage");
+  assert.equal(now().top_panes ?? null, null, "a window's panes stay behind");
+  form();
+  picks[ed.t("finish")]("wood");
+  assert.equal(now().leaf_finish, "wood");
+  ed.undo();
+  assert.equal(now().leaf_finish ?? null, null);
+});
+
 test("a door has a colour and one for its other side, a window has neither; the fields show what is drawn (#923)", async () => {
   const { houseInLook } = await import("../look-surface.ts");
   const { styleById } = await import("../looks.ts");

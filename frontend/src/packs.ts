@@ -815,9 +815,17 @@ export function neighbourPieces(floor: Floor, f: Furniture): Furniture[] {
   });
 }
 
+/** A tree, a shed, a parasol outside every room: the cut view cuts no garden (#917). What belongs to the house's own wall is not meant. */
+export function inGarden(floor: Floor, f: Pick<Furniture, "type" | "x" | "z">): boolean {
+  const item = packInfo(f.type);
+  if (f.type === "awning" || item?.mount === "wall" || item?.group === "architecture" || (!item && builtinBase({ ...f, h: 0.5 }) > 0)) return false;
+  const rooms = floor.rooms.filter((r) => r.points.length >= 3);
+  return rooms.length > 0 && !rooms.some((r) => pointInPolygon([f.x, f.z], r.points));
+}
+
 /** A piece reaching above its floor's cut height (what the cut view folds away with the walls): it can be set to stay whole. */
 export function tallerThanCut(floor: Floor, f: Furniture): boolean {
-  return !isLamp(f.type) && !packItem(f.type)?.vehicle && mountBase(floor, f) + f.h > Math.min(floor.cut_height, floor.height) + 0.05;
+  return !isLamp(f.type) && !inGarden(floor, f) && !packItem(f.type)?.vehicle && mountBase(floor, f) + f.h > Math.min(floor.cut_height, floor.height) + 0.05;
 }
 
 function mountBaseNow(floor: Floor, f: MountItem): number {

@@ -2,6 +2,7 @@
 
 import type { Mesh, Raycaster } from "three";
 import type { Floor, Vec2 } from "../../model.ts";
+import { foldShown } from "../../viewer/fold.ts";
 import type { FloorDrawn, HouseViewer, Tris } from "./viewer.ts";
 import type { Hit, WallHit } from "./types.ts";
 
@@ -52,12 +53,12 @@ export function wallFace(floor: Pick<Floor, "rooms">, at: Vec2, out: Vec2): Pick
 const roomBefore = (floor: Pick<Floor, "rooms">, at: Vec2, n: Vec2) => floor.rooms.find((r) => r.points.length >= 3 && inside([at[0] + n[0] * 0.3, at[1] + n[1] * 0.3], r.points))?.id;
 
 /** The first triangle a ray meets that is really there: the part of a wall above the cut is folded away in the shader only. */
-function standing(v: HouseViewer, fv: FloorDrawn, ray: Raycaster, meshes: Mesh[], glassToo: boolean) {
+function standing(v: HouseViewer, fv: FloorDrawn, ray: Raycaster, meshes: Mesh[], glassToo: boolean, past?: (tri: number) => boolean) {
   for (const hit of ray.intersectObjects(meshes.filter((m) => m.visible), false)) {
-    if (hit.faceIndex == null || !hit.face) continue;
+    if (hit.faceIndex == null || !hit.face || past?.(hit.faceIndex)) continue;
     const fold = (hit.object as Mesh).geometry.getAttribute("fold")?.getX(hit.face.a) ?? 32;
     // (the upper part of a wall, of an item, and of what hangs on a wall: geo.ts)
-    if (v.wallMode === "cut" && [0, 4, 7].includes(Math.floor(fold / 16))) continue;
+    if (v.wallMode === "cut" && [0, 4, 7].includes(Math.floor(fold / 16)) && !foldShown(fold, fv.mask.standing.value, fv.mask.glass.value)) continue;
     if (!glassToo && Math.floor(fold / 16) < 2 && (fv.mask.glass.value & (1 << fold % 16)) !== 0) continue;
     return hit;
   }
@@ -131,6 +132,45 @@ export function fingerHit(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number
   return id && id !== chosen ? { kind: "opening", id, y: 0 } : mid;
 }
 
+/** An item's box in the picture (px). */
+export interface Seen {
+  id: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+/** An item narrower than this in the picture is a small mark (px), and so far beside it still means it: a mouse, a finger. */
+const SMALL_PX = 48;
+export const CATCH = { mouse: 7, touch: 16 };
+
+/** Whether all of it is a small mark there. */
+export const isSmallMark = (b: Seen) => Math.min(b.x1 - b.x0, b.y1 - b.y0) < SMALL_PX;
+
+/**
+ * A thin part of a larger thing (the pole of a lamp, the leg of a table) within `pad` px: what `at` finds beside the
+ * pointer and no longer some way further on. Beside a sofa it is the floor one means. Pure.
+ */
+export function thinBeside(at: (dx: number, dy: number) => string | null | undefined, pad: number): string | null {
+  for (const r of [pad / 2, pad])
+    for (let i = 0; i < 8; i++) {
+      const [c, s] = [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)];
+      const id = at(c * r, s * r);
+      if (id && at(c * (r + THIN_PX), s * (r + THIN_PX)) !== id) return id;
+    }
+  return null;
+}
+const THIN_PX = 14;
+
+/** The items whose box a pointer just missed or is in, the nearest first (#920). Pure. */
+export function missed(seen: readonly Seen[], x: number, y: number, pad: number): string[] {
+  return seen
+    .map((b) => ({ id: b.id, d: Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1)), m: Math.hypot((b.x0 + b.x1) / 2 - x, (b.y0 + b.y1) / 2 - y) }))
+    .filter((b) => b.d <= pad)
+    .sort((a, b) => a.d - b.d || a.m - b.m)
+    .map((b) => b.id);
+}
+
 /**
  * What a finger's tap on a device's badge takes. On a phone the badge of a doorbell covers the door it hangs beside (#929):
  * the door wins there, and a second tap on the same place takes the device. Pure.
@@ -139,9 +179,11 @@ export function badgeOver(device: string, under: Pick<Hit, "kind" | "id"> | null
   return under?.kind === "opening" && under.id !== chosen ? { kind: "opening", id: under.id, y: 0 } : { kind: "device", id: device, y: 0 };
 }
 
-export function wallAt(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number): WallHit | null {
-  const hit = standing(v, fv, v.rayAt(x, y), [fv.wallMesh], false);
-  if (!hit || hit.faceIndex! >= (fv.geo.wallTris ?? 0)) return null;
+/** The face of a wall under a point. `through`: the items one reaches the wall behind (all, or a shower's glass); without it none. */
+export function wallAt(v: HouseViewer, fv: FloorDrawn, plan: Floor, x: number, y: number, through?: (id: string) => boolean): WallHit | null {
+  const walls = fv.geo.wallTris ?? 0;
+  const hit = standing(v, fv, v.rayAt(x, y), [fv.wallMesh], false, through && ((tri) => tri >= walls && !!through(holds(fv.geo.furnitureTris, tri) ?? "")));
+  if (!hit || hit.faceIndex! >= walls) return null;
   const at: Vec2 = [hit.point.x, hit.point.z];
   const face = wallFace(plan, at, [hit.face!.normal.x, hit.face!.normal.z]);
   return face && { ...face, at, y: hit.point.y - fv.group.position.y };

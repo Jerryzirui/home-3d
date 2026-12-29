@@ -13,10 +13,11 @@ import { setPacks, type FurniturePack, type PackItem } from "../packs.ts";
 import { materialId } from "../role-materials.ts";
 import { makeFoldable } from "./fold.ts";
 import { pushFurniture } from "./furniture.ts";
-import { GeoBuffer, LineBuffer } from "./geo.ts";
-import { GLASS_MATERIAL_ID, LIT_GLASS, MATERIAL_ATTRIBUTE, NEON_GLASS_ALPHA, NEON_GLASS_ORDER, NeonGlassLayers, glassGeometry, isPane, layersIn, neonGlass, neonGlassMaterial } from "./neon-glass.ts";
+import { GeoBuffer, LineBuffer, SCREEN_GLASS } from "./geo.ts";
+import { GLASS_MATERIAL_ID, LIT_GLASS, MATERIAL_ATTRIBUTE, NEON_GLASS_ALPHA, NEON_GLASS_ORDER, NeonGlassLayers, CONTRAST_GLASS, DAY_GLASS, plainGlass, glassGeometry, isPane, layersIn, neonGlass, neonGlassMaterial } from "./neon-glass.ts";
 import { Realism } from "./realism.ts";
-import { themed } from "./theme.ts";
+import { relLuminance } from "./lamp-colors.ts";
+import { BLUEPRINT_FILL, themed } from "./theme.ts";
 
 const PACKS = PACKS_DIR;
 
@@ -92,7 +93,7 @@ test("the issue's glass items carry glass vertices: chandelier, propagator, disp
 
 const masks = () => ({ standing: { value: 0xffff }, glass: { value: 0 } });
 
-test("an item mesh's material leaves its unlit glass out in the neon look and the styles only, and stays opaque (#612, #869)", () => {
+test("an item mesh's material leaves its unlit glass out in every look but Realistic, and stays opaque (#612, #869, #874)", () => {
   const uniform = { value: 0 };
   const plain = themed(makeFoldable(new MeshBasicMaterial({ vertexColors: true }), masks(), "solid"), uniform, false, 1);
   const key = plain.customProgramCacheKey();
@@ -105,8 +106,8 @@ test("an item mesh's material leaves its unlit glass out in the neon look and th
   assert.deepEqual((wall as unknown as { defaultAttributeValues: Record<string, number[]> }).defaultAttributeValues.fp3dMat, [0]);
   const s = compiled(wall, "basic");
   assert.match(s.vertexShader, /#ifndef FP3D_MAT_ATTR\s+#define FP3D_MAT_ATTR\s+attribute float fp3dMat;\s+#endif/);
-  assert.match(s.vertexShader, /if \(\(uTheme == 0 \|\| uTheme == 4\) && abs\(fp3dMat - 3\.0\) < 0\.5\)/);
-  assert.match(s.vertexShader, /if \(fp3dGx < 0\.60 \|\| \(uTheme == 4 && [^\n]*\)\) gl_Position = vec4\(2\.0/);
+  assert.match(s.vertexShader, /if \(uTheme != 3 && abs\(fp3dMat - 3\.0\) < \(uTheme == 1 \|\| uTheme == 2 \? 0\.1 : 0\.5\)\)/);
+  assert.match(s.vertexShader, /if \(fp3dGx < 0\.60 \|\| \(uTheme != 0 && [^\n]*\)\) gl_Position = vec4\(2\.0/);
   assert.doesNotMatch(s.fragmentShader, /discard/, "no dither");
 });
 
@@ -175,13 +176,29 @@ test("in a style pale glass is see-through too: a shower or a cabinet was a clos
   assert.equal(isPane(0, ...pale, true), false);
   const g = tris([[0, pale], [3, pale], [3, [1, 0.8, 0.3]]]);
   assert.equal(glassGeometry(g, true)!.getAttribute("position").count, 3);
-  assert.deepEqual([0, 1, 2, 3, 4].map(layersIn), [true, false, false, false, true], "Realistic has its own glass; Day and High contrast stay");
+  assert.deepEqual([0, 1, 2, 3, 4].map(layersIn), [true, true, true, false, true], "all but Realistic, which has its own glass (#874)");
   // the same geometry is split anew when the look goes from neon to a style
   const mat = new MeshBasicMaterial();
   const mesh = new Mesh(g, mat);
   const layers = new NeonGlassLayers(new Set([mat]), neonGlassMaterial(masks()));
   assert.equal(layers.sync(mesh, true), 0);
   assert.equal(layers.sync(mesh, true, true), 1);
+});
+
+test("Day and High contrast each have a film; a screen stays solid there, and white lines keep 7:1 (#874)", () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map(plainGlass), [false, true, true, false, false]);
+  const s = compiled(neonGlassMaterial(masks()), "basic").fragmentShader;
+  for (const g of [DAY_GLASS, CONTRAST_GLASS]) assert.ok(s.includes(`mix(${g.face.toFixed(2)}, ${g.edge.toFixed(2)}, fp3dGrim)`));
+  const navy: [number, number, number] = [0.02, 0.05, 0.1];
+  const g = tris([[3, navy], [SCREEN_GLASS, navy]]);
+  assert.equal(glassGeometry(g, true, true)!.getAttribute("position").count, 3, "the pane, not the screen");
+  assert.equal(glassGeometry(g, true)!.getAttribute("position").count, 6, "elsewhere as before");
+  // the film over a wall's fill, face on, both sides of a pane: white lines on it
+  const srgb = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+  let fill = BLUEPRINT_FILL.lo.map((lo, i) => lo + (BLUEPRINT_FILL.hi[i] - lo) * 0.06);
+  for (let k = 0; k < 2; k++) fill = fill.map((v, i) => v + (CONTRAST_GLASS.color[i] - v) * CONTRAST_GLASS.face);
+  const ratio = 1.05 / (relLuminance(fill.map(srgb)) + 0.05);
+  assert.ok(ratio >= 7, ratio.toFixed(2));
 });
 
 test("the glass layers: one child mesh per item mesh with glass, drawn in the neon look only, split anew on change (#612)", () => {
@@ -248,9 +265,9 @@ test("the realistic look's twin of a neon-glass material compiles one fp3dMat at
   const decls = s.vertexShader.split("attribute float fp3dMat;").length - 1;
   assert.equal(decls, 2);
   assert.equal(s.vertexShader.split(MATERIAL_ATTRIBUTE).length - 1, 2);
-  // the realistic glass (every other pixel or coverage) is still there, and the neon branch waits for uTheme 0
+  // the realistic glass (every other pixel or coverage) is still there, and the glass layers' branch leaves Realistic alone
   assert.match(s.fragmentShader, /if \(fp3dM == 3\)/);
-  assert.match(s.vertexShader, /uTheme == 0 \|\| uTheme == 4\) && abs\(fp3dMat/);
+  assert.match(s.vertexShader, /uTheme != 3 && abs\(fp3dMat/);
   r.enable(scene, false);
   assert.equal(wall.material, wallMat);
 });

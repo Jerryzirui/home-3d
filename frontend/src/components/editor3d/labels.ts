@@ -3,7 +3,7 @@
 // `rank` share the picture: lay-out.ts gives each its place.
 
 import type { House } from "./house.ts";
-import { layOut, type Ask, type Box, type Side, type Spot } from "./lay-out.ts";
+import { layOut, meet, offMarks, type Ask, type Box, type Side, type Spot } from "./lay-out.ts";
 import type { P3 } from "./marks.ts";
 
 export interface Label {
@@ -51,6 +51,10 @@ export class Labels {
   private looked = -Infinity;
   private again: ReturnType<typeof setTimeout> | undefined;
   private faded = new Map<HTMLElement, string>();
+  /** The icons of devices over the picture, those that show their icon alone, and the names that stand aside. */
+  private pins: HTMLElement[] = [];
+  private bare = new Set<HTMLElement>();
+  private aside = new Map<HTMLElement, number>();
   private nameSizes = new WeakMap<HTMLElement, { text: string; w: number; h: number }>();
 
   constructor(h: House) {
@@ -144,6 +148,7 @@ export class Labels {
       if (css.visibility !== "hidden" && css.opacity !== "0") out.push({ x, y, w, h });
     }
     this.taken = out;
+    this.pins = [...viewer.host.querySelectorAll<HTMLElement>(".fp3d-dev")];
   }
 
   /** After a frame: each at its point, seen from where the picture was drawn. */
@@ -184,29 +189,68 @@ export class Labels {
   /** The names of rooms near what is in hand step back, and let a press through; one under a fixed button goes. */
   private fade(near: readonly Box[]): void {
     const now = new Map<HTMLElement, string>();
+    const names: { pin: HTMLElement; own: Box }[] = [];
     for (const { pin, cx, cz } of this.h.floorDrawn?.roomPins ?? []) {
       const p = pin.hidden ? null : this.h.screen([cx, 0.05, cz]);
       if (!p) continue;
       const { w, h } = this.nameSize(pin);
       const own = { x: p.x - w / 2, y: p.y - h / 2, w, h };
+      names.push({ pin, own });
       if (this.taken.some((b) => meet(own, b))) now.set(pin, "0");
       else if (near.some((b) => p.x > b.x - NAME.x && p.x < b.x + b.w + NAME.x && p.y > b.y - NAME.y && p.y < b.y + b.h + NAME.y)) now.set(pin, "0.15");
     }
     for (const el of this.faded.keys()) if (!now.has(el)) el.style.opacity = el.style.pointerEvents = "";
     for (const [el, to] of now) if (this.faded.get(el) !== to) [el.style.opacity, el.style.pointerEvents] = [to, "none"];
     this.faded = now;
+    this.part(names, now);
   }
 
-  /** A name's size in the picture, measured once per text. */
+  /** Nothing lies on a device (#917): one whose words lie on another, or over the edge, shows its icon alone; a name goes a little up or down. */
+  private part(names: readonly { pin: HTMLElement; own: Box }[], faded: ReadonlyMap<HTMLElement, string>): void {
+    const width = this.h.viewer.size.w;
+    const all = this.pins.flatMap((el) => {
+      const at = el.hidden ? null : /^translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(el.style.transform);
+      if (!at) return [];
+      const { w, h } = this.nameSize(el);
+      return [{ el, box: { x: +at[1] - w / 2, y: +at[2] - h / 2, w, h } }];
+    });
+    const marks = all.map(({ el, box }) => {
+      const wide = box.w > box.h * 1.4;
+      const bare = wide && (box.x < 0 || box.x + box.w > width || all.some((o) => o.el !== el && meet(o.box, box)));
+      if (bare !== this.bare.has(el)) this.strip(el, bare);
+      return bare ? { ...box, x: box.x + (box.w - box.h) / 2, w: box.h } : box;
+    });
+    const boxes = names.map((n) => n.own);
+    const now = new Map<HTMLElement, number>();
+    names.forEach(({ pin, own }, i) => {
+      if (faded.get(pin) === "0") return;
+      const dy = offMarks(own, [...marks, ...boxes.filter((_, k) => k !== i)], this.aside.get(pin));
+      if (!dy) return;
+      now.set(pin, dy);
+      boxes[i] = { ...own, y: own.y + dy };
+    });
+    for (const el of this.aside.keys()) if (!now.has(el)) el.style.translate = "";
+    for (const [el, dy] of now) if (this.aside.get(el) !== dy) el.style.translate = `0 ${Math.round(dy)}px`;
+    this.aside = now;
+  }
+
+  private strip(el: HTMLElement, bare: boolean): void {
+    for (const s of el.querySelectorAll<HTMLElement>(".fp3d-dev-text, .fp3d-dev-watt")) s.style.display = bare ? "none" : "";
+    if (bare) this.bare.add(el);
+    else this.bare.delete(el);
+  }
+
+  /** A name's or an icon's size in the picture, measured once per text. */
   private nameSize(pin: HTMLElement): { w: number; h: number } {
     const text = pin.textContent ?? "";
     let s = this.nameSizes.get(pin);
-    if (s?.text !== text || !s.w) this.nameSizes.set(pin, (s = { text, w: pin.offsetWidth, h: pin.offsetHeight }));
+    if (s?.text !== text || !s.w) {
+      if (this.bare.has(pin)) this.strip(pin, false);
+      this.nameSizes.set(pin, (s = { text, w: pin.offsetWidth, h: pin.offsetHeight }));
+    }
     return s;
   }
 }
-
-const meet = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /** The box round points of the picture; null when one lies behind the camera. */
 function boxRound(points: readonly (Spot | null)[]): Box | null {

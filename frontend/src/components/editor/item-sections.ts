@@ -11,13 +11,14 @@ import { formatNumber, type I18nKey } from "../../i18n.ts";
 import { stateText } from "../../markers.ts";
 import { withKeys } from "../../clipboard.ts";
 import { furnitureName } from "../../furniture-names.ts";
-import { itemProfile, type ItemProfile, type PanelFold } from "../../item-profile.ts";
+import { itemProfile, kindName, type ItemProfile, type PanelFold } from "../../item-profile.ts";
 import { type CarLinks, type Furniture } from "../../model.ts";
 import { numberish, binaryish } from "./helpers.ts";
 import type { Fp3dEditor } from "../editor.ts";
 import { stateChip, type PanelAction } from "./panel-head.ts";
 import { madeFromPin } from "./from-pin.ts";
 import { isVehicleItem } from "../../furniture-links.ts";
+import { touchOnly, touchWording } from "../../editor-hint.ts";
 import { sideDrag, sideDragHandle, sideSnapBack } from "./side-drag.ts";
 
 /** Small line icons of the item panel (24 x 24, stroke = currentColor), decorative: the buttons carry the names. */
@@ -176,7 +177,7 @@ export class ItemSectionsPart {
     const hass = this.hass;
     if (!hass?.states) return [];
     const ref = (v: unknown) => (typeof v === "string" && v && v !== "none" ? v : null);
-    if (p.kind === "car" || (p.kind === "parking" && f.car)) {
+    if (p.kind === "car" || p.kind === "vehicle" || (p.kind === "parking" && f.car)) {
       const c = carState(hass, f);
       const out: string[] = [];
       const kw = c.chargingW !== null ? formatPower(hass, c.chargingW) : "";
@@ -238,7 +239,7 @@ export class ItemSectionsPart {
     return this.renderPanelHeader({
       id: f.id,
       title: this.itemTitle(f),
-      kind: this.t(`item_kind_${p.kind}` as I18nKey),
+      kind: this.t(kindName(p.kind)),
       where: room || this.floor?.name || "",
       live: this.itemLiveState(f, p),
       lock: this.fixLock("furniture", f.id),
@@ -261,7 +262,7 @@ export class ItemSectionsPart {
             : nothing}
         </div>
       </div>
-      ${admin ? html`<p class="fp3d-sub fp3d-plan-hint">${this.t("item_plan_hint")}</p>` : nothing}
+      ${admin ? html`<p class="fp3d-sub fp3d-plan-hint">${this.shownView() === "3d" ? touchWording(touchOnly(), "hint_3d", (k, p) => this.t(k, p)) : this.t("item_plan_hint")}</p>` : nothing}
     </section>`;
   }
 
@@ -335,7 +336,7 @@ export class ItemSectionsPart {
     const ref = (v: unknown) => (typeof v === "string" && v && v !== "none" ? v : null);
     const seed = vehicle ? (ref(car.device) ?? ref(f.entity)) : ref(car.device);
     const device = deviceOf(hass, seed);
-    const label = this.t("car_device");
+    const label = this.t(itemProfile(f.type).kind === "vehicle" ? "link_device" : "car_device");
     if (seed && !device)
       return vehicle
         ? this.entitySelect(label, f.entity ?? null, undefined, any, (v) => this.updateFurniture({ entity: v }), ["sensor", "device_tracker", "binary_sensor"])
@@ -383,6 +384,8 @@ export class ItemSectionsPart {
     const s = panelUi(this, f.id);
     const auto = carEntities(hass, { entity: f.entity, car: { device: car.device } });
     const now = carEntities(hass, f);
+    // a bicycle or a scooter is no car (#920)
+    const name = itemProfile(f.type).kind === "vehicle" ? this.t("parking_vehicle") : this.t("section_car");
     const set = (patch: Partial<CarLinks>) => this.updateFurniture({ car: { ...car, ...patch } });
     const any = this.entityOptions((id) => /^(sensor|binary_sensor|lock|climate|switch|device_tracker|number|select|input_number|input_boolean)\./.test(id));
     const found = CAR_ROLES.filter((r) => now[r.key]).length;
@@ -402,8 +405,8 @@ export class ItemSectionsPart {
       return st ? stateText(hass, st) || st.state : "";
     };
     return html`<section class="fp3d-link-block fp3d-car-main" aria-labelledby="fp3d-car-h">
-      <div class="fp3d-h3row"><h3 id="fp3d-car-h">${this.t("section_car")}</h3>${found ? html`<span class="fp3d-fold-badge">${found === 1 ? this.t("car_readings_one") : this.t("car_readings", { n: found })}</span>` : nothing}</div>
-      <div class="fp3d-form fp3d-links">${this.withInfo(this.carDevicePicker(f, vehicle, any), "car_hint", this.t("car_device"))}</div>
+      <div class="fp3d-h3row"><h3 id="fp3d-car-h">${name}</h3>${found ? html`<span class="fp3d-fold-badge">${found === 1 ? this.t("car_readings_one") : this.t("car_readings", { n: found })}</span>` : nothing}</div>
+      <div class="fp3d-form fp3d-links">${itemProfile(f.type).kind === "vehicle" ? this.carDevicePicker(f, vehicle, any) : this.withInfo(this.carDevicePicker(f, vehicle, any), "car_hint", this.t("car_device"))}</div>
       ${found
         ? html`<dl class="fp3d-found">
             ${CAR_ROLES.filter((r) => now[r.key]).map((r) => {

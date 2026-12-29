@@ -9,11 +9,12 @@
 // (transparent, no depth writes). At most one more draw call per item mesh, no material per part, no sorting beyond
 // three.js's own per-object order. Lit glass (a lantern's pane in the light's colour) stays where it was and glows.
 // The styles (Cozy, Evening, Model …) draw it the same way, as a pale film: a shower or a display cabinet was a closed box
-// there (#869). The realistic look keeps its own glass (realism.ts) and never shows the child meshes; Day and High contrast
-// are as before.
+// there (#869). Day and High contrast each have a film of their own (#874), High contrast's dark enough to keep
+// its white lines at 7:1. The realistic look keeps its own glass (realism.ts) and never shows the child meshes.
 
 import { BufferGeometry, DoubleSide, Float32BufferAttribute, type Material, Mesh, MeshBasicMaterial, type Object3D } from "three";
 import { makeFoldable, type FoldMasks } from "./fold.ts";
+import { WALL_TINT } from "./palette.ts";
 import { accentOnUniform, accentUniform, STYLE_LOOK, styleUniforms, type ThemeUniform } from "./theme.ts";
 
 /** The shader number of the glass material (role-materials.ts MATERIALS: matt 0, gloss 1, fabric 2, glass 3 …). */
@@ -22,7 +23,7 @@ export const GLASS_MATERIAL_ID = 3;
 /** A glass vertex this bright (any channel) is lit: it glows in place instead of turning see-through. */
 export const LIT_GLASS = 0.6;
 
-/** A style's own glass is pale from the start: there only a coloured vertex (a lit shade is one, lamp-colors.ts) is lit. */
+/** A style's own glass is pale from the start, and Day's in a colour of its own is marked: there only a coloured vertex (a lit shade is one, lamp-colors.ts) is lit. */
 const LIT_SATURATION = 0.5;
 
 /** How opaque the neon glass is: face on, and at a glancing angle (where a real pane reflects most). */
@@ -30,8 +31,16 @@ export const NEON_GLASS_ALPHA = { face: 0.28, edge: 0.75 } as const;
 /** The same in the styles. */
 export const STYLE_GLASS_ALPHA = { face: 0.32, edge: 0.7 } as const;
 
-/** Which looks (theme.ts uTheme) draw their glass as layers. */
-export const layersIn = (look: number): boolean => look === 0 || look === STYLE_LOOK;
+/** Day's film (#874): pale blue, light enough to see what stands behind it, denser at a glancing angle. */
+export const DAY_GLASS = { color: [0.72, 0.9, 0.97], face: 0.14, edge: 0.5 } as const;
+/** High contrast's: a blue that keeps the fills behind it dark enough for the white lines. */
+export const CONTRAST_GLASS = { color: [0.06, 0.16, 0.33], face: 0.2, edge: 0.45 } as const;
+
+/** Which looks (theme.ts uTheme: 0 neon, 1 High contrast, 2 Day, 3 Realistic, 4 a style) draw their glass as layers: all but Realistic. */
+export const layersIn = (look: number): boolean => look !== 3;
+
+/** Day and High contrast: one draw call a layer, and a screen is no pane. */
+export const plainGlass = (look: number): boolean => look === 1 || look === 2;
 
 /** Item glass is drawn after the opaque house and with the device screens (renderOrder 5), before glass walls (6). */
 export const NEON_GLASS_ORDER = 5;
@@ -42,15 +51,18 @@ export const NEON_GLASS_ORDER = 5;
  */
 export const MATERIAL_ATTRIBUTE = "#ifndef FP3D_MAT_ATTR\n#define FP3D_MAT_ATTR\nattribute float fp3dMat;\n#endif";
 
+const film = (c: readonly number[]) => `vec3(${c.map((v) => v.toFixed(2)).join(", ")})`;
+const alphas = (g: { face: number; edge: number }) => `${g.face.toFixed(2)}, ${g.edge.toFixed(2)}`;
+
 const OFF_SCREEN = `
-  if ((uTheme == 0 || uTheme == ${STYLE_LOOK}) && abs(fp3dMat - ${GLASS_MATERIAL_ID.toFixed(1)}) < 0.5) {
+  if (uTheme != 3 && abs(fp3dMat - ${GLASS_MATERIAL_ID.toFixed(1)}) < (uTheme == 1 || uTheme == 2 ? 0.1 : 0.5)) {
     float fp3dGx = max(color.r, max(color.g, color.b));
-    if (fp3dGx < ${LIT_GLASS.toFixed(2)} || (uTheme == ${STYLE_LOOK} && fp3dGx - min(color.r, min(color.g, color.b)) < ${LIT_SATURATION.toFixed(1)} * fp3dGx)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    if (fp3dGx < ${LIT_GLASS.toFixed(2)} || (uTheme != 0 && fp3dGx - min(color.r, min(color.g, color.b)) < ${LIT_SATURATION.toFixed(1)} * fp3dGx)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }`;
 
 /**
  * An item surface material (theme.ts `themed`, applied first: this patch reads its look uniform) leaves its unlit glass
- * triangles out in the neon look: the glass layer (`NeonGlassLayers`) draws them. A geometry without materials reads matt.
+ * triangles out in every look but Realistic: the glass layer (`NeonGlassLayers`) draws them. A geometry without materials reads matt.
  */
 export function neonGlass<T extends Material>(material: T): T {
   const before = material.onBeforeCompile.bind(material);
@@ -97,6 +109,11 @@ export function neonGlassMaterial(masks: FoldMasks, theme: ThemeUniform = { valu
     // a pale film, as dark in the evening as the house (theme.ts fp3dStyled)
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.93, 0.97), 0.4 + 0.4 * fp3dGrim) * mix(vec3(1.0), vec3(0.62, 0.52, 0.42), uStDim) * (1.0 - 0.75 * uStDim);
     diffuseColor.a *= mix(${STYLE_GLASS_ALPHA.face.toFixed(2)}, ${STYLE_GLASS_ALPHA.edge.toFixed(2)}, fp3dGrim);
+  } else if (uTheme != 0) {
+    // Day: glass in a colour of its own (marked, #877) tints the film
+    float fp3dOwn = floor(diffuseColor.r / ${WALL_TINT}.0 + 0.25);
+    diffuseColor.rgb = uTheme == 1 ? ${film(CONTRAST_GLASS.color)} : fp3dOwn > 0.5 ? diffuseColor.rgb - fp3dOwn * ${WALL_TINT}.0 : ${film(DAY_GLASS.color)};
+    diffuseColor.a *= uTheme == 1 ? mix(${alphas(CONTRAST_GLASS)}, fp3dGrim) : mix(${alphas(DAY_GLASS)}, fp3dGrim);
   } else {
     diffuseColor.rgb = mix(diffuseColor.rgb, fp3dGtint * 0.5, 0.5) + fp3dGtint * fp3dGrim * 0.6;
     diffuseColor.a *= mix(${NEON_GLASS_ALPHA.face.toFixed(2)}, ${NEON_GLASS_ALPHA.edge.toFixed(2)}, fp3dGrim);
@@ -108,14 +125,14 @@ export function neonGlassMaterial(masks: FoldMasks, theme: ThemeUniform = { valu
   return m;
 }
 
-/** Whether a vertex is see-through glass in the neon look, or (`style`) in a style (the same test as the shader's). */
-export function isPane(mat: number, r: number, g: number, b: number, style = false): boolean {
+/** Whether a vertex is see-through glass in the neon look, or (`style`) in the others (the same test as the shader's); `plain`: `plainGlass`. */
+export function isPane(mat: number, r: number, g: number, b: number, style = false, plain = false): boolean {
   const mx = Math.max(r, g, b);
-  return Math.abs(mat - GLASS_MATERIAL_ID) < 0.5 && (mx < LIT_GLASS || (style && mx - Math.min(r, g, b) < LIT_SATURATION * mx));
+  return Math.abs(mat - GLASS_MATERIAL_ID) < (plain ? 0.1 : 0.5) && (mx < LIT_GLASS || (style && mx - Math.min(r, g, b) < LIT_SATURATION * mx));
 }
 
 /** The unlit glass triangles of an item geometry, as a geometry of their own (position, colour, fold); null when none. */
-export function glassGeometry(src: BufferGeometry, style = false): BufferGeometry | null {
+export function glassGeometry(src: BufferGeometry, style = false, plain = false): BufferGeometry | null {
   const mat = src.getAttribute("fp3dMat");
   const pos = src.getAttribute("position");
   const col = src.getAttribute("color");
@@ -124,7 +141,7 @@ export function glassGeometry(src: BufferGeometry, style = false): BufferGeometr
   const index = src.getIndex();
   const n = index ? index.count : pos.count;
   const at = (i: number) => (index ? index.getX(i) : i);
-  const pane = (v: number) => isPane(mat.getX(v), col.getX(v), col.getY(v), col.getZ(v), style);
+  const pane = (v: number) => isPane(mat.getX(v), col.getX(v), col.getY(v), col.getZ(v), style, plain);
   const keep: number[] = [];
   for (let t = 0; t + 2 < n; t += 3) if (pane(at(t)) && pane(at(t + 1)) && pane(at(t + 2))) keep.push(at(t), at(t + 1), at(t + 2));
   if (!keep.length) return null;
@@ -151,9 +168,9 @@ export function glassGeometry(src: BufferGeometry, style = false): BufferGeometr
 }
 
 /** What a source geometry looked like when its glass was taken out: a new geometry or new colours take it again. */
-function stamp(g: BufferGeometry, style: boolean): string {
+function stamp(g: BufferGeometry, style: boolean, plain: boolean): string {
   const v = (name: string) => (g.getAttribute(name) as { version?: number } | undefined)?.version ?? -1;
-  return `${g.uuid}:${v("position")}:${v("color")}:${v("fp3dMat")}${style ? "s" : ""}`;
+  return `${g.uuid}:${v("position")}:${v("color")}:${v("fp3dMat")}${style ? "s" : ""}${plain ? "p" : ""}`;
 }
 
 /**
@@ -170,8 +187,8 @@ export class NeonGlassLayers {
     this.material = material;
   }
 
-  /** `on`: a look with glass layers is shown (they draw only then), `style`: it is a style. Returns the number of layers drawn. */
-  sync(root: Object3D, on: boolean, style = false): number {
+  /** `on`: a look with glass layers is shown (they draw only then), `style`: it is not the neon one, `plain`: `plainGlass`. Returns the number of layers drawn. */
+  sync(root: Object3D, on: boolean, style = false, plain = false): number {
     let drawn = 0;
     const meshes: Mesh[] = [];
     root.traverse((o) => {
@@ -181,8 +198,8 @@ export class NeonGlassLayers {
     for (const mesh of meshes) {
       let kept = this.seen.get(mesh);
       // the glass is taken out only while such a look is shown; another look keeps the last split as it was
-      if (on && (!kept || kept.stamp !== stamp(mesh.geometry, style))) {
-        const g = glassGeometry(mesh.geometry, style);
+      if (on && (!kept || kept.stamp !== stamp(mesh.geometry, style, plain))) {
+        const g = glassGeometry(mesh.geometry, style, plain);
         let layer = kept?.layer ?? null;
         if (layer) layer.geometry.dispose();
         if (g && !layer) {
@@ -193,7 +210,7 @@ export class NeonGlassLayers {
           layer.frustumCulled = false;
           mesh.add(layer);
         } else if (layer) layer.geometry = g ?? new BufferGeometry();
-        kept = { stamp: stamp(mesh.geometry, style), layer };
+        kept = { stamp: stamp(mesh.geometry, style, plain), layer };
         this.seen.set(mesh, kept);
       }
       const layer = kept?.layer;

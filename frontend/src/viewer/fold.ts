@@ -15,6 +15,12 @@ export const NO_UPSTAIRS = 1 << 16;
 export const ALL_THERE = 1 << 16;
 
 /**
+ * In the editor's cut view what hangs on the walls that do not face the camera is there, above the cut too: one is to see
+ * and to move it (#917). A bit for each wall, over the standing ones.
+ */
+export const HANGS_ON = 16;
+
+/**
  * Whether the shader below draws a solid part of this fold value under these masks: what is not drawn takes no tap (#921).
  * (What fades or goes with its wall outside the editor, by its fraction, is not looked at: in the editor all is there.)
  */
@@ -26,6 +32,8 @@ export function foldShown(fold: number, standing: number, glass: number): boolea
   const stands = (standing & bit) !== 0;
   if (kind === 5) return stands && standing < NO_UPSTAIRS;
   if (kind === 1 || kind === 3) return !stands;
+  if (kind === 4) return (standing & 1) !== 0 || ((n & 15) > 0 && ((standing >> (HANGS_ON - 1 + (n & 15))) & 1) !== 0);
+  if (kind === 7) return stands || ((standing >> (HANGS_ON + (n & 15))) & 1) !== 0;
   if ((kind === 0 || kind === 2) && (glass & bit) !== 0) return false;
   return stands || kind === 2 || kind === 6;
 }
@@ -76,7 +84,7 @@ export function makeFoldable<T extends Material>(material: T, masks: FoldMasks, 
           bool fp3dGlass = ((uGlass >> fp3dBucket) & 1) == 1;
           // kinds: 0 upper part, 1 cut edge, 2 lower part, 3 cap at the cut height, 4 furniture above the cut, 5 a stair above the ceiling,
           // 6 and 7 what hangs on a wall, below and above the cut
-          fp3dShow = fp3dKind == 5 ? fp3dStanding && uStanding < ${NO_UPSTAIRS} : fp3dKind == 0 || fp3dKind == 4 || fp3dKind == 7 ? fp3dStanding : fp3dKind == 1 || fp3dKind == 3 ? !fp3dStanding : true;
+          fp3dShow = fp3dKind == 5 ? fp3dStanding && uStanding < ${NO_UPSTAIRS} : fp3dKind == 4 ? (uStanding & 1) == 1 || (fp3dBucket > 0 && ((uStanding >> (${HANGS_ON - 1} + fp3dBucket)) & 1) == 1) : fp3dKind == 7 ? fp3dStanding || ((uStanding >> (${HANGS_ON} + fp3dBucket)) & 1) == 1 : fp3dKind == 0 ? fp3dStanding : fp3dKind == 1 || fp3dKind == 3 ? !fp3dStanding : true;
           bool fp3dWall = fp3dKind == 0 || fp3dKind == 2;
           ${role === "solid" ? "if (fp3dGlass && fp3dWall) fp3dShow = false;" : ""}
           ${role === "glass" ? "fp3dShow = fp3dShow && (fp3dFaint || fp3dGlass && fp3dWall);" : ""}

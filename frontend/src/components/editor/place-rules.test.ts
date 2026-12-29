@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { generateWalls } from "../../geometry/walls.ts";
 import { stairHoleParts } from "../../geometry/stair-holes.ts";
-import type { Building, Floor, Furniture, Vec2 } from "../../model.ts";
+import { snapToWall } from "../../geometry/snap.ts";
+import { furnitureFootprint, type Building, type Floor, type Furniture, type Vec2 } from "../../model.ts";
 import { setPlanRecipes } from "../../packs.ts";
 import { depth, Places, warningsOf } from "./place-rules.ts";
 
@@ -28,7 +29,7 @@ test("a chair in front of a door blocks it, and says to which room the door lead
   const p = new Places(demo.settings, floor);
   assert.deepEqual(p.troubles(it(floor, "new_0")), [{ kind: "door", id: "opening_v8uu9bmz", to: "room_4ag97qj0" }]);
   const by = p.nearest([it(floor, "new_0")])!;
-  assert.ok(by && Math.hypot(...by) < 1.5, JSON.stringify(by));
+  assert.ok(by && Math.hypot(by[0], by[1]) < 1.5, JSON.stringify(by));
   assert.deepEqual(p.troubles({ ...it(floor, "new_0"), x: 8.6 + by[0], z: 2 + by[1] }), []);
   // a mat there blocks nothing, and neither does a picture beside the door
   assert.deepEqual(say(add({ type: "rug", x: 8.6, z: 2, w: 0.8, d: 0.5, h: 0.01 })), []);
@@ -49,7 +50,7 @@ test("what belongs together is no warning", () => {
     "the coffee table in the open corner of the sofa": put("demo_3", { x: 9.7, z: 2.6 }),
     "a rug under everything": add({ type: "rug", x: 10, z: 2.5, w: 3.5, d: 4, h: 0.01 }),
     "a television and a lamp on the sideboard": add({ type: "lamp_table", x: 9.6, z: 0.22, w: 0.28, d: 0.28, h: 0.45 }, { type: "pack:amluto.living:smart_speaker", x: 10, z: 0.22, mount_y: 0.45, w: 0.1, d: 0.1, h: 0.2 }),
-    "a wall unit over the units": add({ type: "kitchen_wall", x: 6.6, z: 0.175, w: 0.8, d: 0.35, h: 0.7 }),
+    "a wall unit over the units": add({ type: "kitchen_wall", x: 5.2, z: 0.175, w: 0.8, d: 0.35, h: 0.7 }),
     "a radiator behind a sofa": add({ type: "radiator", x: 10.6, z: 4.38, rotation: 180, w: 1, d: 0.1, h: 0.6 }),
     "a pendant in front of a door": add({ type: "lamp_pendant", x: 8.4, z: 2, w: 0.4, d: 0.4, h: 0.8 }),
     "two parts of a block": add({ type: "shelf", x: 10, z: 7, w: 0.9, d: 0.35, h: 1.9, group: "g" }, { type: "shelf", x: 10.1, z: 7, w: 0.9, d: 0.35, h: 1.9, group: "g" }),
@@ -88,7 +89,7 @@ test("nothing stands over a hole in the floor: a stairwell, the stairs from belo
   const p = new Places(demo.settings, over, [], holes);
   assert.ok(p.troubles(it(over, "furniture_conap1c8")).some((t) => t.kind === "hole"));
   const by = p.nearest([it(over, "furniture_conap1c8")]);
-  if (by) assert.deepEqual(p.troubles({ ...it(over, "furniture_conap1c8"), x: x + by[0], z: z + by[1] }), []);
+  if (by) assert.deepEqual(p.troubles({ ...it(over, "furniture_conap1c8"), x: x + by[0], z: z + by[1], rotation: it(over, "furniture_conap1c8").rotation + (by[2] ?? 0) }), []);
   assert.deepEqual(warningsOf(new Places(demo.settings, upper, [], holes)), [], "the furnished floor");
 });
 
@@ -119,4 +120,63 @@ test("the distance to what is next to it", () => {
   // to the wall between the rooms, 0.12 thick
   assert.equal(new Places(demo.settings, floor).gap(floor.furniture[0])!.m.toFixed(2), "0.54");
   assert.equal(depth([[0, 0], [1, 0], [1, 1], [0, 1]], [[0.9, 0], [2, 0], [2, 1], [0.9, 1]]).toFixed(2), "0.10");
+});
+
+test("what hangs is looked at too: in the wall, through it, over a window (#917)", () => {
+  const troubles = (item: Partial<Furniture>) => { const f = add(item); return new Places(demo.settings, f).troubles(it(f, "new_0")).map((t) => t.kind); };
+  // the outer wall of the kitchen at z = 0, its window from 6.1 to 7.6
+  const picture = { type: "pack:amluto.decor:canvas_120x80", w: 1.2, d: 0.03, h: 0.8, mount_y: 1.2 };
+  assert.deepEqual(troubles({ ...picture, x: 4.3, z: 0.015 }), [], "flush");
+  assert.deepEqual(troubles({ ...picture, x: 4.3, z: -0.1 }), ["wall"], "inside the wall");
+  assert.deepEqual(troubles({ ...picture, x: 4.3, z: 0.015, rotation: 90 }), ["wall"], "through it");
+  assert.deepEqual(troubles({ type: "lamp_wall", x: 4.3, z: -0.1, w: 0.22, d: 0.12, h: 0.2 }), ["wall"], "a wall lamp");
+  assert.deepEqual(troubles({ ...picture, x: 6.6, z: 0.015 }), ["opening"], "over the window");
+  assert.deepEqual(troubles({ type: "pack:amluto.household:curtains_pole_160", x: 6.6, z: 0.05, w: 1.6, d: 0.1, h: 1.3, mount_y: 1.1 }), [], "a curtain belongs there");
+});
+
+test("what stands on a deck does not overlap it (#917)", () => {
+  const floor = add({ type: "pack:amluto.outdoor:decking_timber_3_6x3_6", x: 9.5, z: 14.2, w: 3.6, d: 3.9, h: 0.3 }, { type: "bench", x: 9.5, z: 14.2, w: 1.2, d: 0.4, h: 0.5 });
+  assert.deepEqual(say(floor), []);
+});
+
+test("the free place of a wall chest and of a picture is at a wall, turned with its back to it (#917)", () => {
+  // a chest in the middle of the lounge, on the coffee table
+  const chest = add({ type: "dresser", x: 9.9, z: 2.5, w: 1, d: 0.45, h: 0.8 });
+  const p = new Places(demo.settings, chest);
+  const f = it(chest, "new_0");
+  const by = p.nearest([f])!;
+  const to = { ...f, x: f.x + by[0], z: f.z + by[1], rotation: f.rotation + (by[2] ?? 0) };
+  assert.deepEqual(p.troubles(to), []);
+  assert.ok(snapToWall(chest, to, demo.settings.wall_interior, 0.02), JSON.stringify(to));
+  // nearer to the glass doors of that room (x 12, z 0.75 to 2.25): not before them all the same
+  const door = add({ type: "dresser", x: 10.1, z: 2.5, w: 1, d: 0.45, h: 0.8 });
+  const [mx, mz] = new Places(demo.settings, door).nearest([it(door, "new_0")])!;
+  assert.ok(!(10.1 + mx > 11.5 && 2.5 + mz < 2.7), `${10.1 + mx} ${2.5 + mz}`);
+  const sunk = add({ type: "pack:amluto.decor:canvas_120x80", x: 4.3, z: -0.1, w: 1.2, d: 0.03, h: 0.8, mount_y: 1.2 });
+  const [dx, dz, turn] = new Places(demo.settings, sunk).nearest([it(sunk, "new_0")])!;
+  assert.deepEqual([dx, dz, turn], [0, 0.115, undefined]);
+});
+
+test("a floor lamp is not sent into a seat (#917)", () => {
+  // in front of a door: the way out leads past the armchair, not into it
+  const floor = add({ type: "lamp_floor", x: 9.9, z: -0.05, w: 0.35, d: 0.35, h: 1.6 }, { type: "armchair", x: 9.9, z: 0.6, w: 0.85, d: 0.85, h: 0.8 });
+  const p = new Places(demo.settings, floor);
+  const f = it(floor, "new_0");
+  const by = p.nearest([f])!;
+  const to = { ...f, x: f.x + by[0], z: f.z + by[1] };
+  assert.equal(depth(furnitureFootprint(to), furnitureFootprint(it(floor, "new_1"))) < 0.07, true, JSON.stringify(to));
+});
+
+test("a tablecloth that hangs down lies over its table without a warning, and what stands on the table stays normal (#920)", async () => {
+  const { packItem, setPacks } = await import("../../packs.ts");
+  const file = (id: string) => JSON.parse(readFileSync(new URL(`../../../../custom_components/home_3d/bundled_packs/${id}.json`, import.meta.url), "utf8"));
+  setPacks([file("amluto.decor"), file("amluto.living")]);
+  try {
+    const { x, z } = ground.furniture.find((f) => f.type.endsWith("extending_dining_table_140"))!;
+    const cloth = "pack:amluto.decor:tablecloth_rect_hanging_160";
+    assert.ok(packItem(cloth), "the item is there");
+    assert.deepEqual(say(add({ type: cloth, x, z, w: 1.74, d: 1.04, h: 0.763 })), []);
+  } finally {
+    setPacks([]);
+  }
 });

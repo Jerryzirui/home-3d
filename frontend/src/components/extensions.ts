@@ -29,7 +29,7 @@ import { packErrorText } from "../pack-error.ts";
 import { loadPackIndex } from "../pack-index.ts";
 import { kindOfPack, type PackKind } from "../pack-kinds.ts";
 import { ensureRecipes } from "../pack-recipes.ts";
-import { askingFirst, nextCheck, previewName, removeText, type ConfirmCode, type PackUpdateState, type PackUpdateStatus } from "../pack-updates.ts";
+import { askingFirst, confirmText, nextCheck, previewName, removeText, type ConfirmCode, type PackUpdateState, type PackUpdateStatus } from "../pack-updates.ts";
 import { getPacks, packName, packOrigin, usePacksQuietly, type FurniturePack, type PackItem } from "../packs.ts";
 import { renderUse, type Used } from "../pack-use.ts";
 import { styleName } from "../style-names.ts";
@@ -295,7 +295,7 @@ export class Extensions extends LitElement {
   }
 
   /** The question for an import the backend asks about first (an older release, a pinned pack). */
-  private askConfirm = (code: ConfirmCode, message: string): Promise<boolean> => this.ask(this.t(`pack_confirm_${code}`, { detail: message }), this.t("ask_ok"));
+  private askConfirm = (code: ConfirmCode, message: string): Promise<boolean> => this.ask(confirmText((k, v) => this.t(k, v), this.hass?.locale?.language ?? this.hass?.language, code, message), this.t("ask_ok"));
 
   /** A yes / no question in the app's own dialog (#59); a warning when `ok` deletes or overwrites. */
   private ask(text: string, ok: string, danger = false): Promise<boolean> {

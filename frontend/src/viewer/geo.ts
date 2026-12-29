@@ -46,6 +46,9 @@ export const HUNG_UP_SMALL = 0.1875;
 /** A lawn, a path, a terrace: it reaches in under the house walls, and no open room has any of it (#869). */
 export const OUTSIDE = 0.0625;
 
+/** The glass of a screen (a monitor) in `m`: glass (3) like any other, but Day and High contrast draw it solid (#874, neon-glass.ts). */
+export const SCREEN_GLASS = 3.25;
+
 export class GeoBuffer {
   p: number[] = [];
   c: number[] = [];

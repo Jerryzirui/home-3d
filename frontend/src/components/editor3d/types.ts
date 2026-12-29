@@ -49,6 +49,8 @@ export interface Point {
   /** Shift or Alt is held, or the snap switch is off: no snapping. */
   free: boolean;
   hit(): Hit | null;
+  /** The same, and where that is a room only, a small item the pointer just missed: what a press or a tap takes. */
+  near(): Hit | null;
   wall(): WallHit | null;
   /** The point on the floor, or at a height above it. */
   floor(y?: number): Vec2 | null;

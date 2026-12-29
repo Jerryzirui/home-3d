@@ -7,7 +7,8 @@ import type { Floor, Vec2 } from "../../model.ts";
 import { itemSpot } from "../editor/item-snap.ts";
 import { patchItem, round } from "../editor/helpers.ts";
 import type { House } from "./house.ts";
-import { chooseItem } from "./select.ts";
+import { cardSpot, hangWay } from "./on-wall.ts";
+import { chooseItem, meant } from "./select.ts";
 import type { Drag, HouseTool, Point } from "./types.ts";
 
 type Step = (at: Vec2, p: Point) => { change: (floor: Floor) => void; guides?: Guide[] };
@@ -17,9 +18,12 @@ function press(h: House, p: Point): Drag | "view" | null {
   if (!ed.isEditor) return null;
   // with a card in hand a drag turns the house, a tap places it
   if (ed._placing) return "view";
-  const hit = p.hit();
+  const hit = p.near();
   if (hit?.kind !== "furniture" && hit?.kind !== "device") return null;
-  const { kind, id } = hit;
+  const { kind } = hit;
+  const id = kind === "furniture" ? meant(h, hit.id) : hit.id;
+  // a plain press on the cloth of a chosen table
+  const cloth = id !== hit.id && ed.selection().includes(id);
   const chosen = kind === "device" ? ed._deviceId === id : ed.selection().includes(id);
   if (p.type === "touch" && !chosen) return null;
   if (kind === "furniture") chooseItem(h, id);
@@ -31,8 +35,10 @@ function press(h: House, p: Point): Drag | "view" | null {
   const base = h.live.begin();
   const floor = base.floors.find((f) => f.id === ed._floorId);
   const from = kind === "device" ? floor?.placements.find((d) => d.entity_id === id) : floor?.furniture.find((f) => f.id === id);
-  const carry = from && h.carry(from, p, kind === "furniture" ? hit.y : undefined);
-  if (!floor || !from || !carry) {
+  const one = kind === "furniture" && set.length === 1 ? floor?.furniture.find((f) => f.id === id) : undefined;
+  const hang = floor && one && hangWay(h, floor, one, p);
+  const carry = from && !hang ? h.carry(from, p, kind === "furniture" ? hit.y : undefined) : null;
+  if (!floor || !from || (!carry && !hang)) {
     h.live.cancel();
     return null;
   }
@@ -59,15 +65,21 @@ function press(h: House, p: Point): Drag | "view" | null {
   const end = () => showGuides(h, []);
   return {
     move(q) {
-      const at = carry(q);
+      if (hang) {
+        const on = hang(q, q.free);
+        if (on) h.live.set((f) => patchItem(f.furniture.find((m) => m.id === id), { x: on.x, z: on.z, rotation: on.rotation }), set);
+        return;
+      }
+      const at = carry!(q);
       if (!at) return;
       const { change, guides } = step(at, q);
       h.live.set(change, set);
       showGuides(h, guides ?? []);
     },
-    drop() {
+    drop(moved) {
       end();
       h.live.drop();
+      if (!moved && cloth) ed.selectFrom3d("furniture", hit.id);
     },
     cancel() {
       end();
@@ -88,8 +100,8 @@ export function showGuides(h: House, guides: readonly Guide[], _item?: Vec2): vo
 function tap(h: House, p: Point): boolean {
   const { ed } = h;
   if (!ed._placing || !ed.isEditor) return false;
-  const at = p.floor();
-  if (at) ed.placeArmed(ed.placeTarget(at, p.free, 1 / h.metresPerPixel(at)));
+  const at = cardSpot(h, ed._placing.type, p, p.free);
+  if (at) ed.placeArmed(at);
   return true;
 }
 

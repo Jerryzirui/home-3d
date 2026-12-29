@@ -255,7 +255,8 @@ export class FurnitureLibrary extends LitElement {
       // said to a screen reader too, unlike the results a library opens with
       if (this.start.added) this.announcedKey = "";
     }
-    if (changed.has("swap")) {
+    // (the list may come after the item it is opened for)
+    if (changed.has("swap") || (changed.has("entries") && this.swap && !this.swapGroup)) {
       const now = this.swap && this.entries.find((e) => e.type === this.swap);
       this.swapGroup = now ? groupOf(now.kind) : null;
       this._query = "";
@@ -1136,7 +1137,24 @@ export class FurnitureLibrary extends LitElement {
         touch-action: pan-y;
       }
       :host([layout="narrow"]) .fp3d-lib-grid {
-        grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(118px, 50% - 4px), 1fr));
+      }
+      /* a phone on its side: small cards, so that more than one is in sight (#917) */
+      @media (max-height: 500px) {
+        :host([layout="narrow"]) :is(.fp3d-lib-top, .fp3d-lib-list) {
+          padding: 6px 8px 4px;
+        }
+        :host([layout="narrow"]) .fp3d-lib-top > .fp3d-lib-pills {
+          flex-wrap: nowrap;
+          overflow-x: auto;
+          scrollbar-width: none;
+        }
+        :host([layout="narrow"]) .fp3d-lc-pic {
+          height: 52px;
+        }
+        :host([layout="narrow"]) .fp3d-lc-label {
+          -webkit-line-clamp: 1;
+        }
       }
       /* a phone's half sheet: one row, a card is pulled up out of it */
       :host([layout="row"]) .fp3d-lib-grid {

@@ -1,6 +1,7 @@
 // Selection: choosing items (plan, lists, 3D), multi selection and blocks, locking (fixed items), the context
 // menu, copy and paste (#74), asking before deleting.
 
+import { saidHere } from "../../change-note.ts";
 import { html, nothing, svg } from "lit";
 import { firmHit, itemsAt, minHitPx } from "../../geometry/pick.ts";
 import { itemsByRoom } from "../../item-list.ts";
@@ -92,7 +93,10 @@ export class SelectionPart {
   toggleLockPlan(this: Fp3dEditor): void {
     if (!this.isEditor) return;
     if (this._doc.settings.lock_plan) this._fixedHint = false;
-    this.change((doc) => (doc.settings.lock_plan = !doc.settings.lock_plan));
+    const on = !this._doc.settings.lock_plan;
+    this.change((doc) => (doc.settings.lock_plan = on));
+    this.sayChange(on ? "note_plan_locked" : "note_plan_unlocked");
+    saidHere();
   }
 
   /** A fixed item is only deleted after asking. */

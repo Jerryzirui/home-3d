@@ -33,6 +33,20 @@ const EDGE = 8;
 
 const cross = (a: Box, b: Box, by = 0) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + by) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + by);
 
+export const meet = (a: Box, b: Box): boolean => cross(a, b) > 0;
+
+/**
+ * How far up or down (px) a room's name goes to lie on none of `marks` (devices, other names): as little as possible, no
+ * further than its own height and a half; 0 when there is no such place. `last` stays while it is free.
+ */
+export function offMarks(name: Box, marks: readonly Box[], last = 0): number {
+  const free = (dy: number) => !marks.some((m) => meet({ ...name, y: name.y + dy }, m));
+  if (free(0)) return 0;
+  if (last && free(last)) return last;
+  const ways = marks.flatMap((m) => [m.y - APART / 2 - name.h - name.y, m.y + m.h + APART / 2 - name.y]);
+  return ways.filter((dy) => Math.abs(dy) <= name.h * 1.5 && free(dy)).sort((a, b) => Math.abs(a) - Math.abs(b))[0] ?? 0;
+}
+
 /** A box beside a point, before anything else is looked at. */
 export function beside({ p, w, h, side, gap }: Pick<Ask, "p" | "w" | "h" | "side" | "gap">): Spot {
   if (side === "right") return { x: p.x + gap, y: p.y - h / 2 };

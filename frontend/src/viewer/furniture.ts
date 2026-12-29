@@ -14,12 +14,12 @@ import { rackLayout, rackMarks, readRackFrame, type RackLayout } from "../rack-f
 import { rackContents, rackLedSpot } from "../rack.ts";
 import { COLOUR_ROLES, drawnColours, roleColour, type ColourRole, type RoleColours, shadePart } from "../colour-roles.ts";
 import { isRealRole, REAL_ROLES, ROLE_NATURAL, ROLE_NEON, SCREEN_OFF } from "../look-surface.ts";
-import { CHOSEN_MARK, hexColor, naturalPalette, palette, paletteKey, trueColouring, WALL_TINT } from "./palette.ts";
+import { CHOSEN_MARK, hexColor, naturalPalette, ownColouring, palette, paletteKey, trueColouring, WALL_TINT } from "./palette.ts";
 import { materialId, roleMaterial, type RoleMaterials } from "../role-materials.ts";
 import { itemKind } from "../item-kind.ts";
 import { binColors, binShape, householdCountry, mailboxShape, type BinShape, type MailboxShape } from "../household.ts";
 import type { Floor } from "../model.ts";
-import { ALWAYS, DEG, EDGE_TOP, GeoBuffer, LineBuffer, pushLoft, pushLyingCyl, pushPrism, pushRings, pushSlab, shade, shadedTri, type Ring } from "./geo.ts";
+import { ALWAYS, DEG, EDGE_TOP, GeoBuffer, LineBuffer, pushLoft, pushLyingCyl, pushPrism, pushRings, pushSlab, SCREEN_GLASS, shade, shadedTri, type Ring } from "./geo.ts";
 import { latheRings, roundedBoxRings, sphereRings } from "./rings.ts";
 import { shellTriangles, type ShellDetail, type V3 } from "./shell.ts";
 
@@ -35,7 +35,7 @@ let C: Palette = THEME;
 let OWN: RoleColours | null = null;
 
 /**
- * The colours of a built-in item's own roles while it is drawn in Realistic or a natural style (#602): the Builder marks
+ * The colours of a built-in item's own roles while it is drawn in Realistic, a natural style or Day (#602, #877): the Builder marks
  * what it draws all in them, so the shader shows them as they are (pack items are marked part by part in packModel).
  */
 let OWN_MARK: Set<number> | null = null;
@@ -72,6 +72,12 @@ class Builder {
     this.lines = lines;
     this.tf = tf;
     this.mirrored = tfMirrors(tf);
+  }
+
+  /** The glass drawn from the colour index `from` on is a screen's (geo.ts SCREEN_GLASS). */
+  screenFrom(from: number): void {
+    const m = this.buf.m;
+    if (m) for (let i = from / 3; i < m.length; i++) if (m[i] === materialId("glass")) m[i] = SCREEN_GLASS;
   }
 
   /** The same buffers with the local coordinates turned by `deg` around (cx, cz): turned parts of pack items. */
@@ -569,7 +575,10 @@ export function setLightLook(on: boolean): boolean {
  * only reused under the same). `other`: the one of the other looks (neon against the light ones).
  */
 export function furnitureLook(other = false): string {
-  return `${lightLook !== other ? "light" : "dark"}${!other && trueColouring() ? "t" : ""}|${householdCountry()}${paletteKey()}`;
+  const light = lightLook !== other;
+  // Neon's other look is Day (a house that follows the sun changes between the two)
+  const marks = other ? (light ? "o" : "") : trueColouring() ? "t" : ownColouring() ? "o" : "";
+  return `${light ? "light" : "dark"}${marks}|${householdCountry()}${paletteKey()}`;
 }
 
 /** Drawn for Realistic now: true colours without the natural palette. */
@@ -594,8 +603,8 @@ function paletteWith(colors: RoleColours | null | undefined, keeps = false): Pal
     const hex = roleColour(colors, role);
     if (!hex) continue;
     out ??= { ...THEME };
-    // Realistic and the natural styles show it as it is (#602: marked in packModel), the other light looks in full
-    const own = trueColouring() || keeps ? parseInt(hex.slice(1), 16) : null;
+    // Realistic, the natural styles and Day show it as it is (#602, #877: marked in packModel), High contrast in full
+    const own = ownColouring() || keeps ? parseInt(hex.slice(1), 16) : null;
     out[role] = own ?? (lightLook ? full(hex) : tone(hex, 0.55));
     const top = `${role}Top`;
     if (top in out) out[top as keyof Palette] = own ?? (lightLook ? full(hex) : tone(hex, 0.75));
@@ -652,7 +661,7 @@ function withColours<T>(buf: GeoBuffer, f: { type?: string; colors?: RoleColours
   KEEPS = isStair(f.type);
   C = paletteWith(OWN, KEEPS);
   const prevMark = OWN_MARK;
-  OWN_MARK = !item && !(f.type && isPackType(f.type)) && (KEEPS || (lightLook && trueColouring())) ? ownMark(OWN) : null;
+  OWN_MARK = !item && !(f.type && isPackType(f.type)) && (KEEPS || (lightLook && ownColouring())) ? ownMark(OWN) : null;
   const was = buf.useMaterials(materialsOf(C, f.materials));
   const c0 = buf.c.length;
   try {
@@ -2623,12 +2632,13 @@ function packModel(
       const td = p.td ?? p.d;
       bb.loft([(p.x - p.w / 2) * w, (p.x + p.w / 2) * w, (p.z - p.d / 2) * d, (p.z + p.d / 2) * d], [(tx - tw / 2) * w, (tx + tw / 2) * w, (tz - td / 2) * d, (tz + td / 2) * d], y0, y1, side, top, edges);
     } else bb.box((p.x - p.w / 2) * w, (p.x + p.w / 2) * w, y0, y1, (p.z - p.d / 2) * d, (p.z + p.d / 2) * d, side, top, edges);
+    if (p.screen) b.screenFrom(c0);
     // a part in a colour of its own keeps it in the light looks down to the ground, like a waste bin (#609): the
     // shading towards the floor would push its lower half under the looks' signal-colour threshold (palette roles
     // follow the look and stay as they are)
-    // (in Realistic and the natural styles a part all in colours of its own shows them as they are instead, #602)
+    // (in Realistic, the natural styles and Day a part all in colours of its own shows them as they are instead, #602, #877)
     const ownLook = lightLook && !lit && !onlyGlow;
-    if (((ownLook && trueColouring()) || (KEEPS && !lit && !onlyGlow)) && (off !== null || ownPart(p, follow))) markOwn(b.colors, c0);
+    if (((ownLook && ownColouring()) || (KEEPS && !lit && !onlyGlow)) && (off !== null || ownPart(p, follow))) markOwn(b.colors, c0);
     else if (ownLook && !follow && (p.color?.startsWith("#") || p.top?.startsWith("#"))) keepBright(b.colors, c0);
     // a blue colour of the placed item stays blue on the darker faces in the homely styles (#478)
     else if (ownLook && OWN && naturalPalette()) keepBlue(b.colors, c0);

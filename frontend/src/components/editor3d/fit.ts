@@ -6,7 +6,7 @@
 import { furnitureFootprint, pointInPolygon, type Floor, type Furniture, type Vec2 } from "../../model.ts";
 import { ridersOf } from "../../geometry/stands-on.ts";
 import { mountBase } from "../../packs.ts";
-import { Places, PLACE, type Trouble } from "../editor/place-rules.ts";
+import { Places, PLACE, type Trouble, type Way } from "../editor/place-rules.ts";
 import { asideKeys, holesOf, placesOf, reason, shift } from "../editor/warnings-list.ts";
 import type { House } from "./house.ts";
 import { rimAt } from "./small.ts";
@@ -20,7 +20,7 @@ const SEARCH_MS = 160;
 const RIM = 0.16;
 
 /** The drag at work: the floor without what moves, gathered once. */
-let drag: { base: unknown; places: Places; at: number; timer: ReturnType<typeof setTimeout> | undefined; free: Vec2 | null } | null = null;
+let drag: { base: unknown; places: Places; at: number; timer: ReturnType<typeof setTimeout> | undefined; free: Way | null } | null = null;
 /** The rules for the chosen item, gathered while nothing moves: the first step of its drag does not wait for them. */
 let ready: { floor: Floor; ids: string; places: Places } | null = null;
 let warm: ReturnType<typeof setTimeout> | undefined;
@@ -30,10 +30,10 @@ function placesFor(h: House, floor: Floor, ids: readonly string[]): Places {
   return ready.places;
 }
 /** The free place shown for the chosen item. */
-let offer: { ids: string[]; by: Vec2; frames: Vec2[][] } | null = null;
+let offer: { ids: string[]; by: Way; frames: Vec2[][] } | null = null;
 
 const grown = (f: Furniture, by = RIM) => furnitureFootprint({ ...f, w: f.w + 2 * by, d: f.d + 2 * by });
-const put = (f: Furniture, [dx, dz]: Vec2): Furniture => ({ ...f, x: f.x + dx, z: f.z + dz });
+const put = (f: Furniture, [dx, dz, turn = 0]: Way): Furniture => ({ ...f, x: f.x + dx, z: f.z + dz, rotation: f.rotation + turn });
 /** Where the item's sign goes: over its top. */
 const over = (floor: Floor, f: Furniture): [number, number, number] => [f.x, Math.min(floor.height, mountBase(floor, f) + f.h), f.z];
 
@@ -60,7 +60,7 @@ function showGap(h: House, places: Places, floor: Floor, f: Furniture | null): v
 }
 
 /** The frame at the free place; `press`: it can be pressed (nothing is in hand). */
-function showFree(h: House, items: readonly Furniture[], by: Vec2 | null, press: boolean): void {
+function showFree(h: House, items: readonly Furniture[], by: Way | null, press: boolean): void {
   h.marks.clear("fit-free");
   offer = by && press ? { ids: items.map((f) => f.id), by, frames: items.map((f) => grown(put(f, by), 0)) } : null;
   if (!by) return void h.labels.set("fit-free", null);
@@ -120,13 +120,13 @@ function live(h: House, step: LiveStep | null): void {
   const search = () => {
     const by = places.nearest(items, floor);
     // it stays where it is while the item moves
-    d.free = by && [items[0].x + by[0], items[0].z + by[1]];
+    d.free = by && [items[0].x + by[0], items[0].z + by[1], items[0].rotation + (by[2] ?? 0)];
     d.at = performance.now();
     showFree(h, items, by, false);
   };
   const wait = SEARCH_MS - (performance.now() - d.at);
   if (wait <= 0) return search();
-  showFree(h, items, d.free && [d.free[0] - items[0].x, d.free[1] - items[0].z], false);
+  showFree(h, items, d.free && [d.free[0] - items[0].x, d.free[1] - items[0].z, (d.free[2] ?? 0) - items[0].rotation], false);
   d.timer = setTimeout(() => drag === d && search(), wait);
 }
 

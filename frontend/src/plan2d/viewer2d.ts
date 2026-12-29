@@ -125,6 +125,8 @@ export class Plan2dViewer implements ViewerSurface {
     r.addEventListener("pointermove", this.onMove);
     r.addEventListener("pointerup", this.onUp);
     r.addEventListener("pointercancel", this.onCancel);
+    // without it the browser's own run-out after a hard swipe takes the next tap (#933, viewer/controls.ts)
+    r.addEventListener("touchmove", (e) => e.cancelable && e.preventDefault(), { passive: false });
     r.addEventListener("wheel", this.onWheel, { passive: false });
     r.addEventListener("contextmenu", (e) => {
       e.preventDefault();

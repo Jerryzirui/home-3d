@@ -95,6 +95,20 @@ export async function askingFirst<T>(
   }
 }
 
+/**
+ * The question of the dialog, in one language (#751): the backend's detail is English, so any other language says the
+ * translated warning of the preview in its place. `t` and `lang` are the page's own.
+ */
+export function confirmText(t: (key: never, vars?: Record<string, string | number>) => string, lang: string | undefined, code: ConfirmCode, message: string): string {
+  const say = t as (key: string, vars?: Record<string, string | number>) => string;
+  if (/^en\b/i.test(lang ?? "en")) return say(`pack_confirm_${code}`, { detail: message });
+  const warn = code === "looks_like_ours" && / does not come from Home 3D/.test(message) ? "named_like_ours" : code;
+  const place = /[\w.-]+\/[\w.-]+/.exec(message)?.[0] ?? "?";
+  const detail = say(`pp_warn_${warn}`, { place }).replace(/[.。]\s*$/, "");
+  // these two say more after the detail; the warning says that already
+  return say(`pack_confirm_${code === "foreign_commit" || code === "looks_like_ours" ? "older_release" : code}`, { detail });
+}
+
 /** The furniture types of placed items with an update, for the library's cards (#48); a pinned pack's are left out. */
 export function libraryUpdates(status: PackUpdateStatus | null): Set<string> {
   return new Set((status?.items ?? []).filter((i) => !i.pinned).map((i) => i.type));

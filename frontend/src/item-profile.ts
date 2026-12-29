@@ -14,11 +14,13 @@ import { itemKind } from "./item-kind.ts";
 import { ENERGY_DEVICES, GANG_TYPES, isLamp, TECH_TYPES } from "./model.ts";
 import { energyRole, isElectric, isPictureFrame, isPlainTowelRail, packInfo } from "./packs.ts";
 import { isPrinterLike } from "./printer.ts";
+import type { I18nKey } from "./i18n.ts";
 import type { HassEntity } from "./types.ts";
 
 /** What an item is, as far as its panel is concerned. */
 export type ItemKind =
   | "car"
+  | "vehicle"
   | "parking"
   | "lamp"
   | "screen"
@@ -99,9 +101,15 @@ export function isSofaItem(type: string): boolean {
   return packWords(type).some((w) => /(sofa|couch|settee|loveseat)/.test(w));
 }
 
+/** What rides or is towed, but is no car (#920): its panel does not start with a car's readings. */
+const NO_CAR = /^(bicycle|bike|cycle|scooter|mobility scooter|moped|motorbike|motorcycle|quad bike|quad|atv|snowmobile|golf cart|tractor|trailer|caravan|boat)$/;
+
+/** The text that names a kind in the panel's header. */
+export const kindName = (kind: ItemKind): I18nKey => (kind === "vehicle" ? "parking_vehicle" : `item_kind_${kind}`) as I18nKey;
+
 function kindOf(type: string): ItemKind {
   if (type === "parking") return "parking";
-  if (isVehicleItem(type)) return "car";
+  if (isVehicleItem(type)) return packWords(type).some((w) => NO_CAR.test(w)) ? "vehicle" : "car";
   const shared = itemKind(type);
   if (shared === "waste_bin" || (shared === "mailbox" && !isElectric(type))) return "household";
   if (GANG_TYPES.has(type)) return "switch";
@@ -125,6 +133,7 @@ function kindOf(type: string): ItemKind {
 
 const MAIN: Record<ItemKind, MainSection> = {
   car: "car",
+  vehicle: "car",
   parking: "parking",
   lamp: "lamp",
   screen: "device",
@@ -150,6 +159,7 @@ const MAIN: Record<ItemKind, MainSection> = {
 
 const FOLDS: Record<ItemKind, PanelFold[]> = {
   car: ["appearance", "size", "energy", "taps", "more"],
+  vehicle: ["appearance", "size", "energy", "taps", "more"],
   parking: ["appearance", "size", "taps", "more"],
   lamp: ["appearance", "size", "taps", "more"],
   screen: ["appearance", "size", "screen", "energy", "taps", "more"],
@@ -195,9 +205,9 @@ export function itemProfile(type: string): ItemProfile {
     // a picture frame links what it shows: a calendar, a to-do list, an image or a camera (#628)
     main: kind === "furniture" && isPictureFrame(type) ? "device" : MAIN[kind],
     folds,
-    openFirst: furnitureLike ? "appearance" : null,
-    mirror: kind !== "lamp" && kind !== "car" && kind !== "opening",
-    glow: !NO_GLOW.has(type) && (furnitureLike || packed || kind === "appliance" || kind === "car" || kind === "printer" || kind === "network"),
+    openFirst: furnitureLike || kind === "vehicle" ? "appearance" : null,
+    mirror: kind !== "lamp" && kind !== "car" && kind !== "vehicle" && kind !== "opening",
+    glow: !NO_GLOW.has(type) && (furnitureLike || packed || kind === "appliance" || kind === "car" || kind === "vehicle" || kind === "printer" || kind === "network"),
     secondState: kind === "bed" || (kind === "seating" && isSofaItem(type)),
     // a boiler's yearly service and an air conditioner's filter stay; a radiator valve has none
     consumable: (kind === "appliance" && type !== "neon_sign") || kind === "screen" || kind === "printer" || (kind === "heating" && !controlOnly),
@@ -208,7 +218,7 @@ export function itemProfile(type: string): ItemProfile {
 }
 
 /** Kinds with nothing to ask about before switching (#414, MANY-8). */
-const NO_CONFIRM = new Set<ItemKind>(["car", "parking", "household", "stairs", "opening", "sensor", "kitchen"]);
+const NO_CONFIRM = new Set<ItemKind>(["car", "vehicle", "parking", "household", "stairs", "opening", "sensor", "kitchen"]);
 
 /**
  * Whether an entity reports on and off (#414, WORD-4): a switch, a light, a binary sensor, a person, a tracker, a

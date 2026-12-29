@@ -335,12 +335,12 @@ function switches(v: unknown, out: { label: string; on: boolean; press: () => vo
 }
 const page = (el: any, sheet: string) => ((el.sheet = sheet), el.render());
 
-test("More is a short list with one last row for those who may change the house; nothing of the old view is lost", () => {
+test("More is a short list, last the editor and what else changes the house, for those who may; nothing of the old view is lost", () => {
   const el = more({ notices: 1, haMenu: true }, true);
-  assert.deepEqual(labels(page(el, "more")), ["Style of the house", "Views", "Share", "This phone", "Recent changes", "Messages", "Change the house"], "its button stands in the bar (#848)");
+  assert.deepEqual(labels(page(el, "more")), ["Style of the house", "Views", "Share", "This phone", "Recent changes", "Messages", "Open editor", "Change the house"], "its button stands in the bar (#848)");
   assert.ok(labels(page(more({ haMenu: true, haButton: false }, true), "more")).includes("Home Assistant"), "switched off: under More");
   assert.match(flat(el.render()), /<slot name="home">/, "the home switcher");
-  assert.deepEqual(labels(page(el, "change")), ["Edit", "Tiles of the first screen", "Extensions", "Settings"]);
+  assert.deepEqual(labels(page(el, "change")), ["Tiles of the first screen", "Extensions", "Settings"], "the editor is there once, under More itself (#920)");
   assert.deepEqual(labels(page(el, "views")), ["Walk", "Time travel", "Room on its own", "Floating cards", "What shows", "Hide controls"]);
   assert.equal(labels(page(more(), "views")).filter((x) => x === "Floating cards").length, 1, "a wide screen has their page too");
   assert.match(flat(page(el, "views")), /<h3>Saved views<\/h3>.*<b>Save this view<\/b>/s);

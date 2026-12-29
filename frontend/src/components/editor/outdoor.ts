@@ -7,7 +7,7 @@ import { OUTDOOR_TOP, poolShapePoints } from "../../model.ts";
 import type { I18nKey } from "../../i18n.ts";
 import { iconPath } from "../../icons.ts";
 import { bounds, centroid, isLamp, isAxisRect, OUTDOOR_TYPES, outdoorStanding, outdoorZones, type SlopeDir, pointInPolygon, uid, type Floor, type OutdoorArea, type OutdoorType, type Vec2 } from "../../model.ts";
-import { round, patchItem } from "./helpers.ts";
+import { nearPlan, round, patchItem } from "./helpers.ts";
 import { thinArea, THIN_HIT_PX } from "./outdoor-find.ts";
 import { chosenPoint, MIN_POINTS, pointKeys, removePoint, renderMids } from "./points.ts";
 import type { Fp3dEditor } from "../editor.ts";
@@ -71,7 +71,7 @@ export class OutdoorPart {
     const id = this._outdoorId;
     this.change((_, floor) => {
       const p = floor.outdoor.find((o) => o.id === id)?.points[index];
-      if (p) p[axis] = round(value);
+      if (p) p[axis] = nearPlan(this._doc, axis, round(value), p[axis]);
     });
   }
 
@@ -267,6 +267,7 @@ export class OutdoorPart {
     const b = bounds(a.points);
     const setRect = (field: "x" | "z" | "w" | "d", v: number) => {
       let { x0, z0, x1, z1 } = b;
+      if (field === "x" || field === "z") v = nearPlan(this._doc, field === "x" ? 0 : 1, v, field === "x" ? x0 : z0);
       if (field === "x") [x0, x1] = [v, v + (x1 - x0)];
       if (field === "z") [z0, z1] = [v, v + (z1 - z0)];
       if (field === "w") x1 = x0 + Math.max(0.1, v);

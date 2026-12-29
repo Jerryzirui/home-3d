@@ -192,8 +192,20 @@ export interface Opening {
   panes?: [number, number] | null;
   /** Glass doors: height of the solid part at the bottom of each leaf in m (null = the glass starts at its rail). */
   panel_height?: number | null;
-  /** Solid doors: so many small panes side by side at the top of each leaf, on both faces (1 to 6, null = none, #927). */
+  /**
+   * Solid doors: so many small panes side by side at the top of each leaf, on both faces (1 to 6, null = none, #927).
+   * Windows with a level top: so many fixed panes above a bar, over the sashes (#920).
+   */
   top_panes?: number | null;
+  /** Windows: height of those fixed panes in m (null = by the window's height). */
+  top_height?: number | null;
+  /** Garage doors: "wood" = made of boards, `leaf_color` its stain (null or any other word: plain, #920). */
+  leaf_finish?: string | null;
+  /** Windows without a blind entity: what hangs there as decoration, "venetian" or "curtains" (null or any other word: nothing, #920). */
+  dressing?: string | null;
+  /** How far it is closed, in percent (null = open), and its colour ("#rrggbb", null = its own). */
+  dressing_closed?: number | null;
+  dressing_color?: string | null;
   /** One sidelight: on the hinge side instead of opposite the hinge. */
   sidelight_hinge?: boolean;
   /** Width of the sidelight(s) in m (null = automatic); with two, `sidelight_width2` is the right one (seen from the room). */

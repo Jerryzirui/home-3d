@@ -42,6 +42,8 @@ export interface ControlEvents {
   swipeStart?(x: number, y: number, dx: number, dy: number): boolean;
   swipeMove?(dy: number): void;
   swipeEnd?(): void;
+  /** True: the wheel zooms to the pointer, not to the middle of the picture (the editor, #917). */
+  aims?(): boolean;
   /** May the arrow and plus/minus keys steer the view now? (not while furnishing: there the arrows nudge the selection, #195) */
   keys?(): boolean;
   /** A mouse moving over the view with no button pressed, and the mouse leaving it. */
@@ -234,6 +236,13 @@ export class OrbitControls {
       }
       return false;
     };
+    // the house has its own run-out. The browser's (after a hard swipe, for a second or more) took the next tap, wherever
+    // it was, only to stop itself: no click, so the floors opened at the second tap (#933)
+    const still = ((e: Event) => {
+      if (this.pointers.size && e.cancelable) e.preventDefault();
+    }) as EventListener;
+    host.addEventListener("touchmove", still, { capture: true, passive: false });
+    this.guestListeners.push([host, "touchmove", still]);
     add(host, "pointerdown", (e) => {
       if ((e.pointerType !== "touch" && e.pointerType !== "mouse") || e.target === this.el || this.grabbing || this.swiping) return;
       if (ownUse(e)) return;
@@ -392,7 +401,11 @@ export class OrbitControls {
     if (this.zr) {
       const step = Math.abs(this.zr) < 1e-4 ? this.zr : this.zr * (1 - Math.exp(-Math.min(100, now - this.zt) / 75));
       this.zt = now;
+      const was = this.view.radius;
+      const at = this.aim && this.groundAt(...this.aim);
       this.zoom(Math.exp(step));
+      // what the pointer is on stays under it
+      if (at) this.view.target.lerp(at, 1 - this.view.radius / was);
       this.zr -= step;
       active = true;
     }
@@ -449,7 +462,7 @@ export class OrbitControls {
     return this.flight !== null || this.pointers.size > 0;
   }
 
-  private local(e: PointerEvent): [number, number] {
+  private local(e: MouseEvent): [number, number] {
     const rect = this.el.getBoundingClientRect();
     return [e.clientX - rect.left, e.clientY - rect.top];
   }
@@ -672,7 +685,22 @@ export class OrbitControls {
     this.flight = null;
     if (!this.zr) this.zt = performance.now();
     this.zr += e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015);
+    this.aim = this.events.aims?.() ? this.local(e) : null;
     this.events.change();
+  }
+
+  /** The point of the wheel's zoom (px); null: the middle of the picture. */
+  private aim: [number, number] | null = null;
+
+  /** Where a point of the picture is at the height the camera looks at; not so far away that a turn of the wheel leaves the house. */
+  private groundAt(x: number, y: number): Vector3 | null {
+    const { target, radius } = this.view;
+    const eye = this.camera.position;
+    const d = new Vector3((x / (this.el.clientWidth || 1)) * 2 - 1, 1 - (y / (this.el.clientHeight || 1)) * 2, 0.5).unproject(this.camera).sub(eye);
+    const t = d.y < -1e-4 ? (target.y - eye.y) / d.y : -1;
+    if (t <= 0) return null;
+    const to = d.multiplyScalar(t).add(eye).sub(target);
+    return to.clampLength(0, radius * 1.5).add(target);
   }
 
   private zoom(factor: number): void {

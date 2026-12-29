@@ -32,33 +32,42 @@ export function naturalPalette(): boolean {
 }
 
 let trueColours = false;
+let ownColours = false;
 
 /**
  * Items' own role colours as they are (#602): in Realistic and the natural styles a placed item's colour for a role (a
- * kitchen's dark green fronts, a navy wardrobe) is built in with the wall colours' mark and shown as it is. The other
- * looks draw it lifted to full colour and keep it only while it is bright and strong (#609). Whether anything changed.
+ * kitchen's dark green fronts, a navy wardrobe) is built in with the wall colours' mark and shown as it is. High contrast
+ * draws it lifted to full colour and keeps it only while it is bright and strong (#609). `items`: only the items' own
+ * colours, as in Day (#877: its shader lifted them a second time, a cream rug was white with an orange edge); wood,
+ * fabric and screens without one follow the look there. Whether anything changed.
  */
-export function setTrueColours(on: boolean): boolean {
-  const changed = on !== trueColours;
+export function setTrueColours(on: boolean, items = on): boolean {
+  const changed = on !== trueColours || items !== ownColours;
   trueColours = on;
+  ownColours = items;
   return changed;
 }
 
-/** Items' own role colours are built in as they are now. */
+/** Items' own colours are built in as they are: Realistic, the natural styles and Day. */
+export function ownColouring(): boolean {
+  return ownColours;
+}
+
+/** Real colours all over: Realistic and the natural styles. */
 export function trueColouring(): boolean {
   return trueColours;
 }
 
 /** Runs `make` in the palette of Realistic, whatever the house is built in now, and puts that back (#912). */
 export function inRealPalette<T>(make: () => T): T {
-  const was = [natural, cutTop, trueColours] as const;
+  const was = [natural, cutTop, trueColours, ownColours] as const;
   setNaturalPalette(false, null);
-  trueColours = true;
+  setTrueColours(true);
   try {
     return make();
   } finally {
     setNaturalPalette(was[0], was[1]);
-    trueColours = was[2];
+    setTrueColours(was[2], was[3]);
   }
 }
 

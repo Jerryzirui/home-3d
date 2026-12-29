@@ -40,6 +40,17 @@ test("a vehicle taller than the cut height is not cut with the walls (#242)", ()
   setPlanRecipes(undefined);
 });
 
+test("a tree in the garden stays whole, the same thing in a room is cut (#917)", () => {
+  setPacks([]);
+  const tree = read("amluto.outdoor/outdoor/cherry_tree_pink");
+  setPlanRecipes({ "pack:amluto.outdoor:cherry_tree_pink": copy("amluto.outdoor", tree) });
+  const floor = floorWith("pack:amluto.outdoor:cherry_tree_pink", tree);
+  assert.ok(folded(floor) > 0);
+  Object.assign(floor.furniture[0]!, { x: 9, z: 9 });
+  assert.equal(folded(floor), 0);
+  setPlanRecipes(undefined);
+});
+
 test("a tall cabinet is still cut with the walls (#242)", () => {
   setPacks([]);
   const rack = read("amluto.it/network/rack_floor_cabinet_42u");

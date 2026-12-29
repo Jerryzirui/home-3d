@@ -2,6 +2,49 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.7.0 (29 December 2026)
+
+The plan format is still 10. Your plan opens as it is.
+
+**On the phone**
+
+- **One tap opens the floors (#933):** after a hard swipe, a drag or a pinch in the house, the first tap on the floors did nothing. Now every tap counts, also while the house still turns.
+
+**The 3D editor**
+
+- **Wall items go onto the wall (#920):** a picture, a wall lamp or a wall cupboard goes onto the wall you point at, turned to the room, and slides along it. A copy hangs beside the first one.
+- **Small things are easy to take (#920, #917):** small and thin items take a mouse or a finger that is a little beside them, and the house stays still. A tap on the turn ring takes the item under it.
+- **Tables bring their things (#920, #917):** a copied table brings what stands on it. Swap a chest for a lower one and the lamp on it comes down too. Delete a table and the message says what went with it; one **Undo** brings all of it back. A tablecloth moves with its table.
+- **Better warnings (#920):** the editor says when something stands in a wall or hangs over a window, and no longer warns about things on paving. **Nearest free place** puts wall furniture at a wall.
+- **The camera follows (#920):** choose a room in the list and the view goes there. The mouse wheel zooms to the pointer.
+- **Windows keep their size (#920):** when you change the type, the size stays. If it has to change, a message says so, with **Undo**.
+- **Shorter way in (#920):** **More** has **Open editor**, and **Done** takes you out.
+- **Panels that suit the item (#920):** a bicycle and a basket have the right fields, with their colours at once. Tablecloths, table runners and rattan lamp shades take a colour. A mistyped position no longer sends an item out of sight.
+- **A clear picture (#917):** names and icons no longer lie on each other, the list of warnings leaves the details free, and on a phone on its side the plan, the house and the library stand side by side. The cut view leaves trees whole and shows what hangs on the walls.
+- **Also (#920):** a vase can stand on the sill of a bay window, you can paint the wall behind a glass shower, a locked house shows no arrows, and an item you drag from the library stays at your finger.
+
+**Windows and garage doors**
+
+- **Curtains and venetian blinds without a smart blind (#920):** as decoration, open, half or closed, in your colour.
+- **Small panes at the top of a window (#920):** with a height you choose.
+- **Garage doors of wood (#920):** the door's colour is the stain.
+
+**How things look**
+
+- **Glass in Day and High contrast (#874):** you can look into a shower, a display cabinet or a wine fridge.
+- **True colours in Day (#877):** rugs, cushions, plants and other items show their own colours. A cream rug is cream, not white.
+- **A lamp without a brightness** no longer says "1 %" while it is on (#917).
+
+**New furniture (#708, #920)**
+
+- Suitcases, a moving box and a stack of them, a coat stand with coats, a mantel clock, a door wreath, a cash register, saddle stools and oval tables.
+- Mirrors: oval, arched, and round on a chain. Tablecloths that hang down over the edge, in your colour.
+- An arch with climbing roses, a cold frame, and an inset sink with a drainer. The small rattan coffee table has a real glass top.
+
+**Languages**
+
+- The question before a pack is installed is in one language; a part of it was always English (#751).
+
 ## Home 3D 2.6.1 (29 December 2026)
 
 - **A tap on a door takes the door (#929):** in the 3D editor on a phone, the badge of a doorbell or camera can cover the door beside it. A tap there now chooses the door, and a second tap chooses the device.

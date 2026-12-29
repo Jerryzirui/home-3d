@@ -2150,6 +2150,12 @@ export const lateEnglish = {
   leaf_colour_outside: "Door colour outside",
   leaf_colour_back: "Colour of the other side",
   door_top_panes: "Panes at the top",
+  top_panes_height: "Height of the top panes (m)",
+  window_dressing: "Decoration at the window",
+  dressing_venetian: "Venetian blind",
+  dressing_curtains: "Curtains",
+  dressing_half: "Half",
+  dressing_colour_hint: "Your colour shows in every style. Empty: its own.",
   leaf_colour_back_hint: "For a door with two colours. Empty: both sides have the door colour.",
   tool_multi: "Select several",
   remove_point: "Remove point",
@@ -2850,12 +2856,16 @@ export const lateEnglish = {
   // touch wording of the editor's hints (#228): shown instead of the keyboard and mouse sentences on a touch-only device
   note_item_locked: "This item is locked",
   note_plan_locked: "Rooms and walls are locked",
+  note_plan_unlocked: "Rooms and walls are unlocked",
   note_moved: "Moved",
   note_changed: "Changed",
+  /** {size} the new width × height of a door or window whose kind was changed */
+  note_new_size: "New size: {size}",
   note_added: "Added",
   /** {name} what was deleted: an item, a room, a door */
   note_deleted: "Deleted: {name}",
   note_deleted_items: "Deleted: {n} items",
+  note_deleted_with: "Deleted: {name} and what stood on it ({n})",
   note_add_more: "Add another",
   note_here: "{i} of {n} things here",
   note_wall_stop: "A door, a window or a corner stops this wall here",
@@ -4363,6 +4373,7 @@ export const lateEnglish = {
   spot_item: "Overlaps with {name}",
   spot_wall: "Stands in the wall",
   spot_hole: "Stands over a hole in the floor",
+  spot_opening: "Hangs over a window or door",
   // a button on a green frame on the floor: a press puts the item there
   spot_near: "Nearest free place",
   // while the mouse holds an item

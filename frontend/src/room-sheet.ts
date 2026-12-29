@@ -2,7 +2,7 @@
 // and the rest folded away. The order an editor chose (panel-layout.ts) counts first: pinned things stand on top, and so
 // does a group that was moved above the lights. No drawing here and no texts: components/room-panel.ts has both.
 
-import { coverControls, entityAreaId, isUnavailable, kindOf, type DeviceKind } from "./devices.ts";
+import { brightnessOf, coverControls, entityAreaId, isUnavailable, kindOf, type DeviceKind } from "./devices.ts";
 import { isWay, tvRest } from "./media-groups.ts";
 import type { PanelLayout } from "./model.ts";
 import { cleanName } from "./names.ts";
@@ -331,7 +331,7 @@ export function lightLevel(hass: HomeAssistant, ids: readonly string[]): number 
   if (!ids.some((id) => dimmable(hass.states[id]))) return null;
   const on = ids.map((id) => hass.states[id]).filter((st) => st?.state === "on" && dimmable(st));
   if (!on.length) return ids.some((id) => hass.states[id]?.state === "on") ? 100 : 0;
-  const sum = on.reduce((n, st) => n + (typeof st!.attributes.brightness === "number" ? st!.attributes.brightness / 2.55 : 100), 0);
+  const sum = on.reduce((n, st) => n + (brightnessOf(st!.attributes) ?? 255) / 2.55, 0);
   return Math.max(1, Math.round(sum / on.length));
 }
 

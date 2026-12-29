@@ -17,7 +17,7 @@ import { askConfirm } from "../../ask.ts";
 import { ASK_WHEN } from "../../room-asks.ts";
 import type { LightsAsk } from "../../model.ts";
 import { cornerLoss, removeCorner } from "../../geometry/room-corners.ts";
-import { type ResizeNote, round, patchItem, numberish } from "./helpers.ts";
+import { type ResizeNote, nearPlan, round, patchItem, numberish } from "./helpers.ts";
 import { pointKeys } from "./points.ts";
 import { FLOOR_REAL } from "../../surface-materials.ts";
 import { hasWallColours } from "../../viewer/palette.ts";
@@ -329,6 +329,7 @@ export class RoomsPart {
     if (!room || !Number.isFinite(value)) return;
     const b = bounds(room.points);
     let { x0, z0, x1, z1 } = b;
+    if (field === "x" || field === "z") value = nearPlan(this._doc, field === "x" ? 0 : 1, value, field === "x" ? x0 : z0);
     if (field === "x") [x0, x1] = [value, value + (x1 - x0)];
     if (field === "z") [z0, z1] = [value, value + (z1 - z0)];
     if (field === "w" && value > 0.05) x1 = x0 + value;
@@ -408,7 +409,7 @@ export class RoomsPart {
     const room = this.room;
     if (!room || !Number.isFinite(value)) return;
     const points = room.points.map((p) => [...p] as Vec2);
-    points[index][axis] = round(value);
+    points[index][axis] = nearPlan(this._doc, axis, round(value), points[index][axis]);
     const base = this._doc;
     this.updateRoom({ points });
     this.noteResize(room.id, base);
@@ -574,7 +575,7 @@ export class RoomsPart {
       <div class="fp3d-room-list">
         ${floor.rooms.map(
           (r) => html`<div class="fp3d-row fp3d-dev-row">
-            <button class="fp3d-row fp3d-room-btn" @click=${() => this.selectItem("room", r.id)}>
+            <button class="fp3d-row fp3d-room-btn" @click=${() => (this.selectItem("room", r.id), this.house3d?.showRoom(r.id))}>
               <span>${r.name}</span><span class="fp3d-muted">${this.area(polygonArea(r.points))}</span>
             </button>
           </div>`,

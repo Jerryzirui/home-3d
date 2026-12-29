@@ -13,7 +13,7 @@ import { packErrorText } from "../pack-error.ts";
 import { planPackFolders } from "../pack-folder.ts";
 import { firstPicks, itemChoices, pickedItems } from "../pack-items.ts";
 import { kindOfPack } from "../pack-kinds.ts";
-import { askingFirst, changesNothing, placeholderVars, previewName, shortCommit, textsLines, warningVars, type ConfirmCode, type PackPreview } from "../pack-updates.ts";
+import { askingFirst, changesNothing, confirmText, placeholderVars, previewName, shortCommit, textsLines, warningVars, type ConfirmCode, type PackPreview } from "../pack-updates.ts";
 import { packSwatch, swatchCss } from "../style-swatch.ts";
 import { controls, tokens } from "../styles.ts";
 import type { HomeAssistant } from "../types.ts";
@@ -68,7 +68,7 @@ export class PackImport extends LitElement {
   }
 
   /** The question for an import the backend asks about first (an older release, a pinned pack). */
-  private askConfirm = (code: ConfirmCode, message: string): Promise<boolean> => askConfirm(this.t(`pack_confirm_${code}`, { detail: message }), { ok: this.t("ask_ok"), cancel: this.t("cancel") });
+  private askConfirm = (code: ConfirmCode, message: string): Promise<boolean> => askConfirm(confirmText((k, v) => this.t(k, v), this.hass?.locale?.language ?? this.hass?.language, code, message), { ok: this.t("ask_ok"), cancel: this.t("cancel") });
 
   /** What an import says: a language pack names its language and texts, a style pack its styles, a furniture pack its items. */
   private importedText(res: ImportedPack): string {

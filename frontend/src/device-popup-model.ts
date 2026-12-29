@@ -2,6 +2,7 @@
 // an entity gets, what a light or a vacuum can do (only what works is shown), and where the popup stands. Kept apart from
 // the element so it is tested without a browser.
 
+import { brightnessOf } from "./devices.ts";
 import { lightAbilities } from "./light-abilities.ts";
 import type { HassEntity, HomeAssistant } from "./types.ts";
 
@@ -35,7 +36,7 @@ export function lightControls(st: HassEntity): LightControls {
   const min = num(a.min_color_temp_kelvin) ?? 2000;
   const max = num(a.max_color_temp_kelvin) ?? 6500;
   const hs = Array.isArray(a.hs_color) ? num(a.hs_color[0]) : null;
-  const bri = num(a.brightness);
+  const bri = brightnessOf(a);
   return {
     dim: can.dim,
     temp: can.temp ? { min: Math.min(min, max), max: Math.max(min, max) } : null,

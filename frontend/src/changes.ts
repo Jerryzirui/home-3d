@@ -451,6 +451,8 @@ const offered = new Map<number, string[]>();
 const mine = new Set<number>();
 /** The last message shown here: a page may offer its own a moment later. */
 let shown = { at: 0, ids: [] as string[] };
+/** The page said this one itself (saidHere). */
+let byPage = false;
 let saying = false;
 /** What the Undo of a page is writing: each place once. */
 let writing = { until: 0, places: new Set<string>() };
@@ -500,6 +502,7 @@ export function settle(w: Waiting): Promise<void> {
 
 async function settleOne(w: Waiting): Promise<void> {
   shown = { at: 0, ids: [] };
+  byPage = !!w.said;
   if (w.device.size) {
     const parts: Part[] = [...w.device].map(([key, old]) => ({ key, old, now: readRaw(key) })).filter((p) => p.old !== p.now);
     await add(parts, null, [...gate.hosts][0] ?? null, w.at);
@@ -555,6 +558,7 @@ const pair = (name: string, value: string): string => `${name}${name.includes(":
 const line = (c: Said): string => (c.say ? c.say : c.now ? pair(c.name, c.now) : text("chg_one", { name: c.name }));
 
 function tell(c: Said & { id?: string }, host: ChangeHost | null, undo?: () => void): void {
+  if (byPage) return;
   shown = { at: Date.now(), ids: c.id ? [...shown.ids, c.id] : shown.ids };
   say({ text: line(c), from: host?.element ?? null, ms: undo ? MESSAGE_MS : undefined, ...(undo ? { undo } : {}) });
 }

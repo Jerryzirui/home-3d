@@ -5,18 +5,20 @@
 
 import type { BufferGeometry, LineSegments, Material, Mesh, Object3D } from "three";
 import { load3d } from "../../load3d.ts";
-import { LAMP_MODEL, type Building, type Floor, type Furniture, type Vec2 } from "../../model.ts";
+import { LAMP_MODEL, type Building, type Floor, type Furniture } from "../../model.ts";
 import { ensureRecipes } from "../../pack-recipes.ts";
 import { mountBase } from "../../packs.ts";
-import { FINGER_PX, type CardMove } from "../library-drag.ts";
+import { HOUSE_FINGER_PX, type CardMove } from "../library-drag.ts";
 import type { House } from "./house.ts";
 import { showGuides } from "./move.ts";
+import { cardSpot } from "./on-wall.ts";
 import type { HouseTool, Point } from "./types.ts";
 
 const RAD = Math.PI / 180;
 /** Built-in lamps that hang: their model has its ceiling this far above the foot (preview.ts buildModel). */
 const HANGS = new Set(["ceiling", "pendant", "fan", "downlight", "spot", "panel"]);
 
+type Spot = NonNullable<ReturnType<typeof cardSpot>>;
 type Guest = (Mesh | LineSegments)[];
 let build: ((f: Furniture) => BufferGeometry[]) | null = null;
 
@@ -77,7 +79,7 @@ function drop(guest: Guest | null): void {
 /** Not over the house (any more): as before the card came. */
 function leave(h: House): void {
   if (!card?.item) return;
-  showGuides(h, [], [0, 0]);
+  showGuides(h, []);
   drop(card.guest);
   card.item = card.guest = null;
   h.live.cancel();
@@ -111,11 +113,15 @@ function onCard(h: House, e: CustomEvent<CardMove>): void {
     return;
   }
   const box = h.viewer.host.getBoundingClientRect();
-  const [x, y] = [e.detail.x - box.left, e.detail.y - box.top - (touch ? FINGER_PX : 0)];
-  const at = c.ready && !ed.houseTool && x >= 0 && y >= 0 && x <= box.width && y <= box.height ? h.floorPoint(x, y) : null;
+  const [x, y] = [e.detail.x - box.left, e.detail.y - box.top - (touch ? HOUSE_FINGER_PX : 0)];
+  const free = e.detail.free || !ed._snapOn;
+  const at = c.ready && !ed.houseTool && x >= 0 && y >= 0 && x <= box.width && y <= box.height ? cardSpot(h, type, { x, y }, free) : null;
   if (!at) leave(h);
-  else if (step === "move" || !c.item) put(h, c, at, mirror, e.detail.free || !ed._snapOn);
-  if (c.item) e.preventDefault();
+  else if (step === "move" || !c.item) put(h, c, at, mirror);
+  if (c.item) {
+    e.detail.lift = HOUSE_FINGER_PX;
+    e.preventDefault();
+  }
   if (step === "drop") land(h, c, touch);
 }
 
@@ -126,12 +132,11 @@ function take(h: House, type: string): Card {
 }
 
 /** The card's piece stands at a point of the floor, not yet in the plan. */
-function put(h: House, c: Card, at: Vec2, mirror: boolean, free: boolean): void {
+function put(h: House, c: Card, spot: Spot, mirror: boolean): void {
   const { ed } = h;
   const base = (c.item ? null : h.live.begin()) ?? ed._doc;
   const floor = base.floors.find((f) => f.id === ed._floorId);
   if (!floor) return leave(h);
-  const spot = ed.spotFor(c.type, at, free, 1 / h.metresPerPixel(at));
   const id = c.item?.id;
   const next = ed.newFurniture(floor, c.type, mirror, spot);
   c.item = id ? { ...next, id } : next;
@@ -150,7 +155,7 @@ function put(h: House, c: Card, at: Vec2, mirror: boolean, free: boolean): void 
     h.layer.querySelector(".fp3d-fit-keys")?.remove();
   } else h.live.set(add, [item.id]);
   show(h, floor, item);
-  showGuides(h, spot.guides, at);
+  showGuides(h, spot.guides);
 }
 
 /** The piece stays where it is. */
@@ -159,7 +164,7 @@ function land(h: House, c: Card, touch: boolean): void {
   card = null;
   if (!c.item) return;
   const { id } = c.item;
-  showGuides(h, [], [0, 0]);
+  showGuides(h, []);
   h.live.drop();
   if (c.guest) untilBuilt(h, c.guest, id);
   if (ed._sheeted) ed._sheet = "peek";
@@ -186,8 +191,8 @@ function hover(h: House, e: PointerEvent): void {
   // the plan changed meanwhile (Undo): it starts from the new one
   if (c.item && c.doc !== ed._doc) leave(h);
   const r = h.viewer.host.getBoundingClientRect();
-  const at = c.ready ? h.floorPoint(e.clientX - r.left, e.clientY - r.top) : null;
-  if (at) put(h, c, at, held.mirror, e.shiftKey || e.altKey || !ed._snapOn);
+  const at = c.ready ? cardSpot(h, c.type, { x: e.clientX - r.left, y: e.clientY - r.top }, e.shiftKey || e.altKey || !ed._snapOn) : null;
+  if (at) put(h, c, at, held.mirror);
   else leave(h);
 }
 
@@ -201,9 +206,10 @@ function letGo(h: House, forget: boolean): void {
 /** The click: it stands there. With Ctrl the next one is in hand at once. */
 function click(h: House, p: Point): boolean {
   const c = card;
-  const at = p.floor();
-  if (!h.ed._placing || !c?.clicked || c.h !== h || !c.item || !at) return false;
-  put(h, c, at, !!c.mirror, p.free || free);
+  if (!h.ed._placing || !c?.clicked || c.h !== h || !c.item) return false;
+  const at = cardSpot(h, c.type, p, p.free || free);
+  if (!at) return false;
+  put(h, c, at, !!c.mirror);
   land(h, c, false);
   if (!more) h.ed.cancelPlacing();
   return true;

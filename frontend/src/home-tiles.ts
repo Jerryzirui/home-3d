@@ -5,7 +5,7 @@
 // (settings.home_tiles, tile-list.ts), so every phone of the home shows the same tiles. Pure code.
 
 import type { ChipView } from "./energy-chips.ts";
-import { entityAreaId, entityName, favoriteCall, isUnavailable, kindOf, openingEntities, openingOpen, openingState, type OpeningEntities } from "./devices.ts";
+import { brightnessOf, entityAreaId, entityName, favoriteCall, isUnavailable, kindOf, openingEntities, openingOpen, openingState, type OpeningEntities } from "./devices.ts";
 import { doorbellCamera, doorbellEntities } from "./director.ts";
 import { leadsOutside } from "./geometry/outside.ts";
 import { degrees } from "./home-state.ts";
@@ -471,7 +471,7 @@ function plainView(hass: HomeAssistant, b: Building, tile: HomeTile, f: TileFact
   const dead = isUnavailable(st);
   const on = !dead && !["off", "closed", "idle", "standby", "locked"].includes(st!.state);
   const can = !dead && may === "free" && (kind === "light" || ["switch", "fan", "input_boolean", "media_player"].includes(id.slice(0, id.indexOf("."))));
-  const pct = kind === "light" && on && typeof st!.attributes.brightness === "number" ? `${Math.max(1, Math.round((st!.attributes.brightness as number) / 2.55))} %` : null;
+  const pct = kind === "light" && on && brightnessOf(st!.attributes) !== null ? `${Math.max(1, Math.round(brightnessOf(st!.attributes)! / 2.55))} %` : null;
   const says = pct ?? (can || kind === "light" ? t(dead ? "home_no_answer" : on ? "home_on" : "home_off") : deviceWords(hass, id));
   const drawn = kind === "light" ? "bulb" : kind === "media" ? "play" : kind === "cover" ? "covers" : null;
   return {

@@ -19,6 +19,9 @@ import type { House } from "./house.ts";
 import { placeKnob, type Knob } from "./lay-out.ts";
 import type { P3 } from "./marks.ts";
 import { move } from "./move.ts";
+import { hangTo } from "./on-wall.ts";
+import { tap as choose } from "./select.ts";
+import { FLAT } from "../../geometry/stands-on.ts";
 import type { Drag, HouseTool, Point } from "./types.ts";
 
 const RAD = Math.PI / 180;
@@ -156,13 +159,14 @@ function actions(h: House, c: Chosen): (ItemAct & { wide?: boolean })[] {
 }
 
 /** The chosen things to a place on the floor: one with the plan's snapping, several with their places to each other. */
-function moveTo(h: House, c: Chosen, at: Vec2, free: boolean): void {
+function moveTo(h: House, c: Chosen, at: Vec2, p: Point): void {
+  const { free } = p;
   const { ed } = h;
   const floor = ed.floor;
   const { grid, wall_interior: wallInterior } = ed._doc.settings;
   const item = c.kind === "furniture" && c.ids.length === 1 ? floor?.furniture.find((f) => f.id === c.ids[0]) : undefined;
   if (floor && item) {
-    const { x, z, rotation } = itemSpot(floor, item, at[0], at[1], { grid, free, lines: ed.alignLinesFor(floor, item.id), tolerance: snapTolerance(1 / h.metresPerPixel(at)), wallInterior });
+    const { x, z, rotation } = hangTo(h, floor, item, p, free) ?? itemSpot(floor, item, at[0], at[1], { grid, free, lines: ed.alignLinesFor(floor, item.id), tolerance: snapTolerance(1 / h.metresPerPixel(at)), wallInterior });
     ed.change((_, f) => patchItem(f.furniture.find((m) => m.id === item.id), { x, z, rotation }));
     return;
   }
@@ -252,12 +256,14 @@ function watchKeys(): void {
   window.addEventListener("pointerdown", (e) => (several = e.shiftKey || e.ctrlKey || e.metaKey), true);
 }
 
-/** Whether a press takes the ring: its knob, with a mouse any point of it; never where the item itself is pressed. */
+/** Whether a press takes the ring: its knob, with a mouse any point of it where nothing else stands (#920); never where the item itself is pressed. */
 function onRing(h: House, c: Chosen, p: Point): boolean {
   const pts = ringOf(c, ring?.h === h && ring.ids === c.ids.join() ? ring.knob : { grow: 1, slide: 0 }).map((q) => h.screen(q));
   const knob = pts[0];
   if (knob && Math.hypot(knob.x - p.x, knob.y - p.y) <= (p.type === "touch" ? 26 : 16)) return true;
   if (p.type !== "mouse") return false;
+  const under = p.hit();
+  if (under && under.kind !== "room" && (h.plan?.furniture.find((f) => f.id === under.id)?.h ?? 1) > FLAT) return false;
   return pts.some((a, i) => {
     const b = pts[(i + 1) % pts.length];
     return !!a && !!b && distToSegment([p.x, p.y], [a.x, a.y], [b.x, b.y]) <= 7;
@@ -280,9 +286,12 @@ function turn(h: House, c: Chosen, p: Point): Drag | null {
       const { by } = turning;
       h.live.set((f) => turnThings(f, c.kind, c.ids, c.centre, by), c.ids);
     },
-    drop() {
+    drop(moved) {
       turning = null;
       h.live.drop();
+      // a plain press on it is meant for what lies under it (#920)
+      const under = moved ? null : p.near();
+      if (under && under.kind !== "room") choose(h, p);
     },
     cancel() {
       turning = null;
@@ -325,7 +334,7 @@ function tap(h: House, p: Point): boolean {
   if (!c || !isArmed(h, c)) return false;
   const at = p.floor();
   armed = null;
-  if (at) moveTo(h, c, at, p.free);
+  if (at) moveTo(h, c, at, p);
   draw(h);
   return true;
 }

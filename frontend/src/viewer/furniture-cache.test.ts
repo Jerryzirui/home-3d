@@ -8,6 +8,7 @@ import { newFloor, type Floor, type Furniture } from "../model.ts";
 import { setPacks } from "../packs.ts";
 import { buildFloorGeometry, clearFurnitureCache, furnitureCacheStats, keepFurnitureOf } from "./build.ts";
 import { setLightLook } from "./furniture.ts";
+import { setTrueColours } from "./palette.ts";
 
 const item = (id: string, type: string, x: number, z: number, w: number, d: number, h: number, extra: Partial<Furniture> = {}): Furniture => ({ id, type, x, z, rotation: 0, w, d, h, variant: null, entity: null, power: null, ...extra });
 
@@ -100,19 +101,24 @@ test("the items of floors that are gone are forgotten (#131)", () => {
 });
 
 test("a look switch models again only the items in colours of their own, and only the first time (#131)", () => {
+  // Neon and Day, as a house that follows the sun changes
+  const day = (on: boolean) => {
+    setLightLook(on);
+    setTrueColours(false, on);
+  };
   setPacks([]);
   clearFurnitureCache();
   const plan = floor(ITEMS);
   buildFloorGeometry(plan, 0.24, 0.12);
   const s = furnitureCacheStats();
-  setLightLook(true);
+  day(true);
   buildFloorGeometry(plan, 0.24, 0.12);
   assert.equal(furnitureCacheStats().misses - s.misses, 1, "the sofa in its own fabric colour");
-  setLightLook(false);
+  day(false);
   buildFloorGeometry(plan, 0.24, 0.12);
-  setLightLook(true);
+  day(true);
   buildFloorGeometry(plan, 0.24, 0.12);
-  setLightLook(false);
+  day(false);
   assert.equal(furnitureCacheStats().misses - s.misses, 1, "back and forth: both looks are kept");
   assert.equal(furnitureCacheStats().hits - s.hits, 3 * ITEMS.length - 1);
 });
