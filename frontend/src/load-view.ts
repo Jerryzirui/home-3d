@@ -31,6 +31,10 @@ export function loadView(): Promise<void> {
 
 /** The view element in `root` once its code is there (its methods exist only then), else null. */
 export function readyView<T extends HTMLElement>(root: ParentNode | null | undefined): T | null {
-  if (!customElements.get("fp3d-view3d")) return null;
-  return (root?.querySelector("fp3d-view3d") as T | null) ?? null;
+  const cls = customElements.get("fp3d-view3d");
+  if (!cls || !root) return null;
+  const el = root.querySelector("fp3d-view3d") as T | null;
+  // A tag defined in window.customElements is not enough: a node in root that another
+  // registry/scope built (or has not upgraded yet) is still a plain element without barInfo().
+  return el && el instanceof cls ? el : null;
 }
