@@ -72,7 +72,7 @@ const EVERYDAY: readonly [string, string][] = [
   ["carbon monoxide", "alert_sensors"], ["warnings", "alert_names"], ["alerts", "alert_names"], ["notifications", "alert_names"],
   ["dismissed", "alert_ignored"], ["ignored", "alert_ignored"], ["power cut", "outage_entity"], ["ups", "outage_entity"], ["performance", "quality"],
   ["slow", "quality"], ["fast", "quality"], ["lag", "quality"], ["fps", "stats"], ["graphics", "quality"], ["battery saver", "quality"],
-  ["touch", "tap_in_room"], ["accidental", "tap_in_room"], ["homes", "homes"], ["second home", "homes"], ["add home", "homes"],
+  ["touch", "tap_in_room"], ["accidental", "tap_in_room"], ["homes", "homes"], ["second home", "homes"], ["add home", "homes"], ["home switcher", "home_switcher"], ["barn", "home_switcher"], ["button shows", "home_switcher"], ["switch building", "home_switcher"],
   ["sample home", "homes"], ["rename", "homes"], ["demo", "demo"], ["version", "about.version"], ["about", "about.version"],
   ["update", "pack_updates.frequency"], ["updates", "pack_updates.frequency"], ["auto update", "pack_updates.auto_update"],
   ["halloween", "seasons.halloween"], ["christmas", "seasons.christmas"], ["christmas lights", "winter.roof_lights"], ["easter", "seasons.easter"],
@@ -102,6 +102,14 @@ test("everyday words find their setting or place", () => {
     return near.includes(want) ? [] : [`${q} → ${want} (${hits(q).indexOf(want) + 1 || "not found"}): ${hits(q).slice(0, 5).join(", ")}`];
   });
   assert.deepEqual(missed, []);
+});
+
+test("what the home switcher's button says is found while the switcher is on; off, the switch itself is", () => {
+  const on = { ...env, remote: { home_switcher: { switcher: true, switcher_text: "homes" } } } as SettingsEnv;
+  const ids = (e: SettingsEnv) => find("button shows", e, text, SEARCH_WORDS, EXTENSION_ENTRIES, () => "").settings.map((x) => x.id);
+  assert.ok(ids(on).slice(0, NEAR).includes("home_switcher_text"));
+  assert.ok(!ids(env).includes("home_switcher_text"));
+  assert.equal(SETTINGS.find((x) => x.id === "home_switcher_text")!.read(on), "homes");
 });
 
 test("the row of that name comes first", () => {

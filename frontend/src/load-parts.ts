@@ -53,6 +53,8 @@ export const loadViewBar = once(() => import("./components/view-bar.ts"));
 export const loadRestView = once(() => import("./components/rest-view.ts"));
 /** The tiles of a phone's first screen (<fp3d-home-tiles>, #813), with what a home gets on them. */
 export const loadHomeTiles = once(() => import("./components/home-tiles.ts"));
+/** The list of the home switcher (<fp3d-home-list>): loaded when its button is first pointed at or pressed. */
+export const loadHomeList = once(() => import("./components/home-list.ts"));
 /** The parts of the view a tile can switch (view-parts.ts, #880): loaded for a home that has such a tile. `viewKit`: its code, once it is here. */
 export let viewKit: typeof import("./view-parts.ts") | null = null;
 export const loadViewParts = once(async () => void (viewKit = await import("./view-parts.ts")));

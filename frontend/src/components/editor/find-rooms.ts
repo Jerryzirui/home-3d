@@ -79,7 +79,8 @@ export class FindRooms {
 
   private show(stage: Stage): void {
     this.stage = stage;
-    this.ed.requestUpdate();
+    // by its key: beside a new view alone (look) or a new state the side panel would stay as it was
+    this.ed.requestUpdate("_find", null);
   }
 
   private middle(): Vec2 {

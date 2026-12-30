@@ -94,3 +94,13 @@ test("a picture whose width nobody has set is asked about first", async () => {
   ed._find.end();
   assert.equal(ed._find, null);
 });
+
+test("what the search says reaches the side panel, also in the update that brings the rooms into view", async () => {
+  const ed = await proposed();
+  const keys: unknown[] = [];
+  ed.requestUpdate = (name?: unknown) => void keys.push(name);
+  ed._find.show({ at: "found" });
+  // without a key the update is one of the view alone, and the panel stays at "Looking for the walls …" (live-view.ts)
+  assert.deepEqual(keys, ["_find"]);
+  assert.equal(ed.movesOnly(new Map<PropertyKey, unknown>([["_view", null], ["_find", null]])), false);
+});

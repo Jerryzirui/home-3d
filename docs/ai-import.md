@@ -17,7 +17,7 @@ You do not need to know anything about AI for the chat. If you can send a photo 
 
 A free account with ChatGPT, Claude or Gemini works, but some free plans limit how many pictures you can send in a day.
 
-Choose **More → Change the house → Edit**, open the floor menu and choose **Import a plan …** (also on an empty home's start
+Choose **More → Open editor**, open the floor menu and choose **Import a plan …** (also on an empty home's start
 list and in **Settings → Backup**), then **With an AI**.
 
 1. **Copy the prompt** and paste it into a new chat. Add your pictures and send.

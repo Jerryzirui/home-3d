@@ -10,9 +10,11 @@ Everything in more detail than the [README](../README.md).
 
 ## Your first 10 minutes
 
+The website has the same with pictures: [Getting started](https://home3d.amluto.com/start/).
+
 Want to look around before you build? Choose **Load the sample home** on the empty first screen. It adds a furnished house with demo devices, and its power flow follows the sun of your Home Assistant. Later you find the same button under **More → Change the house → Settings → Homes**. Your own plan is left alone.
 
-1. **Draw one floor (about 3 minutes).** On a new home, press **Open editor**. Later it is **More → Change the house → Edit**. Press **Draw a room** (or **Build → Rectangle room**) and drag a rectangle. Then use **Build → Door or window** and tap a wall. Name each room in the panel at the side. Press **?** to see the keyboard shortcuts and what the plan symbols mean. A box may offer to **Load the map** of your street. You can press **Not now**.
+1. **Draw one floor (about 3 minutes).** On a new home, press **Open editor**. Later it is **More → Open editor**. Press **Draw a room** (or **Build → Rectangle room**) and drag a rectangle. Then use **Build → Door or window** and tap a wall. Name each room in the panel at the side. Press **?** to see the keyboard shortcuts and what the plan symbols mean. A box may offer to **Load the map** of your street. You can press **Not now**.
 2. **Add furniture (2 minutes).** Press **Furniture**, search for a sofa, a lamp or a radiator, tap a room and then the item. The search understands UK and US words. Select an item to move, turn or resize it.
 3. **Link a device (2 minutes).** Press **Done**, then select a lamp, cover, sensor or camera and pick its Home Assistant entity in the panel at the side. Lights glow in 3D when they are on.
 4. **Look around (1 minute).** Go back with **← 3D** at the top. Drag to turn the house, scroll or pinch to zoom, and tap a room to open it. In the room, tap a lamp to switch it and any other device to open its sheet. Hold a lamp for its brightness and colours.
@@ -284,6 +286,8 @@ Jellyfin or Emby player is found by itself when it is in the same room in Home A
 
 Settings (**More → Change the house → Settings**) opens as one compact dialog over the page you came from. **Settings → Plan and units → Check the plan** lists links to things Home Assistant no longer has, and repairs them. Its topics are in five groups: House & plan, Appearance,
 Screens, Live & extensions and System. The search box takes everyday words ("screen saver", "bin day", "how do I change the language") and forgives a typing mistake. It also finds what is on the **Extensions** page, in the editor and in the menu of the 3D view, and leads there. The Scene topic can also give the neighbours' houses from the map a gable roof. See [docs/settings.md](settings.md).
+
+**A house and a barn?** Make a second home in **Settings → Homes** and draw it like the first. With two or more homes you can turn on the **Home switcher** there: a button in the bar then changes between them on the screen you use. **Button shows** sets its text to the name of the home or to "Homes". It is off by default, and wall tablets keep showing the active home.
 
 ![The Settings dialog](images/home3d-settings-dialog.jpg)
 

@@ -33,7 +33,8 @@ const ticks = async (n = 6) => {
 };
 
 /** Two homes, "home" active; a home id the backend does not know is answered like Home Assistant does. */
-function backend(canEdit = true) {
+function backend(canEdit = true, switcher?: boolean) {
+  let tell: ((now: unknown) => void) | undefined;
   const homes: Record<string, string> = { home: "Own", test: "Test" };
   const hass = {
     language: "en",
@@ -48,9 +49,21 @@ function backend(canEdit = true) {
       }
       return { homes: [], active: "home" };
     },
-    connection: { subscribeMessage: async () => async () => undefined },
+    connection: {
+      subscribeMessage: async (cb: (now: unknown) => void, msg: { type: string }) => {
+        if (msg.type === "home_3d/homes/switcher/subscribe") {
+          // a server from before the home switcher
+          if (switcher === undefined) throw { code: "unknown_command" };
+          tell = cb;
+          say(switcher);
+        }
+        return async () => undefined;
+      },
+    },
   } as unknown as HomeAssistant;
-  return { hass, homes };
+  /** What the server tells every page: the switcher and, while it is on, the homes there are. */
+  const say = (on: boolean) => tell?.({ on, homes: on ? Object.entries(homes).map(([id, name]) => ({ id, name })) : [], active: "home" });
+  return { hass, homes, say };
 }
 
 function controller(hass: HomeAssistant): BuildingController {
@@ -160,5 +173,48 @@ test("a deleted remembered home is forgotten, a tablet and a non-editor show the
   await ticks();
   assert.equal(viewer.data.homeId, "home");
   viewer.data.hostDisconnected();
+  setPlanRecipes(undefined);
+});
+
+test("the home switcher: someone who may only view changes the home on this screen, and it stays after a reload", async () => {
+  store.clear();
+  const { hass, homes, say } = backend(false, true);
+  const p = await panel(hass);
+  const asked: string[] = [];
+  const call = hass.callWS;
+  hass.callWS = ((m: { type: string }) => (asked.push(m.type), call(m as never))) as never;
+  Object.assign(p, { _floorId: "f", _roomId: "r", _cameraWall: true });
+  p.onBarDo({ detail: { what: "home-switch", value: "test" } });
+  assert.deepEqual([p._floorId, p._roomId, p._cameraWall], [null, null, false], "what was open belongs to the home that is left");
+  await ticks();
+  p.willUpdate(new Map());
+  await ticks();
+  assert.equal(p.data.homeId, "test");
+  assert.ok(!asked.some((t) => /set_active|save/.test(t)), "the active home stays");
+  p.data.hostDisconnected();
+  const again = await panel(hass);
+  assert.equal(again.data.homeId, "test");
+  // back to the active home: it is followed again
+  again.onBarDo({ detail: { what: "home-switch", value: "home" } });
+  await ticks();
+  assert.equal(again.data.home, undefined);
+  // the home shown is deleted by someone else: the active one
+  again.onBarDo({ detail: { what: "home-switch", value: "test" } });
+  await ticks();
+  delete homes.test;
+  say(true);
+  await ticks();
+  assert.equal(again.data.homeId, "home");
+  assert.equal(store.get("home3d.home.u1"), "");
+  // switched off: whoever may only view goes back to the active home
+  homes.test = "Test";
+  say(true);
+  again.onBarDo({ detail: { what: "home-switch", value: "test" } });
+  await ticks();
+  say(false);
+  again.willUpdate(new Map());
+  await ticks();
+  assert.equal(again.data.homeId, "home");
+  again.data.hostDisconnected();
   setPlanRecipes(undefined);
 });

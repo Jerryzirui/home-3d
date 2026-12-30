@@ -22,7 +22,7 @@ const at = (home?: string | null): { home_id?: string } => (home ? { home_id: ho
  * (BuildingController.speaks) instead of trying it and falling back. contract.test.ts checks every command and field
  * used here against tests/fixtures/contract/websocket.json.
  */
-export const PROTOCOL = 14;
+export const PROTOCOL = 15;
 
 /** `can_edit`: the user is on the editors list (missing from backends before #7). `home_id`: the home loaded (#53;
  * missing from older backends), the one to save back to. */
@@ -202,6 +202,9 @@ export interface HomeInfo {
 export interface HomesList {
   homes: HomeInfo[];
   active: string;
+  /** The bar has the home switcher (absent: a server from before it). */
+  switcher?: boolean;
+  switcher_text?: "name" | "homes";
 }
 
 export function listHomes(hass: HomeAssistant): Promise<HomesList> {
@@ -242,6 +245,25 @@ export function deleteHome(hass: HomeAssistant, home: string): Promise<HomesList
 /** Make a home the active one: the panel and the cards without a home of their own follow. */
 export function setActiveHome(hass: HomeAssistant, home: string): Promise<HomesList> {
   return hass.callWS({ type: "home_3d/homes/set_active", home_id: home });
+}
+
+/** The home switcher in the bar: whether it is on, and then every home by its name and which one is active. */
+export interface HomeChoice {
+  on: boolean;
+  /** What its button says: the name of the home shown, or "Homes". */
+  text: "name" | "homes";
+  homes: { id: string; name: string }[];
+  active: string | null;
+}
+
+/** The switcher now and at every change of the homes; for everyone, read only. */
+export async function subscribeHomeChoice(hass: HomeAssistant, callback: (now: HomeChoice) => void): Promise<() => Promise<void>> {
+  return hass.connection.subscribeMessage<HomeChoice>(callback, { type: "home_3d/homes/switcher/subscribe" });
+}
+
+/** The switcher on or off, and what its button says, for every home and screen (editors). */
+export function setHomeSwitcher(hass: HomeAssistant, change: { on?: boolean; text?: string }): Promise<HomesList> {
+  return hass.callWS({ type: "home_3d/homes/switcher/set", ...change });
 }
 
 /** The library: every offered pack with an index of its items, without their recipes (#44). */

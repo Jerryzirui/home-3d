@@ -459,6 +459,7 @@ export class Pane3dPart {
         .panelOpen=${false}
         .alerts=${false}
         .scenes=${false}
+        ?data-start=${this.planHidden() && this.startShowing()}
         @furniture-select=${this.onFurnitureSelected3d}
         @furniture-move=${this.onFurnitureMoved3d}
         @plan-change=${this.onPlanChange3d}

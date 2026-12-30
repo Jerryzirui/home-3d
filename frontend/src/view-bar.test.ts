@@ -17,6 +17,7 @@ g.history = { state: null, replaceState: () => undefined, pushState: () => undef
 const { Fp3dChipRow, rowPage, rowStep, rowTurn, rowWindow } = await import("./components/chip-row.ts");
 const { Fp3dViewBar } = await import("./components/view-bar.ts");
 const { Fp3dViewMore, commandHit } = await import("./components/view-more.ts");
+const { Fp3dHomeList } = await import("./components/home-list.ts");
 const { barLevel, barRows, roomGroups } = await import("./room-groups.ts");
 const { coverFloors, moveCovers } = await import("./components/covers-list.ts");
 const { Floorplan3dPanel } = await import("./panel.ts");
@@ -209,6 +210,38 @@ test("a phone has the state, the search, the lift, the tiles and a real tab bar"
   el.open("views");
   assert.equal(activeTab(el.render()), "more", "a page behind More");
   assert.equal(activeTab(bar({ camerasOn: true }, true).render()), "cameras");
+});
+
+test("the home switcher: one button with the home shown where it is on and there are two homes; its list opens one here", () => {
+  const homes = [{ id: "a", name: "House" }, { id: "b", name: "Barn" }];
+  const has = (o: Record<string, unknown>, phone: boolean) => / pick"/.test(flat(bar(o, phone).render()));
+  const f = sample.floors[0]!.id;
+  for (const phone of [true, false]) {
+    assert.equal(has({}, phone), false, "off");
+    assert.equal(has({ homes: homes.slice(0, 1), homeId: "a" }, phone), false, "one home");
+    assert.equal(has({ homes, homeId: "b" }, phone), true);
+    assert.equal(has({ homes, homeId: "b", floorId: f }, phone), true, "on a floor");
+    assert.equal(has({ homes, homeId: "b", floorId: f, timeTravel: true }, phone), false);
+    const el = bar({ homes, homeId: "b" }, phone);
+    assert.match(flat(el.render()), /aria-label=Home switcher: Barn/);
+    assert.match(flat(el.render()), /<span dir="auto">Barn</);
+    const word = flat(bar({ homes, homeId: "b", homesWord: true }, phone).render());
+    assert.match(word, /aria-label=Home switcher: Barn[^]*<span dir="auto">Homes</);
+    assert.doesNotMatch(flat(el.render()), /<fp3d-home-list/);
+    el.toggleHomes();
+    assert.match(flat(el.render()), /<fp3d-home-list/);
+    // a page of the menu takes its place
+    el.open("more");
+    assert.equal(el._homes, false);
+  }
+  const list = new (Fp3dHomeList as any)();
+  Object.assign(list, { homes, home: "b", label: "Home switcher" });
+  assert.match(flat(list.render()), /House[^]*aria-current=true[^]*Barn/);
+  const said: unknown[] = [];
+  list.dispatchEvent = (e: CustomEvent) => (said.push(e.detail), true);
+  list.pick("a");
+  list.pick("b");
+  assert.deepEqual(said, ["a", null], "the one shown only closes the list");
 });
 
 test("a phone on a floor has the tiles of that floor, in a room only the way back; the tab bar stays, with the rows hidden too", () => {

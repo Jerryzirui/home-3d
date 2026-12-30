@@ -6,6 +6,7 @@ export const icon = (d: TemplateResult, size = 22) =>
   svg`<svg viewBox="0 0 24 24" width=${size} height=${size} fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 export const ICON = {
   house: svg`<path d="M3 11l9-7 9 7M5 10v10h14V10"/>`,
+  homes: svg`<path d="M2.500 20V10.500L8 6l5.500 4.500V20zM6.500 20v-5h3v5M13.500 11.800 16.500 9.500l5 3.800V20h-8"/>`,
   search: svg`<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>`,
   camera: svg`<path d="M3 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m16 10.5 5-3v9l-5-3"/>`,
   star: svg`<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>`,

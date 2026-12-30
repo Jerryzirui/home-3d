@@ -7,6 +7,7 @@ import copy
 from homeassistant.core import HomeAssistant
 
 from custom_components.home_3d.const import DOMAIN, STORAGE_KEY_BUILDING, STORAGE_KEY_HISTORY, STORAGE_KEY_IMAGES
+from custom_components.home_3d.storage import FloorplanData
 from tests.test_init import BUILDING, IMAGE, _setup
 
 
@@ -317,3 +318,33 @@ async def test_a_sample_home_can_be_marked_as_a_demo(hass: HomeAssistant, hass_w
     assert settings(await _ok(client, {"type": "home_3d/building/get", "home_id": copy_}))["demo"] is True
     real = (await _ok(client, {"type": "home_3d/homes/create", "name": "Flat"}))["home"]["id"]
     assert settings(await _ok(client, {"type": "home_3d/building/get", "home_id": real})).get("demo", False) is False
+
+
+async def test_home_switcher(hass: HomeAssistant, hass_ws_client, hass_read_only_access_token) -> None:
+    """Off by default and kept; while it is on everyone hears the ids and names of the homes, and nothing more."""
+    await _setup(hass)
+    admin = await hass_ws_client(hass)
+    listed = await _ok(admin, {"type": "home_3d/homes/list"})
+    first = listed["active"]
+    assert listed["switcher"] is False
+    viewer = await hass_ws_client(hass, hass_read_only_access_token)
+    refused = await _call(viewer, {"type": "home_3d/homes/switcher/set", "on": True})
+    assert refused["error"]["code"] == "unauthorized"
+    await _ok(viewer, {"type": "home_3d/homes/switcher/subscribe"})
+    assert (await viewer.receive_json())["event"] == {"on": False, "text": "name", "homes": [], "active": first}
+    # a home added while it is off is not told
+    second = (await _ok(admin, {"type": "home_3d/homes/create", "name": "Barn"}))["home"]["id"]
+    assert (await _ok(admin, {"type": "home_3d/homes/switcher/set", "on": True}))["switcher"] is True
+    homes = [{"id": first, "name": "Home"}, {"id": second, "name": "Barn"}]
+    assert (await viewer.receive_json())["event"] == {"on": True, "text": "name", "homes": homes, "active": first}
+    await _ok(admin, {"type": "home_3d/homes/delete", "home_id": second})
+    event = (await viewer.receive_json())["event"]
+    assert event == {"on": True, "text": "name", "homes": homes[:1], "active": first}
+    # what the button says, the switch left as it is
+    said = await _ok(admin, {"type": "home_3d/homes/switcher/set", "text": "homes"})
+    assert (said["switcher"], said["switcher_text"]) == (True, "homes")
+    assert (await viewer.receive_json())["event"] == {**event, "text": "homes"}
+    # kept with the list of homes
+    again = FloorplanData(hass)
+    await again.async_load()
+    assert (again.home_switcher, again.home_switcher_text) == (True, "homes")

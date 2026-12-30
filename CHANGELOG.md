@@ -2,6 +2,16 @@
 
 All notable changes to Home 3D.
 
+## Home 3D 2.8.0 (29 December 2026)
+
+The plan format is still 10. Your plan opens as it is.
+
+- **Home switcher:** with two or more homes, such as a house and a barn, a button in the bar changes between them on the screen you use. Turn it on in **Settings → Homes**, and choose whether it shows the name of the home or "Homes". It is off by default. Wall tablets keep showing the active home.
+- **Another home in view:** the picture now fits the new home after every change of home.
+- **Find the rooms:** the side panel no longer stays on "Looking for the walls …" when the rooms are found.
+- **Start card of an empty floor:** no button lies over it any more.
+- **Getting started:** a guide for your first day, with a choice between an AI and drawing it yourself, is at [home3d.amluto.com/start](https://home3d.amluto.com/start/) in 20 languages.
+
 ## Home 3D 2.7.2 (29 December 2026)
 
 The plan format is still 10. Your plan opens as it is.

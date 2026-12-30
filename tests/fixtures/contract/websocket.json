@@ -1,5 +1,5 @@
 {
-  "protocol": 14,
+  "protocol": 15,
   "plan_version": 10,
   "commands": {
     "home_3d/agent/clear": {
@@ -177,6 +177,17 @@
       "required": [
         "home_id"
       ],
+      "optional": []
+    },
+    "home_3d/homes/switcher/set": {
+      "required": [],
+      "optional": [
+        "on",
+        "text"
+      ]
+    },
+    "home_3d/homes/switcher/subscribe": {
+      "required": [],
       "optional": []
     },
     "home_3d/image/delete": {

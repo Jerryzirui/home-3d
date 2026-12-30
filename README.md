@@ -91,7 +91,9 @@ The largest release so far. The house is calmer, and everything on it is closer 
 2. Add it in *Settings → Devices & services → Add integration → Home 3D*.
 3. Open **Home 3D** in the sidebar. To look around first, choose **Load the sample home** on the empty first screen. It is a furnished house with demo lamps, cameras and solar panels.
 
-On Home Assistant before 2026.11 the button opens HACS: add the link as a custom repository of type **Integration**, install and restart. Then see [your first 10 minutes](docs/guide.md#your-first-10-minutes), or [updates and install by hand](docs/guide.md#updates-install-by-hand-and-the-sidebar).
+**New to Home 3D?** [Getting started](https://home3d.amluto.com/start/) takes you through your first day with pictures: get your house in (with an AI, or draw it yourself), furnish it and link your lamps.
+
+On Home Assistant before 2026.11 the button opens HACS: add the link as a custom repository of type **Integration**, install and restart. See also [updates and install by hand](docs/guide.md#updates-install-by-hand-and-the-sidebar).
 
 The dashboard card registers itself:
 

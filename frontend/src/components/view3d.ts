@@ -10593,6 +10593,10 @@ export class Fp3dView3d extends LitElement {
         box-shadow: var(--fp3d-shadow);
         cursor: pointer;
       }
+      /* the editor's first steps lie there (toolbar.ts renderStart) */
+      :host([data-start]) :is(.fp3d-find-btn, .fp3d-central-btn) {
+        display: none;
+      }
       /* the star sits above the search button, its menu opens above it */
       .fp3d-central-btn {
         position: absolute;

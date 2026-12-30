@@ -682,6 +682,8 @@ const en = {
   home_failed: "That did not work: {error}",
   demo_chip: "Demo",
   demo_hint: "Sample home: devices this Home Assistant does not have show fixed demo states. Link them to real entities in the editor.",
+  home_switch: "Home switcher",
+  home_switch_homes: "Homes",
   home_not_on_displays: "Not on displays",
   home_not_on_displays_hint: "Wall tablets and dashboard cards show another home, the active one. Changes here don't reach them.",
   home_make_active: "Make active",

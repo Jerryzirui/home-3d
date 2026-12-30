@@ -15,7 +15,7 @@ import { defineElement } from "../define.ts";
 import { formatNumber, translate, uiLanguage, type I18nKey } from "../i18n.ts";
 import { need } from "../lazy-part.ts";
 import { keyFor } from "../key-for.ts";
-import { loadHomeTiles, loadRoomColumn, loadViewMore } from "../load-parts.ts";
+import { loadHomeList, loadHomeTiles, loadRoomColumn, loadViewMore } from "../load-parts.ts";
 import { shortFloorNames } from "../floor-names.ts";
 import { cleanName } from "../names.ts";
 import { homeState, outsideText, type HomeState } from "../home-state.ts";
@@ -110,6 +110,11 @@ export interface BarContext extends BarPlace {
   tilesOn?: boolean;
   /** The home's name, for someone without the home switcher. */
   homeName: string;
+  /** The home shown, and all of them where the home switcher is on (else none). */
+  homeId?: string | null;
+  homes?: { id: string; name: string }[];
+  /** Its button says "Homes", not the name of the home shown. */
+  homesWord?: boolean;
 }
 
 /** What lies over the picture at each of its edges (CSS px of the view). */
@@ -150,6 +155,7 @@ export class Fp3dViewBar extends LitElement {
     _column: { state: true },
     _short: { state: true },
     _floors: { state: true },
+    _homes: { state: true },
   };
 
   declare hass: HomeAssistant | undefined;
@@ -167,6 +173,8 @@ export class Fp3dViewBar extends LitElement {
   private low: MediaQueryList | null = null;
   /** The list of floors is open (it is one small button else, #851). */
   private declare _floors: boolean;
+  /** The list of homes is open. */
+  private declare _homes: boolean;
   private query: MediaQueryList | null = null;
   private wide: MediaQueryList | null = null;
   private opener: HTMLElement | null = null;
@@ -195,6 +203,7 @@ export class Fp3dViewBar extends LitElement {
     this._column = false;
     this._short = false;
     this._floors = false;
+    this._homes = false;
   }
 
   private readonly onPhone = () => {
@@ -240,7 +249,7 @@ export class Fp3dViewBar extends LitElement {
     this.low?.removeEventListener?.("change", this.onPhone);
     this.outside?.();
     this.beside?.();
-    this._floors = false;
+    this._floors = this._homes = false;
     window.removeEventListener("keydown", this.onKey, true);
     clearTimeout(this.early);
     this.release?.();
@@ -304,6 +313,7 @@ export class Fp3dViewBar extends LitElement {
   /** Opens a sheet, another one, or closes it (null); `refocus`: back to the button it came from. */
   open(sheet: BarSheet, refocus = false): void {
     const was = this.sheet;
+    if (sheet) this._homes = false;
     if (sheet === was) return;
     if (sheet && !was) this.opener = (this.shadowRoot?.activeElement as HTMLElement | null) ?? null;
     if (sheet === "check") {
@@ -421,6 +431,8 @@ export class Fp3dViewBar extends LitElement {
   }
 
   protected willUpdate(): void {
+    // the switcher went away, or what covers the bar came
+    if (this._homes && (!this.switcher || this.ctx.timeTravel || (this.bare && !this._phone))) this._homes = false;
     // the browser breaks long words by the rules of the language shown
     const lang = uiLanguage(this.hass);
     if (this.lang !== lang) this.lang = lang;
@@ -438,6 +450,7 @@ export class Fp3dViewBar extends LitElement {
       if (!sheet) this.typing = false;
       this.watchOutside();
     }
+    if (changed.has("_homes")) this.toggleAttribute("homes-open", this._homes);
     if (changed.has("_floors")) {
       this.toggleAttribute("floors-open", this._floors);
       this.backLayers.syncAll([["floors", this._floors, () => this.showFloors(false)]]);
@@ -478,6 +491,39 @@ export class Fp3dViewBar extends LitElement {
     const stop = (id: string | null, short: string, name: string) =>
       html`<button aria-pressed=${c.floorId === id} aria-label=${name} title=${name === short ? nothing : name} @click=${() => (this.showFloors(false), this.go("floor", id))}><span>${short}</span></button>`;
     return html`<nav data-goes class="lift ${c.floors.length > 4 ? "tight" : ""}" aria-label=${this.t("floors")}>${c.floors.map((f, i) => stop(f.id, names[i]!, f.name))}${c.plan2d ? nothing : stop(null, this.t("holo_house"), this.t("all_floors"))}</nav>`;
+  }
+
+  /** The home switcher: a button with the home shown. None unless it is on and there are two homes. */
+  private get switcher(): boolean {
+    return (this.ctx?.homes?.length ?? 0) > 1;
+  }
+
+  private homeButton(look: string, size = 22) {
+    const c = this.ctx;
+    if (!this.switcher || c.timeTravel) return nothing;
+    const name = c.homes!.find((h) => h.id === c.homeId)?.name ?? c.homeName;
+    const label = `${this.t("home_switch")}: ${name}`;
+    return html`<button data-goes class="${look} pick" aria-expanded=${this._homes} aria-label=${label} title=${label} @pointerenter=${() => need(loadHomeList)} @click=${this.toggleHomes}>${icon(ICON.homes, size)}<span dir="auto">${c.homesWord ? this.t("home_switch_homes") : name}</span></button>`;
+  }
+
+  private readonly toggleHomes = () => {
+    const on = !this._homes;
+    if (on) this.open(null);
+    this._floors = false;
+    this._homes = on;
+  };
+
+  /** All homes; a tap opens one on this screen only. */
+  private homeList() {
+    if (!this._homes) return nothing;
+    need(loadHomeList);
+    return html`<fp3d-home-list
+      .homes=${this.ctx.homes}
+      .home=${this.ctx.homeId}
+      .label=${this.t("home_switch")}
+      .button=${() => this.renderRoot.querySelector(".pick")}
+      @list-close=${(e: CustomEvent<string | null>) => ((this._homes = false), e.detail && this.do("home-switch", e.detail))}
+    ></fp3d-home-list>`;
   }
 
   // ---- a phone ----
@@ -522,9 +568,10 @@ export class Fp3dViewBar extends LitElement {
       } else this.open(id);
     };
     const tab = (id: Tab, sign: TemplateResult, label: string, mark: unknown = nothing) =>
-      html`<button data-goes class="tab" data-id=${id} aria-current=${id === at ? "page" : nothing} @pointerenter=${() => need(loadViewMore)} @click=${tap(id)}>${icon(sign, 24)}<span>${label}</span>${mark}</button>`;
+      html`<button data-goes class="tab" data-id=${id} aria-current=${id === at ? "page" : nothing} @pointerenter=${() => need(loadViewMore)} @click=${() => ((this._homes = false), tap(id)())}>${icon(sign, 24)}<span>${label}</span>${mark}</button>`;
     return html`<nav class="tabs" aria-label="Home 3D">
       ${tab("house", ICON.house, this.t("holo_house"))} ${tab("rooms", ICON.rooms, this.t("nav_rooms"))} ${c.cameras ? tab("cameras", ICON.camera, this.t("cameras_short")) : nothing}
+      ${this.homeButton("tab", 24)}
       ${tab("more", ICON.more, this.t("nav_more"), c.notices ? html`<i class="dot l1"></i>` : nothing)}
     </nav>`;
   }
@@ -563,7 +610,7 @@ export class Fp3dViewBar extends LitElement {
     const twice = this.shelf && (this.building?.settings.home_tiles ?? ["lights"]).slice(0, 3).some((e) => e === "lights" || e === "auto");
     const lights = on.length ? this.t(on.length === 1 ? "now_lights_one" : "now_lights", { n: on.length }) : "";
     return html`<div class="line plate">
-      ${this.haMenuButton("ghost")}
+      ${this.haMenuButton("ghost")}${this.homeButton("word")}
       <button data-goes class="say${s.level === 2 ? " danger" : ""}" aria-haspopup="dialog" aria-expanded=${this.sheet === "now"} @pointerenter=${() => need(loadViewMore)} @click=${() => this.open(this.sheet === "now" ? null : "now")}>
         <i class="dot l${s.level}"></i><span class="text"><b>${s.title}</b>${[s.level ? "" : lights, ...s.parts].filter(Boolean).map((x) => html`<span>${x}</span>`)}</span>
       </button>
@@ -604,7 +651,7 @@ export class Fp3dViewBar extends LitElement {
     const rooms = r.rooms.filter((x) => x.id === c.roomId || !used?.size || used.has(x.id));
     const group = c.groups.find((g) => g.rooms.some((x) => x.id === r.rooms[0]?.id));
     return html`<div class="line place plate">
-      ${this.haMenuButton("ghost")}
+      ${this.haMenuButton("ghost")}${this.homeButton("word")}
       ${c.plan2d
         ? c.roomId && c.floorId
           ? html`<button data-goes class="word home" @click=${() => this.go("floor", c.floorId)}>${icon(ICON.back, 20)}<span>${c.floors.find((f) => f.id === c.floorId)?.name}</span></button>`
@@ -726,7 +773,7 @@ export class Fp3dViewBar extends LitElement {
         ${rows && !c.roomId
           ? this.tiles(info, rooms, lit, c.floors.length > 1 && !c.planOfHouse ? c.floorId : null)
           : nothing}
-        ${this.sheet ? html`<div class="veil"></div>` : nothing} ${sheet} ${this.tabs()}`;
+        ${this.sheet || this._homes ? html`<div class="veil"></div>` : nothing} ${sheet} ${this.homeList()} ${this.tabs()}`;
     }
     if (this._column) need(loadRoomColumn);
     // a larger screen has the house's tiles above its line, where this device wants them (#863)
@@ -743,7 +790,7 @@ export class Fp3dViewBar extends LitElement {
           ></fp3d-room-column>`
         : nothing}
       ${this.shelf ? this.tiles(info, rooms, lit, null, true) : nothing}
-      ${c.timeTravel ? (house ? nothing : this._column ? nothing : this.placeLine()) : this.wideLine(s, info, lit)} ${sheet}`;
+      ${c.timeTravel ? (house ? nothing : this._column ? nothing : this.placeLine()) : this.wideLine(s, info, lit)} ${this.homeList()} ${sheet}`;
   }
 
   static styles = [
@@ -762,7 +809,7 @@ export class Fp3dViewBar extends LitElement {
         --soft: color-mix(in srgb, var(--fp3d-text) 8%, transparent);
       }
       /* the open list of floors lies over a camera's small picture (#918) */
-      :host([floors-open]) {
+      :host(:is([floors-open], [homes-open])) {
         z-index: 31;
       }
       button {
@@ -993,6 +1040,17 @@ export class Fp3dViewBar extends LitElement {
         padding: 0 18px;
         background: var(--soft);
       }
+      /* the home switcher: the sign and as much of the name as there is room for */
+      .word.pick {
+        flex: 0 1 auto;
+        min-width: 52px;
+        max-width: 15em;
+        padding: 0 14px;
+      }
+      .word.pick span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
       .word.undo {
         box-shadow: inset 0 0 0 2px var(--fp3d-accent);
       }
@@ -1045,6 +1103,12 @@ export class Fp3dViewBar extends LitElement {
         }
       }
       @container line (max-width: 960px) {
+        .word.pick {
+          max-width: 9.5em;
+        }
+        .place .pick span {
+          display: none;
+        }
         .word.pic svg {
           display: block;
         }
@@ -1056,6 +1120,11 @@ export class Fp3dViewBar extends LitElement {
       /* the sentence comes first: the house's power alone beside it, then none */
       @container line (max-width: 860px) {
         .val.total ~ .val {
+          display: none;
+        }
+      }
+      @container line (max-width: 720px) {
+        .pick ~ .vals {
           display: none;
         }
       }

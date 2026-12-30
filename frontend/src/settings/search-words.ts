@@ -185,6 +185,8 @@ export const SEARCH_WORDS: Readonly<Record<string, readonly string[]>> = {
   mic_test: ["check", "diagnose", "verify", "mic", "trial", "audio"],
   // homes, access, tablets
   homes: ["house", "houses", "property", "building", "residence", "address", "second", "another", "multiple", "cottage"],
+  home_switcher_text: ["home", "switcher", "name", "word", "caption", "text", "label", "bar"],
+  home_switcher: ["barn", "home", "building", "switch", "change", "bar", "house", "button", "garage", "second", "another", "multiple", "cottage", "annex", "toggle", "swap", "shortcut", "shows", "name", "caption"],
   card_templates: ["preset", "kiosk", "mobile"],
   card_hold: ["touched", "held", "linger", "release", "again", "close", "popup", "timeout"],
   card_zoom_close: ["enlarge", "expand", "fullscreen", "dismiss", "wall"],

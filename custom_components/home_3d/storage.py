@@ -874,6 +874,10 @@ class FloorplanData:
         self._homes_store: Store[Any] = Store(hass, STORAGE_VERSION, STORAGE_KEY_HOMES)
         self.homes: dict[str, Home] = {}
         self.active_id = FIRST_HOME_ID
+        # the bar has a button to change the home shown, for everyone
+        self.home_switcher = False
+        # what that button says: the "name" of the home shown, or "homes"
+        self.home_switcher_text = "name"
         # imported furniture packs (checked payloads, see packs.py)
         self.packs: list[dict[str, Any]] = []
         # while added packs wait to be written (#796): the packs the file holds, and how much is waiting
@@ -922,6 +926,8 @@ class FloorplanData:
             self.homes[home.id] = home
         active = (stored or {}).get("active")
         self.active_id = active if active in self.homes else next(iter(self.homes))
+        self.home_switcher = (stored or {}).get("switcher") is True
+        self.home_switcher_text = "homes" if (stored or {}).get("switcher_text") == "homes" else "name"
         if not (stored or {}).get("homes"):
             await self._save_homes()
 
@@ -946,7 +952,14 @@ class FloorplanData:
 
     async def _save_homes(self) -> None:
         homes = [{"id": h.id, "name": h.name} for h in self.homes.values()]
-        await self._homes_store.async_save({"homes": homes, "active": self.active_id})
+        await self._homes_store.async_save(
+            {
+                "homes": homes,
+                "active": self.active_id,
+                "switcher": self.home_switcher,
+                "switcher_text": self.home_switcher_text,
+            }
+        )
 
     # ------------------------------------------------------------------------ homes (#53)
 
@@ -962,6 +975,25 @@ class FloorplanData:
     def homes_list(self) -> list[dict[str, Any]]:
         """Every home in its order, as the switcher lists them."""
         return [home.info() for home in self.homes.values()]
+
+    def home_choice(self) -> dict[str, Any]:
+        """The home switcher in the bar, for everyone: the ids and names of the homes only, and none while it is off."""
+        homes = [{"id": h.id, "name": h.name} for h in self.homes.values()] if self.home_switcher else []
+        return {
+            "on": self.home_switcher,
+            "text": self.home_switcher_text,
+            "homes": homes,
+            "active": self.active_id,
+        }
+
+    async def async_set_home_switcher(self, on: bool | None = None, text: str | None = None) -> None:
+        """Whether the bar has the home switcher and what its button says, for every home and screen."""
+        if on is not None:
+            self.home_switcher = on
+        if text is not None:
+            self.home_switcher_text = text
+        await self._save_homes()
+        async_dispatcher_send(self.hass, SIGNAL_HOMES_UPDATED)
 
     def _get(self, home_id: str) -> Home:
         if (home := self.homes.get(home_id)) is None:

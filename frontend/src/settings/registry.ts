@@ -15,7 +15,7 @@ import { isRainSource, weatherEntity } from "../weather.ts";
 import { backdropImage } from "../backdrop.ts";
 import { TABLET_IDLE_DEFAULT } from "../kiosk.ts";
 import { CARD_HOLD_DEFAULT, CARD_HOLD_KEY, CARD_TIME_MAX, ZOOM_CLOSE_KEY } from "../card-times.ts";
-import { fetchPackUpdates, getPointLimits, getVoiceSettings, setPackUpdateSettings, setVoiceSentences, type PointLimits, type SentenceMode } from "../api.ts";
+import { fetchPackUpdates, getPointLimits, getVoiceSettings, listHomes, setHomeSwitcher, setPackUpdateSettings, setVoiceSentences, type HomesList, type PointLimits, type SentenceMode } from "../api.ts";
 import type { PackUpdateSettings, PackUpdateStatus } from "../pack-updates.ts";
 import { SHOW_PRESENCE } from "../flags.ts";
 import { released } from "../features.ts";
@@ -1435,6 +1435,7 @@ export const LOADERS: Record<string, (hass: HomeAssistant) => Promise<unknown>> 
   voice_pipelines: (hass) => hass.callWS<Pipelines>({ type: "assist_pipeline/pipeline/list" }),
   pack_updates: (hass) => fetchPackUpdates(hass),
   point_limits: (hass) => getPointLimits(hass),
+  home_switcher: listHomes,
 };
 
 /** The pack update schedule (#26) as the backend last sent it (its defaults until then). */
@@ -1523,6 +1524,9 @@ const ENERGY: Setting[] = [
   },
 ];
 
+/** The home switcher in the bar: false until Home Assistant answered, undefined from one that has none. */
+const homesOf = (env: SettingsEnv) => (env.remote?.home_switcher ?? { switcher: false }) as HomesList;
+
 /** The homes (#296): kept by Home Assistant for every home, editors only (the backend checks again). */
 const HOMES: Setting[] = [
   {
@@ -1538,6 +1542,36 @@ const HOMES: Setting[] = [
     default: null,
     read: () => null,
   },
+  {
+    id: "home_switcher",
+    section: "homes",
+    card: "homes",
+    scope: "install",
+    permission: "editor",
+    label: "home_switch",
+    hint: "home_switch_hint",
+    loader: "home_switcher",
+    control: { kind: "switch" },
+    default: false,
+    // a server from before it has no such row
+    visible: (env) => homesOf(env).switcher !== undefined,
+    read: (env) => !!homesOf(env).switcher,
+    write: (env, v) => (env.hass ? setHomeSwitcher(env.hass, { on: v }) : undefined),
+  } as Setting<boolean>,
+  {
+    id: "home_switcher_text",
+    section: "homes",
+    card: "homes",
+    scope: "install",
+    permission: "editor",
+    label: "home_switch_shows",
+    loader: "home_switcher",
+    control: { kind: "segment", options: ["name", "homes"].map((value) => ({ value, label: `home_switch_${value}` })) },
+    default: "name",
+    visible: (env) => !!homesOf(env).switcher,
+    read: (env) => homesOf(env).switcher_text ?? "name",
+    write: (env, text) => (env.hass ? setHomeSwitcher(env.hass, { text }) : undefined),
+  } as Setting<string>,
 ];
 
 /** How many restore points are kept and how long (#845): options of the integration. A server from before them has neither row. */

@@ -73,6 +73,7 @@ import type { FloorStack, Quality, WallMode } from "./viewer/viewer3d.ts";
 import { UndoHistory } from "./undo-history.ts";
 import { showsDemo, withDemo, DEMO_EVENT } from "./demo.ts";
 import { forwardHass, HASS_CHILDREN, HassWatch } from "./hass-watch.ts";
+import { HomeFeed } from "./home-feed.ts";
 import { loadSampleHome } from "./api.ts";
 import { tell } from "./ask.ts";
 import { addLinkAfterReload, dropAddLink, takeAddLink } from "./pack-link.ts";
@@ -348,6 +349,13 @@ export class Floorplan3dPanel extends LitElement {
   private readonly mirror = typeof location === "undefined" ? null : mirrorId(location.search);
 
   private readonly data = new BuildingController(this);
+  /** The home switcher in the bar, off unless an editor turned it on. */
+  private readonly homes = new HomeFeed(() => {
+    const { now } = this.homes;
+    // the home shown here was deleted: the active one
+    if (now?.on && this.data.home && !now.homes.some((h) => h.id === this.data.home)) this.openHome(undefined);
+    this.requestUpdate();
+  });
   /** The editor's undo history (#66): kept here, as the editor element goes whenever another tab opens. */
   private readonly undoHistory = new UndoHistory();
   private locateLab: (() => void) | null = null;
@@ -539,6 +547,7 @@ export class Floorplan3dPanel extends LitElement {
   private takeHass(hass: HomeAssistant): void {
     if (!this.homeRestored) this.restoreHome();
     this.data.setHass(hass);
+    this.homes.follow(hass);
     this.tt.session?.setLive(hass);
   }
 
@@ -564,8 +573,8 @@ export class Floorplan3dPanel extends LitElement {
     const asked = this._tablet ? new URLSearchParams(location.search).get("rest") : null;
     // a panel that is not in the page waits for nothing
     this.rest.follow(b && this.isConnected ? restPrefs(prefs.get, this._tablet || thisTablet(), asked) : null);
-    // someone not (or no longer) on the editors list has no home switcher to leave a remembered home with (#160)
-    if (b && !this.data.canEdit && this.data.home !== undefined) this.openHome(undefined);
+    // someone not (or no longer) on the editors list leaves a remembered home (#160), unless the bar has the switcher
+    if (b && !this.data.canEdit && !this.homes.lets && this.data.home !== undefined) this.openHome(undefined);
     if (b !== this.seenBuilding) this.dropStaleSelection(b);
     // the flat plan always shows one floor: it is the chosen one, never "Whole house" beside a drawing of the ground floor
     if (this._plan2d && b && !this._floorId && b.floors.length > 1) this._floorId = this.planOfHouse = shownFloor(b, null)?.id ?? null;
@@ -598,6 +607,16 @@ export class Floorplan3dPanel extends LitElement {
     this.data.setHome(home);
   }
 
+  /** The switcher in the bar: another home on this screen only. What is open belongs to the one that is left. */
+  private switchHome(id: string): void {
+    if (id === this.data.homeId) return;
+    this.returnHome();
+    this.setStylesOpen(false);
+    this.view3d()?.closeWindows();
+    this.setClean(false);
+    this.openHome(id === this.homes.now?.active ? undefined : id);
+  }
+
   /** The plan the selection was last checked against (a new one comes with every edit and every load). */
   private seenBuilding: Building | null = null;
   /** The home that plan belongs to. */
@@ -617,6 +636,8 @@ export class Floorplan3dPanel extends LitElement {
       this._roomId = null;
       this._selFurniture = null;
       this._selDevice = null;
+      // the camera stood before the home that was left
+      void this.updateComplete?.then(() => this.view3d()?.resetView());
     }
     // the home opens with its chosen floor (#666); a link that names a place has the last word (followLink)
     if (home !== this.seenHome && !this._floorId) this._floorId = startFloorOf(b);
@@ -1396,6 +1417,7 @@ export class Floorplan3dPanel extends LitElement {
     super.connectedCallback();
     window.addEventListener(PREFS_EVENT, this.onPrefs);
     window.addEventListener(DEMO_EVENT, this.onDemo);
+    if (this.rawHass && !this.mirror) this.homes.follow(this.rawHass);
     this.leftView?.follow(true);
     // the 3D view's code is a chunk of its own (#179); what the panel asks of it waits until it is there. The 3D bundle
     // it starts is fetched alongside (run 6 speed)
@@ -1433,6 +1455,7 @@ export class Floorplan3dPanel extends LitElement {
     super.disconnectedCallback();
     window.removeEventListener(PREFS_EVENT, this.onPrefs);
     window.removeEventListener(DEMO_EVENT, this.onDemo);
+    this.homes.stop();
     this.leftView?.follow(false);
     window.removeEventListener("keydown", this.onKey);
     window.removeEventListener(PART_EVENT, this.onLatePart);
@@ -1503,6 +1526,10 @@ export class Floorplan3dPanel extends LitElement {
       solo: this._solo,
       tilesOn: this._tilesOn,
       homeName: this.data.homeName ?? "",
+      homeId: this.data.homeId,
+      // a locked wall tablet shows the active home (#160)
+      homes: this.homes.now?.on && !this._tablet ? this.homes.now.homes : [],
+      homesWord: this.homes.now?.text === "homes",
     };
   }
 
@@ -1576,6 +1603,7 @@ export class Floorplan3dPanel extends LitElement {
       const b = this.data.building;
       if (b && this.canEdit) this.editPlan({ ...b, settings: { ...b.settings, views, start_saved_view: start } }, "views");
     }
+    else if (what === "home-switch") this.switchHome(value!);
     else if (what === "tt") this.toggleTimeTravel();
     else if (what === "share") void this.openShare();
     else if (what === "ha-menu") this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true }));

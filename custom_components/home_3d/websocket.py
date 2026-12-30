@@ -138,6 +138,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         ws_homes_duplicate,
         ws_homes_delete,
         ws_homes_set_active,
+        ws_homes_switcher_set,
+        ws_homes_switcher_subscribe,
         ws_pets_subscribe,
     ):
         websocket_api.async_register_command(hass, command)
@@ -1504,7 +1506,9 @@ async def ws_editors_set(hass: HomeAssistant, connection: websocket_api.ActiveCo
 
 
 def _send_homes(data: FloorplanData, connection: websocket_api.ActiveConnection, msg: dict, **extra: Any) -> None:
-    connection.send_result(msg["id"], {"homes": data.homes_list(), "active": data.active_id, **extra})
+    switcher = {"switcher": data.home_switcher, "switcher_text": data.home_switcher_text}
+    answer = {"homes": data.homes_list(), "active": data.active_id, **switcher, **extra}
+    connection.send_result(msg["id"], answer)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "home_3d/homes/list"})
@@ -1626,6 +1630,49 @@ async def ws_homes_set_active(
         connection.send_error(msg["id"], err.code, err.detail)
         return
     _send_homes(data, connection, msg)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "home_3d/homes/switcher/set",
+        vol.Optional("on"): bool,
+        vol.Optional("text"): vol.In(("name", "homes")),
+    }
+)
+@require_editor
+@websocket_api.async_response
+async def ws_homes_switcher_set(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Turn the home switcher in the bar on or off, or change what its button says, for every home and screen."""
+    if (data := _data(hass, connection, msg)) is None:
+        return
+    await data.async_set_home_switcher(msg.get("on"), msg.get("text"))
+    _send_homes(data, connection, msg)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "home_3d/homes/switcher/subscribe"})
+@callback
+def ws_homes_switcher_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The home switcher, at once and whenever it or the homes change. For everyone: building/get shows any home to
+    any user already, this adds the ids and names of the homes, and only while an editor has it on."""
+    if _data(hass, connection, msg) is None:
+        return
+    sent: list[dict[str, Any]] = []
+
+    @callback
+    def send() -> None:
+        # looked up each time: the subscription outlives a reload of the integration (#190)
+        if (data := hass.data.get(DOMAIN)) is None or sent == [choice := data.home_choice()]:
+            return
+        sent[:] = [choice]
+        connection.send_message(websocket_api.event_message(msg["id"], choice))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_HOMES_UPDATED, send)
+    connection.send_result(msg["id"])
+    send()
 
 
 @websocket_api.websocket_command({vol.Required("type"): "home_3d/pets/subscribe", **_HOME})
